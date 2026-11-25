@@ -25,7 +25,8 @@ function renderGuide() {
     '## 画面索引',
     Object.entries(screens).map(([id,s]) => `- [${s.title}](#mock-${id})`).join('\n'),
     '## 共通メニュー',
-    actionTable(navigation),
+    actionTable([['N00','メニューを開閉','サイドバーだけを開閉し、表示中の内容と操作状態を保持する。','画面内'],...navigation]),
+    'サインイン後は右上に本人写真を表示し、取得できない場合はイニシャル等に切り替える。表は縞表示とし、表内をスクロールしても列見出しを表示する。検索・操作部はスクロール領域の外に置く。',
     '現在の案件を必要とするメニューは、対象案件が選ばれていない場合は案件一覧から選ぶ。権限不足・認証切れ・変更競合は[共通外部設計](../common.md)を参照。確認や説明のダイアログで「閉じる」を選ぶと元の画面に戻り、その操作だけでは確定しない。'
   ];
   for (const [id,s] of Object.entries(screens)) {
@@ -33,7 +34,8 @@ function renderGuide() {
     if (id === 'work') {
       doc.push('### 4 つの表示モード', actionTable(layouts, () => '統合画面内'),
         '[上下分割の画像](mockups/work-stack.png) ／ [工程一覧のみの画像](mockups/work-list.png) ／ [ガントのみの画像](mockups/work-gantt.png)',
-        '### 工程一覧・ガントのクリック箇所', actionTable(workControls));
+        '### 工程一覧・ガントのクリック箇所', actionTable(workControls),
+        '[案件横断（閲覧専用）の画像](mockups/work-cross.png) ／ [担当ガントの画像](mockups/work-assigned.png)');
     } else {
       if (s.fields?.length) doc.push('### 入力項目', table(
         ['番号','項目','必須区分','規定値・初期表示','条件・補足'],
@@ -75,7 +77,7 @@ async function main() {
         assert.equal(await page.locator(`[name="${field}"]`).evaluate(el => el.required),required==='必須',`${id}: ${field}`);
       }
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${id} overflows`);
-      await page.screenshot({path:png(id),fullPage:true,animations:'disabled'});
+      if (!['search','detail','edit','change'].includes(id)) await page.screenshot({path:png(id),fullPage:true,animations:'disabled'});
     }
     await open('work');
     const startUrl = page.url();
@@ -98,22 +100,89 @@ async function main() {
       }
     }
     await open('projects');
+    assert.equal(await page.locator('#profile').textContent(),'SA');
+    await click('P03');
+    await page.getByLabel('責任者',{exact:true}).uncheck();
+    assert.equal(await page.getByRole('columnheader',{name:'責任者'}).count(),0);
+    await page.locator('[data-project="0"]').check();
+    await page.locator('[data-project="1"]').check();
+    await click('P04');
+    await page.getByText('案件横断・閲覧専用',{exact:false}).waitFor();
+    assert.equal(await page.locator('.timeline .group').count(),2);
+    assert.equal(await page.locator('[data-action="W17"]').count(),0);
+    const shoot = name => page.screenshot({path:png(name),fullPage:true,animations:'disabled'});
+    await shoot('work-cross');
+    await click('N01');
     await click('P02');
     await page.waitForURL('**#screen=summary');
+    await click('S07');
+    await page.getByLabel('負荷超過',{exact:true}).check();
+    await page.getByText('負荷超過 · 設計グループ',{exact:false}).waitFor();
     await click('S01');
     await page.waitForURL('**#screen=work');
+    await click('N00');
+    assert.equal(await page.locator('#primary-nav').count(),0);
+    await click('N00');
+    const holiday = page.locator('.axis .holiday').first();
+    const oldWidth = (await holiday.boundingBox()).width;
+    await click('W16');
+    assert((await holiday.boundingBox()).width < oldWidth);
+    await click('W04');
+    await page.locator('#overlay.drawer[open]').waitFor();
+    await shoot('search');
+    await page.locator('#overlay [name="I03"]').fill('詳細設計');
+    await click('F01');
+    assert.equal(await page.locator('.track').count(),1);
+    await click('W04');
+    await page.locator('#overlay [name="I03"]').fill('');
+    await click('F01');
+    await click('W06');
+    await page.getByRole('dialog',{name:'工程詳細'}).waitFor();
+    await shoot('detail');
+    await click('D01');
+    assert.equal(await page.locator('#overlay [name="I01"]').inputValue(),'詳細設計');
+    await click('E02');
+    await page.getByRole('dialog',{name:'工程詳細'}).waitFor();
+    await click('D05');
     await click('W01');
-    await page.waitForURL('**#screen=edit');
+    await page.getByRole('dialog',{name:'工程の登録・編集'}).waitFor();
+    await shoot('edit');
     await click('E01');
-    assert.equal(new URL(page.url()).hash,'#screen=edit');
-    assert.equal(await page.locator('[name="I01"]').evaluate(el => el.validity.valueMissing),true);
-    await page.locator('[name="I01"]').fill('制御設計');
-    await page.locator('[name="I02"]').selectOption('設計');
+    assert.equal(new URL(page.url()).hash,'#screen=work');
+    assert.equal(await page.locator('#overlay [name="I01"]').evaluate(el => el.validity.valueMissing),true);
+    await page.locator('#overlay [name="I01"]').fill('制御設計');
+    await page.locator('#overlay [name="I02"]').selectOption('設計');
     await click('E01');
-    await page.waitForURL('**#screen=detail');
+    assert.equal(await page.locator('#overlay[open]').count(),0);
+    await click('W17');
+    await page.getByRole('textbox',{name:'工程名',exact:true}).fill('基本設計・確認');
+    await page.locator('[data-inline]').getByRole('button',{name:'保存',exact:true}).click();
+    assert.equal(await page.locator('.bar[data-row="0"]').textContent(),'W11基本設計・確認');
+    await click('W15');
+    await page.locator('#bar-color').selectOption({label:'緑'});
+    assert.equal(await page.locator('.bar[data-row="1"]').evaluate(el=>el.style.background),'rgb(189, 235, 217)');
+    await click('W15');
+    await click('W19');
+    await shoot('work-assigned');
+    const bar = await page.locator('.bar[data-row="1"]').boundingBox();
+    await page.mouse.move(bar.x+30,bar.y+bar.height/2);
+    await page.mouse.down();
+    await page.mouse.move(bar.x+92,bar.y+bar.height/2,{steps:6});
+    await page.mouse.up();
+    await page.getByRole('dialog',{name:'変更プレビュー・申請'}).waitFor();
+    assert.notEqual(await page.locator('#overlay [name="I02"]').inputValue(),'2026-11-25');
+    await shoot('change');
+    await page.locator('#overlay #mock-conflict').check();
+    await click('C02');
+    await page.getByText('版が競合しました。再プレビューしてください。').waitFor();
+    await click('C01');
+    await click('C02');
+    assert.equal(await page.locator('#overlay[open]').count(),0);
+    await page.getByText('申請受付済み · 承認待ち（確定計画は未変更）').waitFor();
+    assert.equal(new URL(page.url()).hash,'#screen=work');
     assert.deepEqual(errors,[]);
     renderGuide();
-    console.log(`Captured ${Object.keys(screens).length+3} screenshots; checked controls, required fields, navigation, and all four layouts.`);
+    console.log(`Captured ${Object.keys(screens).length+5} screenshots; verified layout, column settings, cross-project Gantt, search, editing, and submission.`);
   } finally {
     await browser.close();
   }

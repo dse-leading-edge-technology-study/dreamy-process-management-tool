@@ -9,7 +9,7 @@
 | 種別 | 状態・適用理由 | 設計書 |
 | --- | --- | --- |
 | 共通 | 草案。権限、入出力規約、状態・例外、移行を共通化 | [共通外部設計](common.md) |
-| 画面 | 草案。利用者が案件・工程を操作 | [工程管理ワークスペース](screens/SCR-001-workspace.md) |
+| 画面 | 草案。第12回レビュー要望 UI-01〜UI-18 を反映 | [工程管理ワークスペース](screens/SCR-001-workspace.md)、[画面イメージ・操作仕様](screens/workspace-visual-guide.md)、[レビュー要望の対応](screens/SCR-001-workspace.md#review-coverage) |
 | 帳票 | 草案。サマリー PDF/Excel、工程一覧、版比較 Excel | [プロジェクト・工程出力](reports/RPT-001-project-output.md) |
 | API | 草案。React SPA から検索、更新、承認、ジョブを操作 | [工程管理 API](apis/API-001-workspace-api.md) |
 | 外部連携 | 草案。Excel、文書、双方向データ連携 | [データ・ファイル連携](integrations/IF-001-data-exchange.md) |
@@ -44,6 +44,9 @@ PLC 制御、秒単位の機械実績収集、外部システムの正本置換�
 | Q-030 | 災害復旧の対象範囲 | [定義](common.md#Q-030) | 未回答 | — |
 | Q-031 | 個別の外部契約と移行 | [定義](common.md#Q-031) | 未回答 | — |
 | Q-032 | ファイル・操作上限と保持 | [定義](common.md#Q-032) | 未回答 | — |
+| Q-033 | プロフィール取得・表示設定の保存 | [定義](common.md#Q-033) | 未回答 | — |
+| Q-034 | サマリー指標と作業履歴 | [定義](common.md#Q-034) | 未回答 | — |
+| Q-035 | ガントと行内編集の適用範囲 | [定義](common.md#Q-035) | 未回答 | — |
 
 <a name="open-questions"></a>
 

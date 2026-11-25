@@ -6,6 +6,8 @@
 
 ## 要件対応表
 
+第12回レビューで表示と操作を見直した箇所は、[レビュー要望の対応](screens/SCR-001-workspace.md#review-coverage) と [API の呼出方針](apis/API-001-workspace-api.md#screen-review) を参照。既存の受入条件にはない追加の確認観点は、画面設計に分けて記載する。
+
 | 要件 ID | 仕様の定義元 | 設計対象 ID | 設計の該当節 | AC ID | 対応状況 | 関連設計 |
 | --- | --- | --- | --- | --- | --- | --- |
 | REQ-001 | [仕様](../../specifications/process-management/features/FNC-001-process-management.md#4-機能要件) | [SCR-001](screens/SCR-001-workspace.md#SCR-001)、[API-001](apis/API-001-workspace-api.md#API-001) | [ページ・項目・操作](screens/SCR-001-workspace.md#pages)、[操作群](apis/API-001-workspace-api.md#operations) | [AC-001](../../specifications/process-management/features/FNC-001-process-management.md#5-受入条件) | 草案に割当 | — |
