@@ -1,0 +1,412 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>画面設計 要望メモ</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=BIZ+UDPGothic:wght@400;700&family=Noto+Sans+JP:wght@400;500;700&family=JetBrains+Mono:wght@500&display=swap">
+<style>
+/* レイアウト: 左に画面の目次（要望件数つき）、右に画面を縦に並べてスクロールし、各画面の下に要望の付箋欄 */
+:root {
+  --bg: #f3f4f7;
+  --surface: #ffffff;
+  --ink: #1a2133;
+  --muted: #5b6377;
+  --line: #dde1ea;
+  --navy: #1d2b4f;
+  --accent: #2f55c9;
+  --accent-soft: #e6ecfb;
+  --note: #fff6d6;
+  --note-line: #e9cf72;
+  --note-ink: #5a4500;
+  --hi: #c8372d;
+  --mid: #b5770a;
+  --lo: #5b6377;
+  --f-head: "BIZ UDPGothic", "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif;
+  --f-body: "Noto Sans JP", "Hiragino Sans", "Yu Gothic", sans-serif;
+  --f-mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #10141d; --surface: #181e2b; --ink: #e6e9f0; --muted: #9aa3b8; --line: #2a3245;
+  --navy: #0b1120; --accent: #8aa5ff; --accent-soft: #1e2a4a;
+  --note: #2e2814; --note-line: #6b5a1e; --note-ink: #f0dc9a;
+  --hi: #ff7a70; --mid: #f0b44a; --lo: #9aa3b8; color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #10141d; --surface: #181e2b; --ink: #e6e9f0; --muted: #9aa3b8; --line: #2a3245;
+  --navy: #0b1120; --accent: #8aa5ff; --accent-soft: #1e2a4a;
+  --note: #2e2814; --note-line: #6b5a1e; --note-ink: #f0dc9a;
+  --hi: #ff7a70; --mid: #f0b44a; --lo: #9aa3b8; color-scheme: dark; }
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+img { max-width: 100%; }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--f-body); font-size: 15px; line-height: 1.7; }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--navy); }
+h1, h2, h3 { font-family: var(--f-head); text-wrap: balance; margin: 0; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.topbar { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--navy); color: #fff;
+  padding-block: 10px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; }
+.topbar h1 { font-size: 1.05rem; letter-spacing: .02em; }
+.topbar .src { font-size: .78rem; opacity: .75; }
+.tabs { display: flex; gap: 4px; margin-left: auto; }
+.tabs button { background: transparent; border: 1px solid rgba(255,255,255,.3); color: #fff; padding: 4px 14px; border-radius: 999px; font-size: .85rem; }
+.tabs button[aria-selected="true"] { background: #fff; color: #1d2b4f; border-color: #fff; font-weight: 700; }
+.status { font-size: .78rem; opacity: .85; }
+
+.layout { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 28px; max-width: 1240px; margin: 0 auto;
+  padding-block: 24px 80px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+@media (max-width: 860px) { .layout { grid-template-columns: minmax(0, 1fr); } .toc { display: none; } }
+
+.toc { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 72px); align-self: start; max-height: calc(100vh - 96px); overflow-y: auto; font-size: .86rem; }
+.toc p { margin: 0 0 8px; color: var(--muted); font-size: .75rem; letter-spacing: .08em; }
+.toc ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.toc a { display: flex; justify-content: space-between; gap: 8px; padding: 5px 10px; border-radius: 6px; color: var(--ink); text-decoration: none; }
+.toc a:hover { background: var(--accent-soft); }
+.toc a.current { background: var(--accent-soft); color: var(--accent); font-weight: 700; }
+.count { font-family: var(--f-mono); font-size: .75rem; min-width: 1.6em; text-align: center; border-radius: 999px; padding: 0 6px; background: var(--note); color: var(--note-ink); border: 1px solid var(--note-line); font-variant-numeric: tabular-nums; }
+.count.zero { background: transparent; border-color: var(--line); color: var(--muted); }
+
+.intro { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px 20px; margin-bottom: 28px; font-size: .9rem; color: var(--muted); }
+.intro strong { color: var(--ink); }
+.intro ol { margin: 6px 0 0; padding-left: 1.4em; }
+.warn { border-color: var(--mid); color: var(--ink); }
+
+.screen { scroll-margin-top: 80px; padding-bottom: 40px; margin-bottom: 40px; border-bottom: 1px solid var(--line); display: grid; gap: 14px; }
+.screen-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; }
+.screen-head .no { font-family: var(--f-mono); color: var(--muted); font-size: .8rem; }
+.screen-head h2 { font-size: 1.45rem; }
+.screen-head code { font-family: var(--f-mono); font-size: .78rem; color: var(--muted); background: var(--surface); border: 1px solid var(--line); padding: 1px 8px; border-radius: 4px; }
+.lead { margin: 0; color: var(--muted); max-width: 65ch; }
+
+.shots { display: grid; gap: 10px; }
+.shot { display: block; padding: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--surface); cursor: zoom-in; width: 100%; }
+.shot img { display: block; width: 100%; height: auto; }
+.thumbs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.thumbs figure { margin: 0; display: grid; gap: 4px; font-size: .8rem; color: var(--muted); }
+@media (max-width: 560px) { .thumbs { grid-template-columns: minmax(0, 1fr); } }
+
+details.spec { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
+details.spec summary { padding: 8px 14px; cursor: pointer; font-size: .88rem; color: var(--muted); }
+details.spec[open] summary { border-bottom: 1px solid var(--line); }
+.spec-body { padding: 10px 14px 14px; display: grid; gap: 14px; }
+.spec-body h3 { font-size: .9rem; }
+.tablewrap { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: .82rem; }
+th, td { text-align: left; vertical-align: top; padding: 5px 8px; border-bottom: 1px solid var(--line); }
+th { color: var(--muted); font-weight: 500; white-space: nowrap; }
+td:first-child { font-family: var(--f-mono); white-space: nowrap; color: var(--accent); }
+
+.notes { background: var(--note); border: 1px solid var(--note-line); border-radius: 10px; padding: 14px 16px; display: grid; gap: 10px; color: var(--ink); }
+.notes-title { font-family: var(--f-head); font-weight: 700; color: var(--note-ink); font-size: .95rem; display: flex; gap: 8px; align-items: center; }
+.items { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.item { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; display: grid; gap: 6px; }
+.meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: .75rem; }
+.chip { border: 1px solid var(--line); border-radius: 4px; padding: 0 6px; color: var(--muted); }
+.chip.target { font-family: var(--f-mono); color: var(--accent); border-color: var(--accent); }
+.chip.p-高 { color: var(--hi); border-color: var(--hi); font-weight: 700; }
+.chip.p-中 { color: var(--mid); border-color: var(--mid); }
+.chip.p-低 { color: var(--lo); }
+.item .text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.item .acts { display: flex; gap: 6px; margin-left: auto; }
+.linkbtn { background: none; border: none; color: var(--muted); font-size: .75rem; padding: 0 4px; text-decoration: underline; }
+.linkbtn.danger { color: var(--hi); }
+
+form.add { display: grid; gap: 8px; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; }
+.row label { display: grid; gap: 2px; font-size: .75rem; color: var(--note-ink); }
+select, textarea { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; }
+textarea { width: 100%; min-height: 64px; resize: vertical; }
+.primary { background: var(--accent); color: var(--surface); border: none; border-radius: 6px; padding: 6px 18px; font-weight: 700; justify-self: start; }
+.ghost { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 6px 14px; }
+.hint { font-size: .75rem; color: var(--note-ink); opacity: .8; }
+
+#summary { display: grid; gap: 22px; }
+.sum-head { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.sum-head h2 { font-size: 1.3rem; margin-right: auto; }
+.sum-group h3 { font-size: 1.05rem; margin-bottom: 6px; }
+.empty { color: var(--muted); }
+.copied { font-size: .8rem; color: var(--accent); }
+
+dialog { border: none; padding: 0; background: transparent; max-width: 96vw; max-height: 94vh; }
+dialog::backdrop { background: rgba(6, 10, 20, .8); }
+dialog img { display: block; max-width: 96vw; max-height: 88vh; border-radius: 6px; }
+dialog .close { margin-top: 8px; background: #fff; color: #1a2133; border: none; border-radius: 6px; padding: 6px 16px; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+html { scroll-behavior: smooth; }
+</style>
+</head>
+<body>
+
+
+<header class="topbar">
+  <div>
+    <h1>画面設計 要望メモ</h1>
+    <div class="src">外部設計書「画面イメージ・操作仕様」（草案）の 21 画面</div>
+  </div>
+  <div class="status" id="status">読み込み中…</div>
+  <div class="tabs" role="tablist">
+    <button role="tab" id="tab-screens" aria-selected="true">画面ごと</button>
+    <button role="tab" id="tab-summary" aria-selected="false">要望一覧 <span id="total">0</span></button>
+  </div>
+</header>
+
+<div class="layout">
+  <nav class="toc" aria-label="画面の目次">
+    <p>画面（要望の件数）</p>
+    <ol id="toc"></ol>
+  </nav>
+  <main>
+    <section id="view-screens">
+      <div class="intro" id="intro">
+        <strong>使い方</strong>
+        <ol>
+          <li>画面イメージを上から順に見ていきます。画像をクリックすると拡大します。</li>
+          <li>気になったところは、画面の下の黄色い欄に「こうしてほしい」「これは要らない」などを書いて「追加」します。</li>
+          <li>画像中の <code>W07</code> のような番号を「対象」で選ぶと、どのボタン・項目の話かが伝わります。</li>
+          <li>書き終えたら、上の「要望一覧」でまとめを確認し、Markdown でコピーまたは保存します。</li>
+        </ol>
+        <p>※ 書いた内容はこのブラウザーにだけ保存されます。別のブラウザーや端末には引き継がれません。</p>
+      </div>
+      <div id="screens"></div>
+    </section>
+    <section id="view-summary" hidden>
+      <div id="summary"></div>
+    </section>
+  </main>
+</div>
+
+<dialog id="zoom"><img id="zoom-img" alt=""><button class="close" id="zoom-close">閉じる</button></dialog>
+
+<script id="screen-data" type="application/json">[{"id": "common", "title": "共通メニュー・全体", "lead": "左側のメニューと、画面全体に共通することへの要望はここに書きます。", "entry": "全画面", "images": [], "tables": [{"heading": "共通メニュー", "head": ["番号", "クリック箇所", "動作・結果", "遷移先／表示先"], "rows": [["N01", "プロジェクト", "許可された案件の一覧を開く。", "プロジェクト一覧"], ["N02", "工程一覧・ガント", "現在の案件の工程一覧とガントを開く。", "工程一覧・ガント"], ["N03", "WBS・簡易計画", "現在の案件の WBS を開く。", "WBS・簡易計画"], ["N04", "資源負荷", "現在の案件の資源負荷を開く。", "資源負荷"], ["N05", "警告センター", "通知と警告の一覧を開く。", "警告センター"], ["N06", "取込・出力", "ファイルの処理とジョブ履歴を開く。", "取込・出力ジョブ"], ["N07", "連携管理", "権限がある場合、Phase 3 の連携定義を開く。", "外部連携管理"], ["N08", "マスタ・権限", "管理できる設定種別を開く。", "マスタ・権限管理"], ["N09", "承認一覧", "自身が確認・処理できる申請を開く。", "承認一覧・判定"], ["N10", "個人設定", "自身の地域・表示設定を開く。", "個人設定"]]}]}, {"id": "login", "title": "サインイン", "lead": "社員・招待済み取引先の入口。", "entry": "SSO", "images": [{"src": "mockups/login.png", "label": "サインイン"}], "tables": [{"heading": "操作と遷移", "head": ["番号", "クリック箇所", "動作・結果", "遷移先／表示先"], "rows": [["L01", "組織アカウントでサインイン", "認証成功後に案件一覧を表示。失敗、未招待、共有解除時は案件を表示せず案内。", "プロジェクト一覧"]]}]}, {"id": "projects", "title": "プロジェクト一覧", "lead": "閲覧権限のある案件から作業対象を選びます。", "entry": "/projects", "images": [{"src": "mockups/projects.png", "label": "プロジェクト一覧"}], "tables": [{"heading": "入力項目", "head": ["番号", "項目", "必須区分", "規定値・初期表示", "条件・補足"], "rows": [["I01", "案件名・案件番号", "任意", "空欄（条件なし）", "名称または案件番号の例。"], ["I02", "状態", "任意", "すべて（画面案）", "許可範囲の案件を絞る。"]]}, {"heading": "操作と遷移", "head": ["番号", "クリック箇所", "動作・結果", "遷移先／表示先"], "rows": [["P01", "検索", "入力条件で一覧を再取得。0 件は「該当なし」。", "画面内"], ["P02", "PJ-2401 搬送ライン更新", "選択した案件のサマリーへ。", "プロジェクトサマリー"]]}]}, {"id": "summary", "title": "プロジェクトサマリー", "lead": "搬送ライン更新 ｜ 計画期間 2026/11/23–12/18", "entry": "/projects/:id", "images": [{"src": "mockups/summary.png", "label": "プロジェクトサマリー"}], "tables": [{"heading": "操作と遷移", "head": ["番号", "クリック箇所", "動作・結果", "遷移先／表示先"], "rows": [["S01", "工程一覧・ガント", "計画画面を開く。", "工程一覧・ガント"], ["S02", "WBS", "簡易計画へ。", "WBS・簡易計画"], ["S03", "資源負荷", "負荷の内訳へ。", "資源負荷"], ["S04", "版比較", "ベースライン・差分へ。", "版比較・復元"], ["S05", "PDF 出力", "許可範囲の会議向けサマリーを出力。失敗時は再試行を案内。", "ダウンロード"], ["S06", "Excel 出力", "同じ抽出条件のサマリーを出力。", "ダウンロード"]]}]}, {"id": "wbs", "title": "WBS・簡易計画", "lead": "工程化する前のタスクと計画の階層を管理します。", "entry": "/projects/:id/wbs", "images": [{"src": "mockups/wbs.png", "label": "WBS・簡易計画"}], "tables": [{"heading": "入力項目", "head": ["番号", "項目", "必須区分", "規定値・初期表示", "条件・補足"], "rows": [["I01", "タスク名", "必須", "空欄（新規案）", "入力例。"], ["I02", "開始日", "条件付き", "空欄（新規案）", "期間を指定する場合。"], ["I03", "完了日", "条件付き", "空欄（新規案）", "開始日より前は不可。"], ["I04", "担当者", "任意", "未割当（画面案）", "担当候補から選択する想定。"], ["I05", "進捗率（%）", "任意", "仕様の集計設定に従う", "0 と未入力を区別。"], ["I06", "マイルストーン／コメント", "任意", "未設定（画面案）", "実画面では個別項目。"]]}, {"heading": "操作と遷移", "head": ["番号", "クリック箇所", "動作・結果", "遷移先／表示先"], "rows": [["B01", "タスクを保存", "入力・期間を検証し、採番と進捗集計を更新。例では保存しない。", "画面内"], ["B02", "階層・採番を確認", "階層変更の結果と、設定上の再採番または番号維持を確認。", "ダイアログ"], ["B03", "詳細工程化", "工程作成へ入力可能な値を引き継ぐ。", "工程の登録・編集"], ["B04", "関連工程", "関連する工程詳細を開く。", "工程詳細"], ["B05", "進捗根拠", "更新者・更新日・進捗根拠・課題を確認または入力する。", "ダイアログ"]]}]}, {"id": "work", "title": "工程一覧・ガント", "lead": "同一案件の一覧と日程を、操作に合わせて切り替えます。", "entry": "/projects/:id/processes または /gantt", "images": [{"src": "mockups/work.png", "label": "工程一覧・ガント"}, {"src": "mockups/work-stack.png", "label": "上下分割"}, {"src": "mockups/work-list.png", "label": "工程一覧のみ"}, {"src": "mockups/work-gantt.png", "label": "ガントのみ"}], "tables": [{"heading": "4 つの表示モード", "head": ["番号", "クリック箇所", "動作・結果", "遷移先／表示先"], "rows": [["M01", "左右分割", "左が工程一覧、右がガント。案件・検索・選択・期間は保持。", "統合画面内"], ["M02", "上下分割", "上が工程一覧、下がガント。同じ案件の表示を保持。", "統合画面内"], ["M03", "工程一覧のみ", "ガントを隠す。ガントの期間は再表示に備えて保持。", "統合画面内"], ["M04", "ガントのみ", "工程一覧を隠す。検索条件と選択工程は保持。", "統合画面内"]]}, {"heading": "工程一覧・ガントのクリック箇所", "head": ["番号", "クリック箇所", "動作・結果", "遷移先／表示先"], "rows": [["W01", "新規工程", "工程種別と基本属性を入力する。", "工程の登録・編集"], ["W02", "版比較", "現在の案件の版比較を開く。", "版比較・復元"], ["W03", "階層を展開・折畳", "子工程の表示を切り替える。展開中は階層順を優先する。", "画面内"], ["W04", "検索・表示設定", "型別条件を AND/OR で組み合わせる。表示列とビューを設定する。", "検索・表示設定"], ["W05", "工程名（行選択）", "固定 ID で工程を選択する。両ペインの選択が同期する。", "画面内"], ["W06", "工程詳細", "選択工程の詳細を開く。", "工程詳細"], ["W07", "一括変更", "変更前後、対象件数、影響工程、除外を確認する。", "変更プレビュー・申請"], ["W08", "工程生成", "公開版から生成候補を試算する。", "工程生成"], ["W09", "尺度：日／週／月", "時間軸だけを切り替える。", "画面内"], ["W10", "本日へ", "現在日を含む期間へ移動。データは変更しない。", "画面内"], ["W11", "ガントバー", "クリックで工程を選択。実画面ではバー移動・端点操作も日程案に反映する。", "画面内"], ["W12", "日程変更案", "日付入力やガント操作の結果を確認・申請する。", "変更プレビュー・申請"], ["W13", "取込・出力", "受け渡しと処理履歴を開く。", "取込・出力ジョブ"]]}]}, {"id": "search", "title": "検索・表示設定", "lead": "表示できる属性だけを条件に指定します。", "entry": "画面内パネル", "images": [{"src": "mockups/search.png", "label": "検索・表示設定"}], "tables": [{"heading": "入力項目", "head": ["番号", "項目", "必須区分", "規定値・初期表示", "条件・補足"], "rows": [["I01", "検索対象", "条件付き", "未指定（追加時の画面案）", "条件を作る場合に必要。可変属性は定義依存。"], ["I02", "演算子", "条件付き", "型ごとに候補を表示", "空欄条件では値を入力しない。"], ["I03", "値", "条件付き", "空欄（画面案）", "必要性、型、範囲は演算子と属性定義に従う。"], ["I04", "条件結合", "任意", "AND（画面案）", "複数条件の結合方法。"], ["I05", "ビュー名", "条件付き", "空欄（画面案）", "名前付き保存時に入力。"]]}, {"heading": "操作と遷移", "head": ["番号", "クリック箇所", "動作・結果", "遷移先／表示先"], "rows": [["F01", "適用", "両ペインに条件を適用。0 件は該当なし。", "工程一覧・ガント"], ["F02", "列・集計・並び順", "表示列と集計・グループ・展開状態を選択。展開中は複数列ソート不可。", "ダイアログ"], ["F03", "ビューを保存", "名前と閲覧可能な設定を検証して、本人のビューに登録。", "画面内"], ["F04", "閉じる", "条件を適用せず統合画面に戻る。", "工程一覧・ガント"]]}]}, {"id": "detail", "title": "工程詳細", "lead": "P-020 詳細設計 ｜ 進行中 ｜ 版 v12", "entry": "/projects/:id/processes/:processId", "images": [{"src": "mockups/detail.png", "label": "工程詳細"}], "tables": [{"heading": "操作と遷移", "head": ["番号", "クリック箇所", "動作・結果", "遷移先／表示先"], "rows": [["D01", "編集", "現在値と版を読み込んで編集。", "工程の登録・編集"], ["D02", "複製", "子孫・依存・資源等の引継ぎ範囲を確認。", "ダイアログ"], ["D03", "削除・復元", "削除確認（子工程があれば警告）または削除済み工程を復元。", "ダイアログ"], ["D04", "文書・添付", "文書リンク管理と検査状態を確認。", "文書・添付"], ["D05", "一覧・ガントへ", "統合画面に戻る。", "工程一覧・ガント"]]}]}, {"id": "edit", "title": "工程の登録・編集", "lead": "項目名横の「必須」は入力が必要な項目。画面案と種別依存の値は表で区別します。", "entry": "入力パネル", "images": [{"src": "mockups/edit.png", "label": "工程の登録・編集"}], "tables": [{"heading": "入力項目", "head": ["番号", "項目", "必須区分", "規定値・初期表示", "条件・補足"], "rows": [["I01", "工程名", "必須", "新規：空欄／編集：現値", "必須の指定は画面案。"], ["I02", "工程種別", "必須", "未選択。標準種別なし", "必須の指定は画面案。選択肢は利用者定義の例。"], ["I03", "予定開始日", "条件付き", "種別・生成ルールによる", "日程必須となる条件は種別依存。"], ["I04", "予定完了日", "条件付き", "種別・生成ルールによる", "開始日以降。"], ["I05", "担当者", "任意", "未割当（画面案）", "参照可能な候補から選択。"], ["I06", "受注番号（可変属性の例）", "設定依存", "属性定義の規定値", "必須・検証・検索可否は属性定義に従う。"]]}, {"heading": "操作と遷移", "head": ["番号", "クリック箇所", "動作・結果", "遷移先／表示先"], "rows": [["E01", "保存", "必須・型・日付順・版を検証。成功で詳細へ、版競合時は差分を表示し再編集。", "工程詳細"], ["E02", "取消", "未保存値を確認後、詳細または元の一覧へ戻る。", "工程詳細"]]}]}, {"id": "change", "title": "変更プレビュー・申請", "lead": "確定計画を変える前に、対象工程と影響を確認します。", "entry": "変更パネル", "images": [{"src": "mockups/change.png", "label": "変更プレビュー・申請"}], "tables": [{"heading": "入力項目", "head": ["番号", "項目", "必須区分", "規定値・初期表示", "条件・補足"], "rows": [["I01", "変更対象", "必須", "選択工程を引継ぎ", "一括変更は選択範囲を引継ぐ。"], ["I02", "変更後の開始日", "条件付き", "現在値またはプレビュー値", "変更方式が日付指定の場合。"], ["I03", "移動日数", "条件付き", "未指定（画面案）", "変更方式が日数指定の場合。"], ["I04", "依存工程の追随", "設定依存", "自動再計算案（仕様）", "固定日・実績確定などの停止理由も表示。"]]}, {"heading": "操作と遷移", "head": ["番号", "クリック箇所", "動作・結果", "遷移先／表示先"], "rows": [["C01", "再プレビュー", "現在の入力で候補・影響・停止理由と基準版を再計算。正本は未変更。", "画面内"], ["C02", "確定・申請", "承認が必要な日程変更は申請し、確定しない。基準版競合は拒否し再プレビューを促す。", "承認一覧・判定"], ["C03", "取消", "変更を適用せず元の画面に戻る。", "工程一覧・ガント"]]}]}, {"id": "generation", "title": "工程生成", "lead": "公開済みテンプレートから生成・再生成の候補を作ります。", "entry": "/projects/:id/generation", "images": [{"src": "mockups/generation.png", "label": "工程生成"}], "tables": [{"heading": "入力項目", "head": ["番号", "項目", "必須区分", "規定値・初期表示", "条件・補足"], "rows": [["I01", "公開テンプレート版", "必須", "適合候補（選択方式は画面案）", "未公開・廃止版では生成しない。"], ["I02", "受注番号／生産番号", "設定依存", "案件または取込結果", "必須のキーはテンプレートによる。"], ["I03", "基準日", "設定依存", "テンプレート定義", "日程規則で必要な場合は未指定不可。"], ["I04", "編集値の上書き方針", "条件付き", "未指定。表示は選択例", "再生成確認で方針を選択。"]]}, {"heading": "操作と遷移", "head": ["番号", "クリック箇所", "動作・結果", "遷移先／表示先"], "rows": [["G01", "試算・差分表示", "追加・変更・削除、競合と値の由来を表示。", "画面内"], ["G02", "生成・再生成を適用", "プレビュー結果と版を再検証。成功時は一覧へ。", "工程一覧・ガント"], ["G03", "取消", "正本に反映せず戻る。", "工程一覧・ガント"]]}]}, {"id": "capacity", "title": "資源負荷", "lead": "能力・需要と寄与工程を同じ単位で比較します。", "entry": "/projects/:id/capacity", "images": [{"src": "mockups/capacity.png", "label": "資源負荷"}], "tables": [{"heading": "入力項目", "head": ["番号", "項目", "必須区分", "規定値・初期表示", "条件・補足"], "rows": [["I01", "粒度", "任意", "週（画面案）", "日・週・月に切替。"], ["I02", "対象期間", "任意", "案件の該当期間（画面案）", "期間の範囲を指定。"]]}, {"heading": "操作と遷移", "head": ["番号", "クリック箇所", "動作・結果", "遷移先／表示先"], "rows": [["K01", "再表示", "対象・期間の負荷を再取得。遅延時は計算時点を示す。", "画面内"], ["K02", "設計グループを展開", "セル→資源→寄与工程を表示。別単位を合算しない。", "画面内"], ["K03", "寄与工程", "参照可能な寄与工程を開く。", "工程詳細"], ["K04", "資源・休日設定", "管理者は資源と日別カレンダーの編集へ。", "マスタ・権限管理"]]}]}, {"id": "alerts", "title": "警告センター", "lead": "画面通知と対応状況を確認します。", "entry": "/alerts", "images": [{"src": "mockups/alerts.png", "label": "警告センター"}], "tables": [{"heading": "入力項目", "head": ["番号", "項目", "必須区分", "規定値・初期表示", "条件・補足"], "rows": [["I01", "状態", "任意", "未対応（画面案）", "通知送信状態とは別。"], ["I02", "警告種別", "任意", "すべて（画面案）", "許可範囲で絞込み。"]]}, {"heading": "操作と遷移", "head": ["番号", "クリック箇所", "動作・結果", "遷移先／表示先"], "rows": [["A01", "絞り込む", "条件で警告を再取得。", "画面内"], ["A02", "P-020 詳細設計", "警告に関連する工程へ。", "工程詳細"], ["A03", "状態を変更", "許可された遷移を選択。条件解消時は自動で対応完了。", "ダイアログ"], ["A04", "通知・警告ルール", "管理権限のある利用者のみ設定を開く。", "マスタ・権限管理"]]}]}, {"id": "jobs", "title": "取込・出力ジョブ", "lead": "Excel の検証・反映と非同期出力の状態を確認します。", "entry": "/jobs", "images": [{"src": "mockups/jobs.png", "label": "取込・出力ジョブ"}], "tables": [{"heading": "操作と遷移", "head": ["番号", "クリック箇所", "動作・結果", "遷移先／表示先"], "rows": [["J01", "新規取込", "ファイルとテンプレートの指定へ。", "Excel 取込の登録"], ["J02", "出力条件", "表示列またはテンプレートを指定。1 万行超は非同期が初期値。", "ダイアログ"], ["J03", "検証結果", "行別結果と確定前の差分を確認。", "取込プレビュー"], ["J04", "ダウンロード", "生成物に対して再認可し、期限・権限に問題がなければ取得。", "ダウンロード"], ["J05", "失敗行を修正", "成立済み行は再処理せず、失敗行の訂正・再実行へ。", "取込プレビュー"]]}]}, {"id": "import", "title": "Excel 取込の登録", "lead": "ファイルを検証し、正本が変わる前に差分を確認します。", "entry": "取込パネル", "images": [{"src": "mockups/import.png", "label": "Excel 取込の登録"}], "tables": [{"heading": "入力項目", "head": ["番号", "項目", "必須区分", "規定値・初期表示", "条件・補足"], "rows": [["I01", "取込ファイル（.xlsx）", "必須", "未選択", "拡張子・形式を検証。上限は未決。"], ["I02", "取込テンプレート版", "必須", "未選択。表示は選択例", "暫定列の初期値は受注番号・生産 No・品目・数量・納期。"]]}, {"heading": "操作と遷移", "head": ["番号", "クリック箇所", "動作・結果", "遷移先／表示先"], "rows": [["X01", "アップロード・検証", "型・共通項目 ID・依存関係などを検証。正本は変更しない。", "取込プレビュー"], ["X02", "取消", "ファイルを送信せず、ジョブ一覧へ。", "取込・出力ジョブ"]]}]}, {"id": "preview", "title": "取込プレビュー", "lead": "J-001 ｜ 架空の検証結果。確定前の工程には反映されません。", "entry": "ジョブ詳細", "images": [{"src": "mockups/preview.png", "label": "取込プレビュー"}], "tables": [{"heading": "操作と遷移", "head": ["番号", "クリック箇所", "動作・結果", "遷移先／表示先"], "rows": [["Y01", "確定・申請", "版と依存関係を再検証し、成立行のみ反映。日程等の承認対象は未確定の申請とする。", "取込・出力ジョブ"], ["Y02", "エラー行を修正", "失敗行だけを訂正し、再検証する。", "Excel 取込の登録"], ["Y03", "戻る", "取込・出力ジョブへ。", "取込・出力ジョブ"]]}]}, {"id": "attachments", "title": "文書・添付", "lead": "保存したファイルと外部リンクを区別します。", "entry": "文書パネル", "images": [{"src": "mockups/attachments.png", "label": "文書・添付"}], "tables": [{"heading": "入力項目", "head": ["番号", "項目", "必須区分", "規定値・初期表示", "条件・補足"], "rows": [["I01", "登録方式", "必須", "未選択。表示は選択例", "選択に応じ I02 または I03 が必須。"], ["I02", "ファイル", "条件付き", "未選択", "システム保存の場合。検査済みまで取得不可。"], ["I03", "外部 URL", "条件付き", "空欄", "外部リンクの場合。相手先の権限が必要。"]]}, {"heading": "操作と遷移", "head": ["番号", "クリック箇所", "動作・結果", "遷移先／表示先"], "rows": [["H01", "登録", "方式に応じ項目を検証。添付は検査待ち、外部 URL はリンクを保存。", "画面内"], ["H02", "レビュー資料.pdf", "検査済みかつ案件にアクセス可能な場合のみ取得。", "ダウンロード"], ["H03", "戻る", "工程詳細へ。", "工程詳細"]]}]}, {"id": "integrations", "title": "外部連携管理", "lead": "外部の受注・生産と、本システムの計画の責任境界を維持します。", "entry": "/admin/integrations", "images": [{"src": "mockups/integrations.png", "label": "外部連携管理"}], "tables": [{"heading": "入力項目", "head": ["番号", "項目", "必須区分", "規定値・初期表示", "条件・補足"], "rows": [["I01", "定義名", "必須", "空欄（新規案）", "入力値は例。"], ["I02", "接続方式", "必須", "REST API（仕様）", "接続情報は方式別に入力。秘密は再表示しない。"], ["I03", "実行頻度", "必須", "1 時間ごと（仕様）", "定期・手動等を選択。"], ["I04", "マッピング版", "条件付き", "公開済みの適用版", "実行時に版を記録。"], ["I05", "接続情報・書き戻し項目", "設定依存", "未設定", "個別契約。画面イメージは実入力を省略。"], ["I06", "タイムアウト／再試行", "設定依存", "30 秒、1・5・15 分後に最大 3 回（仕様）", "連携定義ごとに変更可。"]]}, {"heading": "操作と遷移", "head": ["番号", "クリック箇所", "動作・結果", "遷移先／表示先"], "rows": [["T01", "マッピングを試す", "テストデータで変換結果とエラーを確認。", "ダイアログ"], ["T02", "定義を保存", "接続方式ごとの必須値・許可された書き戻し項目を検証。", "画面内"], ["T03", "手動実行・履歴", "同一定義の多重実行を検査して受け付け。実行 ID、結果、来歴を確認。", "取込・出力ジョブ"], ["T04", "保留を再処理", "原因解消後、失敗単位だけを対象に再処理。", "取込・出力ジョブ"]]}]}, {"id": "admin", "title": "マスタ・権限管理", "lead": "設定種別を選び、権限の範囲で下書き・試算・公開申請を行います。", "entry": "/admin", "images": [{"src": "mockups/admin.png", "label": "マスタ・権限管理"}], "tables": [{"heading": "入力項目", "head": ["番号", "項目", "必須区分", "規定値・初期表示", "条件・補足"], "rows": [["I01", "設定種別", "必須", "工程種別（表示例）", "選択に応じ下位入力項目を切替。"], ["I02", "名称", "必須", "空欄（新規案）", "種別固有の項目は設定定義に従う。"], ["I03", "階層上限", "設定依存", "10（仕様）", "上限の超過を拒否。"], ["I04", "日程の入力単位", "設定依存", "日付のみ（仕様）", "新しい工程種別。"], ["I05", "期間計算・休日", "設定依存", "稼働日・後倒し（仕様）", "方法の組合せは一部のみ表示。"], ["I06", "親日程・権限範囲", "設定依存", "子から集約・所属部門（各設定の仕様初期値）", "実画面では別項目として入力。"]]}, {"heading": "操作と遷移", "head": ["番号", "クリック箇所", "動作・結果", "遷移先／表示先"], "rows": [["M11", "下書き保存", "設定ごとの入力条件と権限を検証。", "画面内"], ["M12", "試算", "生成式などは期待値との差とエラーを表示。", "ダイアログ"], ["M13", "公開を申請", "公開対象を申請。エラーのあるルールは公開できない。", "承認一覧・判定"], ["M14", "承認設定・申請", "権限に応じ承認対象・判定と申請を確認。", "承認一覧・判定"]]}]}, {"id": "approvals", "title": "承認一覧・判定", "lead": "日程変更・マスタ公開・版復元を、確定前に確認します。", "entry": "/approvals", "images": [{"src": "mockups/approvals.png", "label": "承認一覧・判定"}], "tables": [{"heading": "入力項目", "head": ["番号", "項目", "必須区分", "規定値・初期表示", "条件・補足"], "rows": [["I01", "判定理由", "条件付き", "空欄", "差し戻し理由、対象別の承認設定に従う。"]]}, {"heading": "操作と遷移", "head": ["番号", "クリック箇所", "動作・結果", "遷移先／表示先"], "rows": [["V01", "AP-009 日程変更", "変更前後・除外・適用時の影響と基準版を確認。", "ダイアログ"], ["V02", "承認", "権限や対象版が一致した場合のみ確定。競合なら再プレビューと再申請。", "確認 → 画面内"], ["V03", "差し戻し", "確定せず申請者に理由を返す。", "確認 → 画面内"], ["V04", "対象工程", "対象工程の詳細へ。", "工程詳細"]]}]}, {"id": "versions", "title": "版比較・復元", "lead": "確定版と作業中の計画を比較します。過去版は上書きしません。", "entry": "/projects/:id/versions", "images": [{"src": "mockups/versions.png", "label": "版比較・復元"}], "tables": [{"heading": "入力項目", "head": ["番号", "項目", "必須区分", "規定値・初期表示", "条件・補足"], "rows": [["I01", "比較元の版", "必須", "未選択。表示は選択例", "閲覧できる版を選択。"], ["I02", "比較先の版", "必須", "未選択。表示は選択例", "比較元とは異なる版を選択。"], ["I03", "ベースライン名・タグ", "条件付き", "空欄（新規案）", "版を確定する場合。実画面では別項目。"], ["I04", "復元理由", "設定依存", "空欄", "復元設定で必須の場合に入力。"]]}, {"heading": "操作と遷移", "head": ["番号", "クリック箇所", "動作・結果", "遷移先／表示先"], "rows": [["Z01", "比較する", "項目単位の変更前後を取得する。", "画面内"], ["Z02", "Excel 出力", "閲覧できる差分を出力。", "ダウンロード"], ["Z03", "版を確定", "設定された単位で版・ベースラインの確定条件を確認。", "ダイアログ"], ["Z04", "復元プレビュー", "復元範囲、競合、外部連携影響を確認する。", "変更プレビュー・申請"], ["Z05", "復元申請", "権限・期間・理由設定を検証し、承認へ送る。", "承認一覧・判定"]]}]}, {"id": "settings", "title": "個人設定", "lead": "自分の表示言語と地域設定を切り替えます。", "entry": "/settings", "images": [{"src": "mockups/settings.png", "label": "個人設定"}], "tables": [{"heading": "入力項目", "head": ["番号", "項目", "必須区分", "規定値・初期表示", "条件・補足"], "rows": [["I01", "表示言語", "必須", "日本語（画面案）", "翻訳欠損は日本語へフォールバック。"], ["I02", "タイムゾーン", "必須", "未決。表示は例", "日時が対象。日付のみは変換しない。"], ["I03", "週開始", "任意", "地域設定に従う", "カレンダー・ガントの表示に使用。"], ["I04", "日時・数値の書式", "任意", "地域に合わせる（画面案）", "自由記述と業務コードは変えない。"]]}, {"heading": "操作と遷移", "head": ["番号", "クリック箇所", "動作・結果", "遷移先／表示先"], "rows": [["U01", "保存", "本人の設定だけを更新し、表示に反映する。", "画面内"], ["U02", "取消", "未保存変更を反映せず案件一覧へ。", "プロジェクト一覧"]]}]}]</script>
+<script>
+(() => {
+  const SCREENS = JSON.parse(document.getElementById('screen-data').textContent);
+  const KINDS = ['変更してほしい', '追加してほしい', '不要・削除してほしい', '分かりにくい・質問', 'その他'];
+  const PRIOS = ['高', '中', '低'];
+  const LS_KEY = 'scr-requests-local';
+  let mode = 'local';     // 保存先（このブラウザーのみ）
+  let requests = [];      // {id, screenId, target, kind, priority, text, createdAt}
+  let editing = null;     // 編集中の要望 id
+  let confirmDel = null;  // 削除確認中の要望 id
+
+  const $ = (sel, root = document) => root.querySelector(sel);
+  const el = (tag, attrs = {}, ...kids) => {
+    const n = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      if (k === 'class') n.className = v;
+      else if (k === 'text') n.textContent = v;
+      else if (k.startsWith('on')) n.addEventListener(k.slice(2), v);
+      else n.setAttribute(k, v);
+    }
+    for (const k of kids) if (k != null) n.append(k);
+    return n;
+  };
+
+  // 画面ごとの番号（W07 など）を表から集める
+  const targetsOf = (s) => {
+    const out = [];
+    for (const t of s.tables) for (const r of t.rows) if (/^[A-Z]\d{2}$/.test(r[0])) out.push({ no: r[0], label: r[1] });
+    return out;
+  };
+  const screenById = Object.fromEntries(SCREENS.map(s => [s.id, s]));
+
+  // ---------- 保存先 ----------
+  const sortReqs = () => requests.sort((a, b) => (a.createdAt || '').localeCompare(b.createdAt || ''));
+  const saveLocal = () => { try { localStorage.setItem(LS_KEY, JSON.stringify(requests)); } catch (e) {} };
+  const loadLocal = () => { try { return JSON.parse(localStorage.getItem(LS_KEY) || '[]'); } catch (e) { return []; } };
+
+  async function addReq(r) {
+    r.createdAt = new Date().toISOString();
+    r.id = 'l' + Date.now(); requests.push(r); saveLocal(); renderAll();
+  }
+  async function updateReq(id, patch) {
+    patch.updatedAt = new Date().toISOString();
+    Object.assign(requests.find(x => x.id === id), patch); saveLocal(); renderAll();
+  }
+  async function deleteReq(id) {
+    requests = requests.filter(x => x.id !== id); saveLocal(); renderAll();
+  }
+  const setStatus = (t) => { $('#status').textContent = t; };
+  const fail = () => setStatus('保存できませんでした。もう一度お試しください。');
+
+  // ---------- 描画 ----------
+  function renderToc() {
+    const ol = $('#toc'); ol.replaceChildren();
+    SCREENS.forEach((s) => {
+      const n = requests.filter(r => r.screenId === s.id).length;
+      ol.append(el('li', {}, el('a', { href: '#' + s.id, 'data-id': s.id },
+        el('span', { text: s.title }), el('span', { class: 'count' + (n ? '' : ' zero'), text: String(n) }))));
+    });
+    $('#total').textContent = String(requests.length);
+  }
+
+  function reqItem(r, inSummary) {
+    const s = screenById[r.screenId];
+    if (editing === r.id && !inSummary) return editForm(r, s);
+    const acts = inSummary ? null : el('span', { class: 'acts' },
+      el('button', { class: 'linkbtn', type: 'button', text: '編集', onclick: () => { editing = r.id; confirmDel = null; renderNotes(r.screenId); } }),
+      confirmDel === r.id
+        ? el('button', { class: 'linkbtn danger', type: 'button', text: '本当に削除する', onclick: () => { confirmDel = null; deleteReq(r.id).catch(fail); } })
+        : el('button', { class: 'linkbtn danger', type: 'button', text: '削除', onclick: () => { confirmDel = r.id; renderNotes(r.screenId); } }));
+    const tgt = r.target ? targetsOf(s).find(t => t.no === r.target) : null;
+    return el('li', { class: 'item' },
+      el('div', { class: 'meta' },
+        el('span', { class: 'chip p-' + r.priority, text: '優先度 ' + r.priority }),
+        el('span', { class: 'chip', text: r.kind }),
+        el('span', { class: 'chip target', text: r.target ? r.target + (tgt ? ' ' + tgt.label : '') : '画面全体' }),
+        acts),
+      el('div', { class: 'text', text: r.text }));
+  }
+
+  function fields(s, r) {
+    const tSel = el('select', { name: 'target', id: 'tg-' + s.id + (r ? '-' + r.id : '') }, el('option', { value: '', text: '画面全体' }));
+    for (const t of targetsOf(s)) tSel.append(el('option', { value: t.no, text: t.no + ' ' + t.label }));
+    const kSel = el('select', { name: 'kind', id: 'kd-' + s.id + (r ? '-' + r.id : '') });
+    for (const k of KINDS) kSel.append(el('option', { value: k, text: k }));
+    const pSel = el('select', { name: 'priority', id: 'pr-' + s.id + (r ? '-' + r.id : '') });
+    for (const p of PRIOS) pSel.append(el('option', { value: p, text: p }));
+    const ta = el('textarea', { name: 'text', id: 'tx-' + s.id + (r ? '-' + r.id : ''), placeholder: '例：一覧の列幅をドラッグで変えられるようにしてほしい', required: '' });
+    if (r) { tSel.value = r.target || ''; kSel.value = r.kind; pSel.value = r.priority; ta.value = r.text; } else pSel.value = '中';
+    return { row: el('div', { class: 'row' },
+      el('label', {}, '対象', tSel), el('label', {}, '種類', kSel), el('label', {}, '優先度', pSel)), ta };
+  }
+
+  function editForm(r, s) {
+    const f = fields(s, r);
+    const form = el('form', { class: 'add item' }, f.row, f.ta,
+      el('div', { class: 'row' }, el('button', { class: 'primary', type: 'submit', text: '保存' }),
+        el('button', { class: 'ghost', type: 'button', text: 'やめる', onclick: () => { editing = null; renderNotes(s.id); } })));
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const fd = new FormData(form); const text = String(fd.get('text')).trim(); if (!text) return;
+      editing = null;
+      updateReq(r.id, { target: fd.get('target'), kind: fd.get('kind'), priority: fd.get('priority'), text }).catch(fail);
+      renderNotes(s.id);
+    });
+    return el('li', {}, form);
+  }
+
+  function renderNotes(screenId) {
+    const box = document.getElementById('items-' + screenId); if (!box) return;
+    box.replaceChildren(...requests.filter(r => r.screenId === screenId).map(r => reqItem(r, false)));
+  }
+
+  function renderScreens() {
+    const root = $('#screens'); root.replaceChildren();
+    SCREENS.forEach((s, i) => {
+      const sec = el('section', { class: 'screen', id: s.id });
+      sec.append(el('div', { class: 'screen-head' },
+        el('span', { class: 'no', text: String(i).padStart(2, '0') + ' / ' + String(SCREENS.length - 1).padStart(2, '0') }),
+        el('h2', { text: s.title }), s.entry ? el('code', { text: s.entry }) : null));
+      sec.append(el('p', { class: 'lead', text: s.lead }));
+      if (s.images.length) {
+        const shots = el('div', { class: 'shots' });
+        const [main, ...rest] = s.images;
+        shots.append(zoomBtn(main));
+        if (rest.length) {
+          const th = el('div', { class: 'thumbs' });
+          for (const im of rest) th.append(el('figure', {}, zoomBtn(im), el('figcaption', { text: im.label })));
+          shots.append(th);
+        }
+        sec.append(shots);
+      }
+      if (s.tables.length) {
+        const body = el('div', { class: 'spec-body' });
+        for (const t of s.tables) {
+          const tb = el('table', {}, el('thead', {}, el('tr', {}, ...t.head.map(h => el('th', { text: h })))),
+            el('tbody', {}, ...t.rows.map(r => el('tr', {}, ...r.map(c => el('td', { text: c }))))));
+          body.append(el('h3', { text: t.heading }), el('div', { class: 'tablewrap' }, tb));
+        }
+        sec.append(el('details', { class: 'spec' }, el('summary', { text: '番号ごとの動き・入力項目（設計書の表）' }), body));
+      }
+      const f = fields(s, null);
+      const form = el('form', { class: 'add' }, f.row, f.ta,
+        el('div', { class: 'row' }, el('button', { class: 'primary', type: 'submit', text: '追加' }),
+          el('span', { class: 'hint', text: 'Ctrl / ⌘ + Enter でも追加できます' })));
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const fd = new FormData(form); const text = String(fd.get('text')).trim(); if (!text) return;
+        addReq({ screenId: s.id, target: fd.get('target'), kind: fd.get('kind'), priority: fd.get('priority'), text })
+          .then(() => { f.ta.value = ''; }).catch(fail);
+      });
+      f.ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); form.requestSubmit(); } });
+      sec.append(el('div', { class: 'notes' },
+        el('div', { class: 'notes-title', text: 'この画面への要望' }),
+        el('ul', { class: 'items', id: 'items-' + s.id }), form));
+      root.append(sec);
+    });
+  }
+
+  function zoomBtn(im) {
+    return el('button', { class: 'shot', type: 'button', 'aria-label': im.label + 'を拡大', onclick: () => {
+      $('#zoom-img').src = im.src; $('#zoom-img').alt = im.label; $('#zoom').showModal();
+    } }, el('img', { src: im.src, alt: im.label, loading: 'lazy' }));
+  }
+
+  function toMarkdown() {
+    const lines = ['# 画面設計への要望リスト', '', '| No. | 画面 | 対象 | 種類 | 優先度 | 要望 |', '| --- | --- | --- | --- | --- | --- |'];
+    let n = 0;
+    for (const s of SCREENS) for (const r of requests.filter(x => x.screenId === s.id)) {
+      const tgt = r.target ? (targetsOf(s).find(t => t.no === r.target) || {}).label : '';
+      lines.push(`| R-${String(++n).padStart(3, '0')} | ${s.title} | ${r.target ? r.target + ' ' + tgt : '画面全体'} | ${r.kind} | ${r.priority} | ${r.text.replace(/\|/g, '\\|').replace(/\n/g, '<br>')} |`);
+    }
+    return lines.join('\n') + '\n';
+  }
+
+  function renderSummary() {
+    const root = $('#summary'); root.replaceChildren();
+    const msg = el('span', { class: 'copied' });
+    const copy = el('button', { class: 'ghost', type: 'button', text: 'Markdown 形式でコピー', onclick: async () => {
+      const md = toMarkdown();
+      try { await navigator.clipboard.writeText(md); msg.textContent = 'コピーしました'; }
+      catch (e) { const ta = el('textarea', { readonly: '' }); ta.value = md; root.append(ta); ta.select(); msg.textContent = '下の欄を選択しました。手動でコピーしてください'; }
+    } });
+    const save = el('button', { class: 'ghost', type: 'button', text: 'Markdown ファイルに保存', onclick: () => {
+      const a = el('a', { href: URL.createObjectURL(new Blob([toMarkdown()], { type: 'text/markdown' })), download: '要望リスト.md' });
+      document.body.append(a); a.click(); a.remove();
+    } });
+    root.append(el('div', { class: 'sum-head' }, el('h2', { text: `要望一覧（${requests.length} 件）` }), msg, copy, save));
+    if (!requests.length) { root.append(el('p', { class: 'empty', text: 'まだ要望はありません。「画面ごと」で画面を見ながら書き込んでください。' })); return; }
+    for (const s of SCREENS) {
+      const rs = requests.filter(r => r.screenId === s.id); if (!rs.length) continue;
+      root.append(el('div', { class: 'sum-group' },
+        el('h3', {}, el('a', { href: '#' + s.id, onclick: () => showTab('screens'), text: s.title })),
+        el('ul', { class: 'items' }, ...rs.map(r => reqItem(r, true)))));
+    }
+  }
+
+  function renderAll() { sortReqs(); renderToc(); SCREENS.forEach(s => renderNotes(s.id)); if (!$('#view-summary').hidden) renderSummary(); }
+
+  function showTab(which) {
+    const sum = which === 'summary';
+    $('#view-screens').hidden = sum; $('#view-summary').hidden = !sum;
+    $('#tab-screens').setAttribute('aria-selected', String(!sum)); $('#tab-summary').setAttribute('aria-selected', String(sum));
+    if (sum) { renderSummary(); window.scrollTo(0, 0); }
+  }
+  $('#tab-screens').onclick = () => showTab('screens');
+  $('#tab-summary').onclick = () => showTab('summary');
+  $('#zoom-close').onclick = () => $('#zoom').close();
+  $('#zoom').addEventListener('click', (e) => { if (e.target.id === 'zoom') $('#zoom').close(); });
+
+  // 目次の現在位置
+  const io = new IntersectionObserver((ents) => {
+    for (const en of ents) if (en.isIntersecting) {
+      document.querySelectorAll('.toc a').forEach(a => a.classList.toggle('current', a.dataset.id === en.target.id));
+    }
+  }, { rootMargin: '-30% 0px -60% 0px' });
+
+  renderScreens(); renderToc();
+  document.querySelectorAll('.screen').forEach(s => io.observe(s));
+
+  // ---------- 読み込み（このブラウザーの localStorage に保存） ----------
+  mode = 'local'; requests = loadLocal(); renderAll(); setStatus('このブラウザーに自動保存');
+})();
+</script>
+</body>
+</html>
