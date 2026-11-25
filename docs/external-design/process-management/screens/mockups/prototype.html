@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>工程管理 ｜ 画面モック</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eef2f8;color:#182842;font:15px "Yu Gothic UI","Meiryo",sans-serif}
+header{height:65px;background:#142745;color:white;display:flex;align-items:center;justify-content:space-between;padding:0 32px}
+header strong{font-size:20px}header span{color:#dbe9ff}#app{display:grid;grid-template-columns:188px minmax(0,1fr);min-height:calc(100vh - 65px)}
+aside{background:#192f51;padding:16px 12px;color:white}aside p{font-size:12px;color:#bdcce4;margin:10px 10px}
+aside button{display:block;width:100%;text-align:left;color:#dce9ff;background:transparent;border:0;margin:2px 0;padding:8px;white-space:nowrap}
+aside button.active,aside button:hover{background:#385680;color:white}
+main{padding:22px 26px;min-width:0}.crumb{color:#425676;font-size:13px}h1{margin:8px 0;font-size:28px}h2{font-size:18px;margin:0 0 12px}
+.intro{margin:4px 0 18px;color:#3f5575}.top,.toolbar,.actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.top{justify-content:space-between}
+.toolbar{margin-bottom:12px}.actions{margin-top:16px}
+.panel,.tile{background:white;border:1px solid #cdd8e8;border-radius:12px;padding:16px;min-width:0}
+.panes{display:grid;gap:14px;margin-bottom:14px}.panes.side{grid-template-columns:1fr 1.17fr}.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:14px}
+.tile strong{display:block;font-size:26px;color:#173d78}.tile span{color:#425676}
+button{font:inherit;border:1px solid #9eafd0;background:#fff;color:#173560;padding:7px 10px;border-radius:7px;cursor:pointer}
+button.primary,button[aria-pressed=true]{color:white;background:#204c9a;border-color:#204c9a}button:hover:not(.primary):not([aria-pressed=true]):not(aside button){background:#ebf3ff}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #007b95;outline-offset:2px}
+b.mark{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;padding:0 4px;font-size:11px;border-radius:6px;margin-right:5px;background:#d9eafb;color:#132f61;font-weight:800}
+.tag{background:#fff0cd;border-radius:20px;padding:6px 10px;color:#684410;font-size:13px}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px;border-bottom:1px solid #e1e8f2}th{background:#f0f5fc;color:#405775;font-size:13px}
+tr:last-child td{border-bottom:0}.selected td{background:#e6efff}.link{border:none;background:none;padding:2px;color:#1c4a90;text-decoration:underline}
+.axis{display:flex;justify-content:space-between;padding:7px 0;font-size:12px;color:#415979}
+.track{background:repeating-linear-gradient(90deg,#e1e8f2 0 1px,transparent 1px 12.5%),#f4f7fc;height:39px;display:flex;align-items:center;padding-left:3px;border-bottom:1px solid #dbe4ef}
+.bar{background:#cfdefa;border:1px solid #99b7ee;color:#12396f;padding:3px 6px;text-align:left;white-space:nowrap}.bar.selected{background:#244fa1;color:white}
+.fields{display:grid;grid-template-columns:repeat(2,1fr);gap:14px}.field{display:grid;gap:5px;color:#243b60}
+input,select{width:100%;font:inherit;border:1px solid #a4b4cc;border-radius:7px;padding:7px;color:#152946;background:white}
+small{color:#475d7e}.required{color:#8a2723;font-weight:700}.notice{margin-top:13px;padding:9px 12px;background:#e7eefb;color:#233e6a;border-radius:7px}
+dialog{width:min(610px,90vw);border:1px solid #b9c9e0;border-radius:12px;padding:22px;color:#182842}dialog::backdrop{background:#13244580}
+#login{max-width:560px;margin:55px auto}footer{margin-top:14px;color:#4b6282;font-size:12px}
+@media(max-width:850px){#app{grid-template-columns:145px minmax(0,1fr)}main{padding:14px}.panes.side{grid-template-columns:1fr 1fr}.panes th,.panes td{padding:3px}.toolbar{gap:4px}}
+</style>
+<header><strong>工程管理システム</strong><span>設計レビュー用モック　｜　架空データ</span></header>
+<div id="root"></div>
+<dialog id="message"><h2 id="message-title"></h2><p id="message-body"></p><form method="dialog"><button>閉じる</button></form></dialog>
+<script src="screens.js"></script>
+<script>
+const root = document.querySelector('#root');
+const message = document.querySelector('#message');
+const controls = () => Object.fromEntries(new FormData(document.querySelector('#fields') || document.createElement('form')));
+const stash = new Map();
+const hashState = () => {
+  const params = new URLSearchParams(location.hash.slice(1));
+  return {screen: params.get('screen') || 'projects', mode: params.get('mode') || 'side'};
+};
+const state = {selected: 1, scale: '週', expanded: true, period: '2026/11/23–12/06', ...hashState()};
+const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+const mark = id => `<b class="mark">${escape(id)}</b>`;
+const btn = (item, extra = '') => `<button type="button" data-action="${escape(item[0])}" ${extra}>${mark(item[0])}${escape(item[1])}</button>`;
+const rows = [['P-010','基本設計','完了','100%'],['P-020','詳細設計','進行中','65%'],['P-030','図面レビュー','承認待ち','30%'],['P-040','組立準備','未着手','0%']];
+const display = Object.fromEntries(layouts.map(x => [x[4],x[1]]));
+function go(id) {
+  stash.set(state.screen, controls());
+  location.hash = new URLSearchParams({screen:id});
+}
+window.addEventListener('hashchange', () => { Object.assign(state, hashState()); render(); });
+function renderFields(fields) {
+  if (!fields?.length) return '';
+  const saved = stash.get(state.screen) || {};
+  return `<form id="fields" class="fields">${fields.map(([id,label,requirement,value,type]) => {
+    const current = saved[id] ?? value;
+    const choices = Array.isArray(type) ? type : type?.includes('/') ? type.split('/') : null;
+    const entry = choices ? `<select name="${id}" ${requirement==='必須'?'required':''}>${choices.map(v=>`<option ${v===current?'selected':''}>${escape(v)}</option>`).join('')}</select>` : `<input name="${id}" ${requirement==='必須'?'required':''} type="${type || 'text'}" ${type==='file'?'':`value="${escape(current)}"`}>`;
+    return `<label class="field"><span>${mark(id)}${escape(label)} <small class="${requirement==='必須'?'required':''}">${escape(requirement)}</small></span>${entry}</label>`;
+  }).join('')}</form>`;
+}
+function workPanes() {
+  const visibleRows = state.expanded ? rows : rows.slice(0,2);
+  const list = `<section class="panel"><h2>工程一覧</h2><div class="toolbar">${btn(workControls[2])}${btn(workControls[3])}</div><table><thead><tr><th>工程 ID</th><th>工程名</th><th>状態</th><th>進捗</th></tr></thead><tbody>${visibleRows.map((r,i)=>`<tr class="${i===state.selected?'selected':''}"><td>${r[0]}</td><td>${btn([ 'W05', r[1] ],`class="link" data-row="${i}"`)}</td><td>${r[2]}</td><td>${r[3]}</td></tr>`).join('')}</tbody></table><div class="actions">${btn(workControls[5])}${btn(workControls[6])}${btn(workControls[7])}</div></section>`;
+  const gantt = `<section class="panel"><h2>ガントチャート</h2><div class="toolbar">${btn(workControls[8])}${btn(workControls[9])}<small>${escape(state.period)} ｜ ${state.scale}表示</small></div><div class="axis"><span>11/23</span><span>11/25</span><span>11/27</span><span>11/30</span><span>12/02</span><span>12/04</span></div>${visibleRows.map((r,i)=>`<div class="track">${btn(['W11',r[1]],`class="bar ${i===state.selected?'selected':''}" data-row="${i}" style="margin-left:${[1,13,38,62][i]}%;width:${[32,43,32,29][i]}%"`)}</div>`).join('')}<div class="actions">${btn(workControls[11])}</div></section>`;
+  return `<div class="panes ${state.mode}">${state.mode!=='gantt'?list:''}${state.mode!=='list'?gantt:''}</div>`;
+}
+function render() {
+  const s = screens[state.screen];
+  if (!s) throw new Error('Unknown screen: ' + state.screen);
+  const nav = navigation.map(item => btn(item, item[4]===state.screen?'class="active"':'')).join('');
+  const mode = state.screen === 'work';
+  root.innerHTML = `<div id="${state.screen==='login'?'login':'app'}">${state.screen==='login'?'':`<aside aria-label="主メニュー"><p>WORKSPACE</p>${nav}</aside>`}<main><div class="crumb">工程管理 ／ ${escape(s.area)}　${escape(s.path)}</div><div class="top"><h1>${escape(s.title)}</h1><span class="tag">画面案 · ${escape(s.phase)}</span></div><p class="intro">${escape(s.desc)}</p>
+    ${mode?`<div class="toolbar" aria-label="表示モード">${layouts.map(x=>btn(x,`aria-pressed="${state.mode===x[4]}"`)).join('')}<span class="crumb">${display[state.mode]}</span></div>${workPanes()}`:''}
+    ${s.tiles?`<div class="tiles">${s.tiles.map(([title,value])=>`<div class="tile"><span>${escape(title)}</span><strong>${escape(value)}</strong></div>`).join('')}</div>`:''}
+    ${s.panel?`<section class="panel"><h2>${escape(s.panel)}</h2>${renderFields(s.fields)}
+    ${s.table?`<table><thead><tr>${s.table[0].map(v=>`<th>${escape(v)}</th>`).join('')}</tr></thead><tbody>${s.table.slice(1).map(r=>`<tr>${r.map(v=>`<td>${v.startsWith('@')?btn(s.actions.find(a=>a[0]===v.slice(1)), 'class="link"'):escape(v)}</td>`).join('')}</tr>`).join('')}</tbody></table>`:''}
+    ${s.actions?.length?`<div class="actions">${s.actions.filter(x=>!s.table?.some(r=>r.includes('@'+x[0]))).map((x,i)=>btn(x,i===0?'class="primary"':'')).join('')}</div>`:''}
+    ${s.note?`<div class="notice">${escape(s.note)}</div>`:''}</section>`:''}
+    <footer>番号は設計書の操作・項目表に対応。保存、送信、連携は行いません。</footer></main></div>`;
+}
+root.addEventListener('click', e => {
+  const button = e.target.closest('[data-action]');
+  if (!button) return;
+  const id = button.dataset.action;
+  const s = screens[state.screen];
+  const item = [...navigation,...layouts,...workControls,...(s.actions || [])].find(x=>x[0]===id);
+  if (!item) throw new Error('Unknown action: ' + id);
+  if (item[5] && !document.querySelector('#fields').reportValidity()) return;
+  if (layouts.includes(item)) {state.mode=item[4];render();root.querySelector(`[data-action="${id}"]`).focus();return;}
+  if (id==='W03') {state.expanded=!state.expanded;render();return;}
+  if (['W05','W11'].includes(id)) {state.selected=Number(button.dataset.row);render();return;}
+  if (id==='W09') {state.scale=({'日':'週','週':'月','月':'日'})[state.scale];render();return;}
+  if (id==='W10') {state.period='2026/11/25–12/08';render();return;}
+  if (item[4]) {go(item[4]);return;}
+  message.querySelector('#message-title').textContent=item[1];
+  message.querySelector('#message-body').textContent=item[2];
+  message.showModal();
+});
+render();
+</script>
+</html>
