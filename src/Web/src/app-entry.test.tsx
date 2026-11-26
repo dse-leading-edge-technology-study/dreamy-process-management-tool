@@ -10,6 +10,7 @@ interface DocumentProps {
   projectId: string
   processId?: string
   readOnly?: boolean
+  onBack?: () => void
 }
 
 const documentRender = vi.hoisted(() => vi.fn<(props: DocumentProps) => void>())
@@ -64,5 +65,6 @@ test('the process route connects the shared documents panel with its scope and p
     projectId: 'project-1',
     processId: 'process-1-5',
     readOnly: false,
+    onBack: expect.any(Function),
   })
 })

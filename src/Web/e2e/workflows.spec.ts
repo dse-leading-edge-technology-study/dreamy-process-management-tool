@@ -277,4 +277,11 @@ test('process attachments preserve their content across a reload', async ({
   await download.saveAs(file)
   expect(await readFile(file)).toEqual(content)
   await shot('attachment-reloaded-and-downloaded')
+  const detailUrl = page.url()
+  await page.getByRole('button', { name: '戻る', exact: true }).click()
+  await expect(page).toHaveURL(detailUrl)
+  await expect(
+    page.getByRole('region', { name: 'PJ-2026-001-5 引渡し', exact: true }),
+  ).toBeFocused()
+  await shot('attachment-return-to-detail')
 })
