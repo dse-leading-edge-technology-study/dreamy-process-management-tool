@@ -1,0 +1,132 @@
+import { useContext } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import type {
+  CreateInput,
+  ListFilters,
+  Preferences,
+  ResourceName,
+  UpdateInput,
+  WorkspaceApi,
+} from './types'
+import { ApiContext } from './context'
+
+export function useApi(): WorkspaceApi {
+  const api = useContext(ApiContext)
+  if (!api) throw new Error('ApiProvider is required.')
+  return api
+}
+export function useCollection<K extends ResourceName>(
+  resource: K,
+  filters?: ListFilters,
+) {
+  const api = useApi()
+  return useQuery({
+    queryKey: ['workspace', resource, filters ?? {}],
+    queryFn: ({ signal }) => api.list(resource, filters, signal),
+    refetchInterval:
+      resource === 'jobs'
+        ? (query) =>
+            query.state.data?.items.some(
+              (row) =>
+                'status' in row &&
+                (row.status === 'pending' || row.status === 'running'),
+            )
+              ? 1000
+              : false
+        : false,
+  })
+}
+export function useEntity<K extends ResourceName>(
+  resource: K,
+  id: string | undefined,
+) {
+  const api = useApi()
+  return useQuery({
+    queryKey: ['workspace', resource, id],
+    queryFn: ({ signal }) => api.get(resource, id!, signal),
+    enabled: Boolean(id),
+    refetchInterval:
+      resource === 'jobs'
+        ? (query) =>
+            query.state.data &&
+            'status' in query.state.data &&
+            ['pending', 'running'].includes(String(query.state.data.status))
+              ? 1000
+              : false
+        : false,
+  })
+}
+export type SaveVariables<K extends ResourceName> =
+  | { id?: undefined; input: CreateInput<K> }
+  | { id: string; input: UpdateInput<K> }
+export function useSave<K extends ResourceName>(resource: K) {
+  const api = useApi(),
+    client = useQueryClient()
+  return useMutation({
+    mutationFn: (variables: SaveVariables<K>) =>
+      variables.id === undefined
+        ? api.create(resource, variables.input as CreateInput<K>)
+        : api.update(resource, variables.id, variables.input as UpdateInput<K>),
+    onSuccess: () => client.invalidateQueries({ queryKey: ['workspace'] }),
+    retry: false,
+  })
+}
+export function useDelete<K extends ResourceName>(resource: K) {
+  const api = useApi(),
+    client = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, version }: { id: string; version: number }) =>
+      api.delete(resource, id, version),
+    onSuccess: () => client.invalidateQueries({ queryKey: ['workspace'] }),
+    retry: false,
+  })
+}
+export function usePreferences() {
+  const api = useApi()
+  return useQuery({
+    queryKey: ['preferences'],
+    queryFn: ({ signal }) => api.getPreferences(signal),
+  })
+}
+export function useSavePreferences() {
+  const api = useApi(),
+    client = useQueryClient()
+  return useMutation({
+    mutationFn: (input: Preferences) => api.savePreferences(input),
+    onSuccess: (preferences) =>
+      client.setQueryData(['preferences'], preferences),
+    retry: false,
+  })
+}
+export function useSession() {
+  const api = useApi()
+  return useQuery({
+    queryKey: ['session'],
+    queryFn: ({ signal }) => api.getSession(signal),
+    retry: false,
+  })
+}
+export function useSignIn() {
+  const api = useApi(),
+    client = useQueryClient()
+  return useMutation({
+    mutationFn: () => api.signIn(),
+    onSuccess: async (session) => {
+      client.clear()
+      client.setQueryData(['session'], session)
+    },
+    retry: false,
+  })
+}
+export function useSignOut() {
+  const api = useApi(),
+    client = useQueryClient()
+  return useMutation({
+    mutationFn: () => api.signOut(),
+    onSuccess: () => {
+      client.clear()
+      client.setQueryData(['session'], { authenticated: false, user: null })
+    },
+    retry: false,
+  })
+}

@@ -1,0 +1,1995 @@
+import 'fake-indexeddb/auto'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createStubApi } from './stub'
+import { WorkspaceDatabase } from './database'
+import Dexie from 'dexie'
+import { defaultPreferences, resourceNames, seedData } from './seed'
+import type { AttributeValue, CreateInput } from './types'
+
+const clients: ReturnType<typeof createStubApi>[] = []
+function client(name = crypto.randomUUID()) {
+  const api = createStubApi({ databaseName: name })
+  clients.push(api)
+  return api
+}
+afterEach(async () => {
+  for (const api of clients.splice(0)) await api.dispose()
+  vi.restoreAllMocks()
+})
+
+async function publishValues(
+  api: ReturnType<typeof client>,
+  masterId: string,
+  values: Record<string, AttributeValue>,
+) {
+  const master = await api.get('masters', masterId)
+  const draft = await api.update('masters', masterId, {
+    version: master.version,
+    values: { ...master.values, ...values },
+  })
+  const trial = await api.trialMaster(masterId, draft.version, {})
+  const change = await api.requestMasterPublication({
+    masterId,
+    version: draft.version,
+    trialId: trial.id,
+    reason: 'Configured policy',
+    idempotencyKey: crypto.randomUUID(),
+  })
+  return api.decideChange({
+    changeId: change.id,
+    version: change.version,
+    decision: 'approve',
+    reason: 'Approved configuration',
+  })
+}
+
+describe('configured WBS and generation behavior', () => {
+  it('returns localized alert-family labels from server configuration metadata', async () => {
+    const definition = (await client().getMasterDefinitions()).find(
+      (definition) => definition.kind === 'alert-rule',
+    )!
+    expect(
+      definition.fields
+        .find((field) => field.id === 'event')
+        ?.options?.find((option) => option.code === 'drawing')?.names,
+    ).toEqual({ ja: '図面', en: 'Drawing' })
+  })
+  it('preserves explicit single-process progress when same-mode effort is zero', async () => {
+    const api = client()
+    await publishValues(api, 'master-progress-policy', { wbsProgress: 'same' })
+    const row = await api.get('wbs', 'wbs-1-3')
+    const updated = await api.update('wbs', row.id, {
+      version: row.version,
+      progress: 80,
+      effort: 0,
+    })
+    expect(updated.progress).toBe(80)
+    expect(updated.remainingEffort).toBe(0)
+  })
+  it('keeps master code and unit canonical until a trial with the draft schema is approved', async () => {
+    const api = client()
+    const master = await api.get('masters', 'template-standard')
+    const draft = await api.update('masters', master.id, {
+      version: master.version,
+      code: 'REVIEWED',
+      unit: 'kg',
+      schema: [
+        {
+          id: 'testQuantity',
+          names: { ja: '検証数量', en: 'Test quantity' },
+          type: 'number',
+          required: true,
+          editable: true,
+          searchable: false,
+          defaultValue: null,
+        },
+      ],
+    })
+    expect(draft).toMatchObject({
+      code: master.code,
+      unit: master.unit,
+      draft: { code: 'REVIEWED', unit: 'kg' },
+    })
+    const invalid = await api.trialMaster(master.id, draft.version, {})
+    expect(invalid.errors.testQuantity).toEqual(['required'])
+    const valid = await api.trialMaster(master.id, draft.version, {
+      testQuantity: 3,
+    })
+    const pending = await api.requestMasterPublication({
+      masterId: master.id,
+      version: draft.version,
+      trialId: valid.id,
+      reason: 'Reviewed schema',
+      idempotencyKey: 'draft-schema',
+    })
+    await api.decideChange({
+      changeId: pending.id,
+      version: pending.version,
+      decision: 'approve',
+      reason: 'Approved',
+    })
+    expect(await api.get('masters', master.id)).toMatchObject({
+      code: 'REVIEWED',
+      unit: 'kg',
+    })
+  })
+  it.each([
+    ['ratio', { weight1: 1, weight2: 2, weight3: 3 }, [2.7, 5.3, 8]],
+    ['fixed', { effort1: 2, effort2: 6, effort3: 8 }, [2, 6, 8]],
+    ['manual', { effort1: 2, effort2: 6, effort3: 8 }, [2, 6, 8]],
+    ['duration', {}, [5.3, 5.3, 5.4]],
+    ['quantity', { quantity1: 1, quantity2: 2, quantity3: 1 }, [4, 8, 4]],
+    ['capacity', { capacity1: 4, capacity2: 2, capacity3: 2 }, [8, 4, 4]],
+  ] as [string, Record<string, AttributeValue>, number[]][])(
+    'uses published %s allocation inputs without inventing missing weights',
+    async (method, values, expected) => {
+      const api = client()
+      await publishValues(api, 'master-allocation', { ...values, method })
+      const project = await api.get('projects', 'project-1')
+      const preview = await api.trialGeneration({
+        projectId: project.id,
+        baseVersion: project.version,
+        startDate: '2026-12-01',
+      })
+      expect(
+        preview.generationDetails?.allocation?.rows.map((row) => row.effort),
+      ).toEqual(expected)
+      expect(
+        preview.generationDetails?.allocation?.allocatedEffort,
+      ).toBeCloseTo(16)
+    },
+  )
+  it.each([
+    { method: 'ratio', weight1: 0, weight2: 0, weight3: 0 },
+    { method: 'fixed', effort1: 1, effort2: 1, effort3: 1 },
+    { method: 'capacity', capacity1: null, capacity2: null, capacity3: null },
+    { rounding: 0 },
+    { unit: null },
+  ] as Record<string, AttributeValue>[])(
+    'refuses incomplete or impossible allocation configuration %#',
+    async (values) => {
+      const api = client()
+      await publishValues(api, 'master-allocation', values)
+      const project = await api.get('projects', 'project-1')
+      await expect(
+        api.trialGeneration({
+          projectId: project.id,
+          baseVersion: project.version,
+          startDate: '2026-12-01',
+        }),
+      ).rejects.toMatchObject({ problem: { code: 'invalid-allocation' } })
+      expect(
+        (await api.list('processes', { projectId: project.id })).items.filter(
+          (row) => row.source === 'generated',
+        ),
+      ).toHaveLength(0)
+    },
+  )
+  it('uses optional configured base dates and rejects template-validity violations', async () => {
+    const api = client()
+    await publishValues(api, 'template-standard', {
+      baseDateRequired: false,
+      baseDateSource: 'project-start',
+    })
+    const project = await api.get('projects', 'project-1')
+    expect(
+      await api.getGenerationRules(project.id, 'template-standard'),
+    ).toMatchObject({ baseDateRequired: false })
+    const preview = await api.trialGeneration({
+      projectId: project.id,
+      baseVersion: project.version,
+    })
+    expect((preview.diffs[0].after as { startDate: string }).startDate).toBe(
+      project.startDate,
+    )
+    await publishValues(api, 'template-standard', { validFrom: '2027-01-01' })
+    await expect(
+      api.trialGeneration({
+        projectId: project.id,
+        baseVersion: project.version,
+        startDate: '2026-12-01',
+      }),
+    ).rejects.toMatchObject({ problem: { code: 'template-outside-validity' } })
+  })
+  it('approves complete WBS date and non-date edits atomically and retains linked membership', async () => {
+    const api = client()
+    const row = await api.get('wbs', 'wbs-1-3'),
+      project = await api.get('projects', 'project-1')
+    const preview = await api.previewWbsChange({
+      projectId: project.id,
+      baseVersion: project.version,
+      wbsId: row.id,
+      version: row.version,
+      startDate: '2026-12-01',
+      endDate: '2026-12-02',
+      reason: 'Complete edit',
+      patches: { name: 'Reviewed task', progress: 40, processIds: [] },
+    })
+    const pending = await api.submitChange({
+      previewId: preview.id,
+      reason: 'Complete edit',
+      idempotencyKey: 'wbs-edit',
+    })
+    expect((await api.get('wbs', row.id)).name).toBe(row.name)
+    await api.decideChange({
+      changeId: pending.id,
+      version: pending.version,
+      decision: 'approve',
+      reason: 'Approved',
+    })
+    expect(await api.get('wbs', row.id)).toMatchObject({
+      name: 'Reviewed task',
+      startDate: '2026-12-01',
+      progress: 40,
+      processIds: [],
+    })
+    expect((await api.get('processes', 'process-1-3')).wbsId).toBeNull()
+    const current = await api.get('wbs', row.id)
+    await api.update('wbs', row.id, {
+      version: current.version,
+      processIds: ['process-1-3'],
+    })
+    expect((await api.get('processes', 'process-1-3')).wbsId).toBe(row.id)
+  })
+  it('projects same-mode dates and applies protected exclusions before atomic approval', async () => {
+    const api = client()
+    await publishValues(api, 'master-progress-policy', { wbsProgress: 'same' })
+    const row = await api.get('wbs', 'wbs-1-3'),
+      project = await api.get('projects', 'project-1')
+    const preview = await api.previewWbsChange({
+      projectId: project.id,
+      baseVersion: project.version,
+      wbsId: row.id,
+      version: row.version,
+      startDate: '2026-12-01',
+      endDate: '2026-12-02',
+      reason: 'Mapped edit',
+      patches: { progress: 70, effort: 2, name: 'Mapped task' },
+    })
+    const pending = await api.submitChange({
+      previewId: preview.id,
+      reason: 'Mapped edit',
+      idempotencyKey: 'mapped-edit',
+    })
+    expect((await api.get('processes', 'process-1-3')).startDate).toBe(
+      row.startDate,
+    )
+    await api.decideChange({
+      changeId: pending.id,
+      version: pending.version,
+      decision: 'approve',
+      reason: 'Approved',
+    })
+    expect(await api.get('wbs', row.id)).toMatchObject({
+      startDate: '2026-12-01',
+      progress: 70,
+      effort: 2,
+    })
+    expect(await api.get('processes', 'process-1-3')).toMatchObject({
+      startDate: '2026-12-01',
+      progress: 70,
+      effort: 2,
+    })
+  })
+  it('returns configured milestone, predecessor and stale-progress warnings without changing actuals', async () => {
+    const api = client()
+    await publishValues(api, 'master-alert-rule', { staleProgressDays: 1 })
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2030-01-01T00:00:00Z'))
+    const row = await api.get('wbs', 'wbs-1-5')
+    const updated = await api.update('wbs', row.id, {
+      version: row.version,
+      dependencies: ['wbs-1-3'],
+    })
+    expect(updated.warnings?.map((warning) => warning.code)).toEqual(
+      expect.arrayContaining([
+        'milestone-delay',
+        'predecessor-incomplete',
+        'stale-progress',
+      ]),
+    )
+    expect(updated.actualEndDate).toBe(row.actualEndDate)
+  })
+  it('persists issued document metadata and validates referenced issue documents', async () => {
+    const name = crypto.randomUUID(),
+      api = client(name)
+    const document = await api.uploadAttachment({
+      projectId: 'project-1',
+      name: 'Issued report',
+      content: btoa('Synthetic text'),
+      fileName: 'report.txt',
+      mediaType: 'text/plain',
+      contentEncoding: 'base64',
+      idempotencyKey: 'issued-document',
+      issuedAt: '2026-11-01',
+      issueInfo: 'Customer review',
+    })
+    expect(await client(name).get('jobs', document.id)).toMatchObject({
+      issuedAt: '2026-11-01',
+      issueInfo: 'Customer review',
+    })
+    const row = await api.get('wbs', 'wbs-1-3')
+    const issue = {
+      id: 'decision',
+      title: 'Review',
+      status: 'resolved' as const,
+      responsibleId: null,
+      documentIds: [document.id],
+      dueDate: '2000-01-01',
+    }
+    const updated = await api.update('wbs', row.id, {
+      version: row.version,
+      issueRecords: [issue],
+    })
+    expect(
+      updated.warnings?.some((warning) => warning.code === 'overdue-issue'),
+    ).toBe(false)
+    await expect(
+      api.update('wbs', row.id, {
+        version: updated.version,
+        issueRecords: [{ ...issue, documentIds: ['missing'] }],
+      }),
+    ).rejects.toMatchObject({ problem: { status: 404 } })
+  })
+  it('migrates persisted v1 preferences and a pending proposal without replacing canonical or draft data', async () => {
+    const source = client(),
+      project = await source.get('projects', 'project-1')
+    const preview = await source.previewChange({
+      projectId: project.id,
+      baseVersion: project.version,
+      reason: 'Preserve pending work',
+      edits: [
+        {
+          processId: 'process-1-3',
+          startDate: '2026-12-05',
+          endDate: '2026-12-06',
+        },
+      ],
+    })
+    const pending = await source.submitChange({
+      previewId: preview.id,
+      reason: 'Preserve pending work',
+      idempotencyKey: 'legacy-proposal',
+    })
+    const name = crypto.randomUUID(),
+      old = new Dexie(name)
+    old.version(1).stores({ entities: '&key,resource', metadata: '&key' })
+    await old.open()
+    const data = seedData()
+    data.projects[0].name = 'User-authored legacy project'
+    const oldPreferences: Partial<typeof defaultPreferences> = {
+      ...defaultPreferences,
+      locale: 'en',
+      theme: 'dark',
+    }
+    delete oldPreferences.timeFormat
+    await old.table('entities').bulkPut(
+      resourceNames.flatMap((resource) =>
+        data[resource].map((entity) => ({
+          key: `${resource}:${entity.id}`,
+          resource,
+          entity,
+        })),
+      ),
+    )
+    await old.table('entities').put({
+      key: `changes:${pending.id}`,
+      resource: 'changes',
+      entity: pending,
+    })
+    await old.table('metadata').bulkPut([
+      { key: 'schemaVersion', value: 1 },
+      { key: 'initialized', value: true },
+      { key: 'session', value: true },
+      { key: 'preferences', value: oldPreferences },
+    ])
+    old.close()
+    const migrated = client(name)
+    expect((await migrated.get('projects', project.id)).name).toBe(
+      'User-authored legacy project',
+    )
+    expect(await migrated.getPreferences()).toMatchObject({
+      locale: 'en',
+      theme: 'dark',
+      timeFormat: 'HH:mm',
+    })
+    expect(await migrated.get('changes', pending.id)).toMatchObject({
+      status: 'pending',
+      reason: pending.reason,
+      diffs: pending.diffs,
+    })
+    expect((await migrated.get('processes', 'process-1-3')).startDate).toBe(
+      data.processes.find((process) => process.id === 'process-1-3')!.startDate,
+    )
+    await migrated.decideChange({
+      changeId: pending.id,
+      version: pending.version,
+      decision: 'approve',
+      reason: 'Approve retained work',
+    })
+    expect((await migrated.get('processes', 'process-1-3')).startDate).toBe(
+      '2026-12-05',
+    )
+  })
+  it('finalizes a guarded immutable version using the published unit and returns the idempotent result', async () => {
+    const api = client()
+    const source = (await api.list('versions', { projectId: 'project-1' }))
+      .items[0]
+    const project = await api.get('projects', 'project-1')
+    const input = {
+      projectId: project.id,
+      sourceVersionId: source.id,
+      version: source.version,
+      baseVersion: project.version,
+      name: 'Reviewed baseline',
+      tags: ['reviewed'],
+      description: 'Synthetic reviewed snapshot',
+      baseline: true,
+      idempotencyKey: 'finalize-review',
+    }
+    const finalized = await api.finalizeVersion(input)
+    expect(finalized.id).not.toBe(source.id)
+    expect(finalized.snapshot).toEqual(source.snapshot)
+    expect(finalized.finalization).toMatchObject({
+      unit: 'project',
+      sourceVersionId: source.id,
+      finalizedBy: 'user-local',
+    })
+    expect(await api.finalizeVersion(input)).toEqual(finalized)
+    expect((await api.get('versions', source.id)).snapshot).toEqual(
+      source.snapshot,
+    )
+  })
+  it('provides project metadata and persists independent date and time preferences', async () => {
+    const api = client()
+    const metadata = await api.getProjectMetadata('project-1')
+    expect(metadata).toMatchObject({ canEdit: true, canCreate: true })
+    expect(metadata.fields.map((field) => field.id)).toEqual(
+      expect.arrayContaining([
+        'department',
+        'orderNumbers',
+        'productionNumbers',
+      ]),
+    )
+    const preferences = await api.getPreferences()
+    expect(preferences.timeFormat).toBe('HH:mm')
+    const saved = await api.savePreferences({
+      ...preferences,
+      timeFormat: 'h:mm a',
+      dateFormat: 'dd/MM/yyyy',
+    })
+    expect(await api.getPreferences()).toMatchObject({
+      timeFormat: 'h:mm a',
+      dateFormat: 'dd/MM/yyyy',
+    })
+    await expect(
+      api.savePreferences({ ...saved, timeFormat: 'invalid' as 'HH:mm' }),
+    ).rejects.toMatchObject({ problem: { status: 422 } })
+  })
+  it('exposes effective generation rules and requires overwrite choice only on regeneration', async () => {
+    const api = client()
+    expect(
+      await api.getGenerationRules('project-1', 'template-standard'),
+    ).toEqual({ baseDateRequired: true, overwritePolicyRequired: false })
+    const project = await api.get('projects', 'project-1')
+    const preview = await api.trialGeneration({
+      projectId: project.id,
+      baseVersion: project.version,
+      startDate: '2026-12-01',
+    })
+    const pending = await api.applyGeneration({
+      previewId: preview.id,
+      reason: 'Initial generation',
+      idempotencyKey: 'initial-generation',
+    })
+    await api.decideChange({
+      changeId: pending.id,
+      version: pending.version,
+      decision: 'approve',
+      reason: 'Approved',
+    })
+    expect(
+      (await api.getGenerationRules(project.id, 'template-standard'))
+        .overwritePolicyRequired,
+    ).toBe(true)
+    const latest = await api.get('projects', project.id)
+    await expect(
+      api.trialGeneration({
+        projectId: project.id,
+        baseVersion: latest.version,
+        startDate: '2026-12-01',
+      }),
+    ).rejects.toMatchObject({ problem: { errors: { policy: ['required'] } } })
+  })
+  it('maps same-mode progress to canonical processes and rejects bypassing schedule approval', async () => {
+    const api = client()
+    const policy = (
+      await api.list('masters', {
+        conditions: [
+          { field: 'kind', operator: 'eq', value: 'progress-policy' },
+        ],
+      })
+    ).items[0]
+    await publishValues(api, policy.id, { wbsProgress: 'same' })
+    const row = await api.get('wbs', 'wbs-1-3')
+    await api.update('wbs', row.id, { version: row.version, progress: 73 })
+    expect((await api.get('processes', 'process-1-3')).progress).toBe(73)
+    const current = await api.get('wbs', row.id)
+    await expect(
+      api.update('wbs', row.id, {
+        version: current.version,
+        startDate: '2026-12-01',
+      }),
+    ).rejects.toMatchObject({ problem: { code: 'preview-required' } })
+    expect((await api.get('processes', 'process-1-3')).startDate).toBe(
+      row.startDate,
+    )
+  })
+  it('validates issue references and returns persisted, localized overdue and gate warnings', async () => {
+    const api = client()
+    const row = await api.get('wbs', 'wbs-1-3')
+    await expect(
+      api.update('wbs', row.id, {
+        version: row.version,
+        issueRecords: [
+          {
+            id: 'bad',
+            title: 'Invalid',
+            status: 'open',
+            responsibleId: null,
+            relatedProcessIds: ['process-2-3'],
+          },
+        ],
+      }),
+    ).rejects.toMatchObject({ problem: { code: 'cross-project-reference' } })
+    const changed = await api.update('wbs', row.id, {
+      version: row.version,
+      gate: 'pending',
+      issueRecords: [
+        {
+          id: 'risk',
+          kind: 'risk',
+          title: 'Synthetic risk',
+          dueDate: '2000-01-01',
+          response: 'Review',
+          status: 'open',
+          responsibleId: 'user-local',
+          relatedProcessIds: ['process-1-3'],
+          documentIds: [],
+        },
+      ],
+    })
+    expect(changed.warnings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ code: 'overdue-issue', issueId: 'risk' }),
+        expect.objectContaining({ code: 'gate-unapproved' }),
+      ]),
+    )
+  })
+  it('returns actual parent-preserving allocation detail from the published policy', async () => {
+    const api = client()
+    const project = await api.get('projects', 'project-1')
+    const preview = await api.trialGeneration({
+      projectId: project.id,
+      baseVersion: project.version,
+      startDate: '2026-12-01',
+      policy: 'preserve-manual',
+      effortMultiplier: 1 / 16,
+    })
+    expect(preview.generationDetails?.allocation).toMatchObject({
+      method: 'equal',
+      parentEffort: 1,
+      allocatedEffort: 1,
+      roundingUnit: 0.1,
+      residualTarget: 'last',
+    })
+    expect(
+      preview.generationDetails?.allocation?.rows.map((row) => row.effort),
+    ).toEqual([0.3, 0.3, 0.4])
+    expect(
+      preview.diffs.map((diff) => (diff.after as { effort: number }).effort),
+    ).toEqual([0.3, 0.3, 0.4])
+  })
+})
+
+describe('persistent workspace adapter', () => {
+  it('persists real edits, guards versions, restores deletion and preserves zero/null', async () => {
+    const name = crypto.randomUUID()
+    const api = client(name)
+    const row = await api.get('processes', 'process-1-3')
+    const updated = await api.update('processes', row.id, {
+      version: row.version,
+      name: 'Changed',
+      effort: 0,
+    })
+    await expect(
+      api.update('processes', row.id, { version: row.version, name: 'Stale' }),
+    ).rejects.toMatchObject({ problem: { status: 412 } })
+    const reopened = client(name)
+    expect(await reopened.get('processes', row.id)).toMatchObject({
+      name: 'Changed',
+      effort: 0,
+    })
+    const deleted = await reopened.delete('processes', row.id, updated.version)
+    await expect(reopened.get('processes', row.id)).rejects.toMatchObject({
+      problem: { status: 404 },
+    })
+    const restored = await reopened.restore(
+      'processes',
+      row.id,
+      deleted.version,
+    )
+    expect(restored.deletedAt).toBeNull()
+    expect(
+      (
+        await reopened.update('processes', row.id, {
+          version: restored.version,
+          effort: null,
+        })
+      ).effort,
+    ).toBeNull()
+  })
+  it('keeps canonical dates unchanged through pending, excludes actual/fixed and commits on approval', async () => {
+    const api = client()
+    const project = await api.get('projects', 'project-1')
+    const row = await api.get('processes', 'process-1-3')
+    const preview = await api.previewChange({
+      projectId: project.id,
+      baseVersion: project.version,
+      reason: 'Move',
+      edits: [1, 2, 3].map((i) => ({
+        processId: `process-1-${i}`,
+        startDate: '2026-12-01',
+        endDate: '2026-12-04',
+      })),
+    })
+    expect(preview.exclusions).toEqual(
+      expect.arrayContaining([
+        { entityId: 'process-1-1', reason: 'actual-protected' },
+        { entityId: 'process-1-2', reason: 'fixed' },
+      ]),
+    )
+    const pending = await api.submitChange({
+      previewId: preview.id,
+      reason: 'Move',
+      idempotencyKey: 'move',
+    })
+    expect((await api.get('processes', row.id)).startDate).toBe(row.startDate)
+    await api.decideChange({
+      changeId: pending.id,
+      version: pending.version,
+      decision: 'approve',
+      reason: 'Approved',
+    })
+    expect((await api.get('processes', row.id)).startDate).toBe('2026-12-01')
+    expect(
+      (await api.list('versions', { projectId: project.id })).total,
+    ).toBeGreaterThan(1)
+  })
+  it('does not permit schedule bypass or hidden project discovery', async () => {
+    const api = client()
+    const row = await api.get('processes', 'process-1-3')
+    await expect(
+      api.update('processes', row.id, {
+        version: row.version,
+        startDate: '2026-12-01',
+      }),
+    ).rejects.toMatchObject({ problem: { code: 'preview-required' } })
+    api.setScenario({ roles: ['guest'], projectIds: ['project-1'] })
+    expect((await api.list('projects')).items.map((p) => p.id)).toEqual([
+      'project-1',
+    ])
+    await expect(api.get('projects', 'project-2')).rejects.toMatchObject({
+      problem: { status: 404 },
+    })
+    await expect(
+      api.update('processes', row.id, { version: row.version, name: 'No' }),
+    ).rejects.toMatchObject({ problem: { status: 403 } })
+  })
+  it('validates import rows and reprocesses only failed rows', async () => {
+    const api = client()
+    const job = await api.createImport({
+      projectId: 'project-1',
+      name: 'Import',
+      format: 'xlsx',
+      idempotencyKey: 'file',
+      rows: [
+        {
+          code: '00001',
+          name: 'New',
+          startDate: '2026-12-01',
+          endDate: '2026-12-02',
+          effort: 0,
+        },
+        {
+          code: '00002',
+          name: 'Invalid',
+          startDate: 'bad',
+          endDate: '2026-12-02',
+        },
+      ],
+    })
+    expect(job.rows[1].status).toBe('failed')
+    const committed = await api.commitImport(job.id, job.version)
+    expect(committed.rows[0].status).toBe('applied')
+    expect(committed.status).toBe('failed')
+    const retried = await api.retryJob(job.id, committed.version, 'retry', [
+      {
+        code: '00002',
+        name: 'Fixed',
+        startDate: '2026-12-03',
+        endDate: '2026-12-04',
+        effort: null,
+      },
+    ])
+    const done = await api.commitImport(retried.id, retried.version)
+    expect(done.status).toBe('completed')
+    const rows = (
+      await api.list('processes', { projectId: 'project-1', search: '0000' })
+    ).items
+    expect(rows).toHaveLength(2)
+    expect(rows.map((r) => r.code).sort()).toEqual(['00001', '00002'])
+  })
+  it('binds cursors to search and stores preferences across clients', async () => {
+    const name = crypto.randomUUID()
+    const api = client(name)
+    const page = await api.list('processes', {
+      projectId: 'project-1',
+      limit: 2,
+    })
+    expect(page.items).toHaveLength(2)
+    const next = await api.list('processes', {
+      projectId: 'project-1',
+      limit: 2,
+      cursor: page.nextCursor!,
+    })
+    expect(next.items[0].id).not.toBe(page.items[0].id)
+    await expect(
+      api.list('processes', {
+        projectId: 'project-2',
+        limit: 2,
+        cursor: page.nextCursor!,
+      }),
+    ).rejects.toMatchObject({ problem: { status: 400 } })
+    const prefs = await api.getPreferences()
+    await api.savePreferences({ ...prefs, locale: 'en', theme: 'dark' })
+    expect(await client(name).getPreferences()).toMatchObject({
+      locale: 'en',
+      theme: 'dark',
+    })
+  })
+  it('preserves master canonical values until trial publication is approved', async () => {
+    const api = client()
+    const master = await api.get('masters', 'template-standard')
+    const trial = await api.trialMaster(master.id, master.version, {
+      ...master.values,
+      baseEffort: 32,
+    })
+    const change = await api.requestMasterPublication({
+      masterId: master.id,
+      version: master.version,
+      trialId: trial.id,
+      reason: 'Update',
+      idempotencyKey: 'publish',
+    })
+    expect((await api.get('masters', master.id)).values.baseEffort).toBe(16)
+    await api.decideChange({
+      changeId: change.id,
+      version: change.version,
+      decision: 'approve',
+      reason: 'Reviewed',
+    })
+    expect((await api.get('masters', master.id)).values.baseEffort).toBe(32)
+  })
+  it('never downloads unscanned attachments and keeps real content', async () => {
+    const api = client()
+    const job = await api.uploadAttachment({
+      projectId: 'project-1',
+      processId: 'process-1-3',
+      name: 'Document',
+      content: 'SGVsbG8=',
+      contentEncoding: 'base64',
+      fileName: 'hello.txt',
+      mediaType: 'text/plain',
+      idempotencyKey: 'attachment',
+    })
+    await expect(api.downloadJob(job.id)).rejects.toMatchObject({
+      problem: { code: 'download-unavailable' },
+    })
+    const scanned = await api.setAttachmentScan(job.id, job.version, 'clean')
+    expect(scanned.status).toBe('completed')
+    expect((await api.downloadJob(job.id)).content).toBe('SGVsbG8=')
+  })
+  it('restores dependent links on undo without clobbering later edits', async () => {
+    const api = client()
+    const row = await api.get('processes', 'process-1-3')
+    const before = await api.get('processes', 'process-1-4')
+    const deleted = await api.delete('processes', row.id, row.version)
+    expect((await api.get('processes', before.id)).dependencies).not.toContain(
+      row.id,
+    )
+    await api.restore('processes', row.id, deleted.version)
+    expect((await api.get('processes', before.id)).dependencies).toContain(
+      row.id,
+    )
+  })
+  it('deduplicates submission and decisions with receipts and rejects a changed body', async () => {
+    const api = client()
+    const project = await api.get('projects', 'project-1')
+    const preview = await api.previewChange({
+      projectId: project.id,
+      baseVersion: project.version,
+      reason: 'Move',
+      edits: [
+        {
+          processId: 'process-1-3',
+          startDate: '2026-12-01',
+          endDate: '2026-12-02',
+        },
+      ],
+    })
+    const input = {
+      previewId: preview.id,
+      reason: 'Move',
+      idempotencyKey: 'submit',
+    }
+    const pending = await api.submitChange(input)
+    expect((await api.submitChange(input)).id).toBe(pending.id)
+    await expect(
+      api.submitChange({ ...input, reason: 'Different' }),
+    ).rejects.toMatchObject({ problem: { status: 409 } })
+    const decision = {
+      changeId: pending.id,
+      version: pending.version,
+      decision: 'approve' as const,
+      reason: 'OK',
+      idempotencyKey: 'decide',
+    }
+    const approved = await api.decideChange(decision)
+    expect((await api.decideChange(decision)).id).toBe(approved.id)
+    expect(await api.getOperationReceipt('decide')).toMatchObject({
+      status: 'accepted',
+      result: { status: 'approved' },
+    })
+  })
+  it('rejects a stale preview without partially applying changes', async () => {
+    const api = client()
+    const project = await api.get('projects', 'project-1')
+    const row = await api.get('processes', 'process-1-3')
+    const preview = await api.previewChange({
+      projectId: project.id,
+      baseVersion: project.version,
+      reason: 'Move',
+      edits: [
+        { processId: row.id, startDate: '2026-12-01', endDate: '2026-12-02' },
+      ],
+    })
+    await api.update('processes', row.id, {
+      version: row.version,
+      name: 'Updated',
+    })
+    await expect(
+      api.submitChange({
+        previewId: preview.id,
+        reason: 'Move',
+        idempotencyKey: 'stale',
+      }),
+    ).rejects.toMatchObject({ problem: { code: 'stale-change-set' } })
+    expect((await api.get('processes', row.id)).startDate).toBe(row.startDate)
+  })
+  it('does not expose master approval or failed/unknown receipts to a guest', async () => {
+    const api = client()
+    const trial = await api.trialMaster('template-standard', 1, {
+      baseEffort: 32,
+    })
+    await api.requestMasterPublication({
+      masterId: 'template-standard',
+      version: 1,
+      trialId: trial.id,
+      reason: 'Change',
+      idempotencyKey: 'master',
+    })
+    api.setScenario({ roles: ['guest'], projectIds: ['project-1'] })
+    expect((await api.list('changes')).items).toHaveLength(0)
+    api.setScenario({ failure: 'unknown' })
+    await expect(
+      api.update('processes', 'process-1-3', { version: 1, name: 'Unknown' }),
+    ).rejects.toMatchObject({ problem: { code: 'result-unknown' } })
+    expect(await api.getOperationReceipt('missing')).toEqual({
+      status: 'unknown',
+      result: null,
+    })
+    api.setScenario({})
+    expect((await api.get('processes', 'process-1-3')).name).not.toBe('Unknown')
+  })
+  it('supports Japanese cursors, meaningful empty searches and working-day capacity with zero versus unknown', async () => {
+    const api = client()
+    const page = await api.list('processes', { search: '設計', limit: 1 })
+    expect(page.nextCursor).not.toBeNull()
+    await expect(
+      api.list('processes', {
+        search: '設計',
+        limit: 1,
+        cursor: page.nextCursor!,
+      }),
+    ).resolves.toBeDefined()
+    const empty = await api.list('processes', {
+      projectId: 'project-1',
+      conditions: [{ field: 'effort', operator: 'empty', value: null }],
+    })
+    expect(empty.items).toHaveLength(2)
+    const zero = await api.getCapacity('project-2', {
+      startDate: '2026-11-10',
+      endDate: '2026-11-10',
+    })
+    const unknown = await api.getCapacity('project-3', {
+      startDate: '2026-11-10',
+      endDate: '2026-11-10',
+    })
+    expect(zero.items[0]).toMatchObject({
+      capacity: 0,
+      remaining: expect.any(Number),
+    })
+    expect(unknown.items[0]).toMatchObject({ capacity: null, remaining: null })
+  })
+  it('surfaces database initialization failure without changing to memory', async () => {
+    vi.spyOn(WorkspaceDatabase.prototype, 'open').mockRejectedValue(
+      new Error('Blocked'),
+    )
+    const api = client()
+    await expect(api.list('projects')).rejects.toMatchObject({
+      problem: { code: 'indexeddb-initialization-failed', status: 503 },
+    })
+    await expect(api.signIn()).rejects.toMatchObject({
+      problem: { code: 'indexeddb-initialization-failed' },
+    })
+  })
+  it('preserves published master values and names through draft and approval', async () => {
+    const api = client()
+    const original = await api.get('masters', 'template-standard')
+    const draft = await api.update('masters', original.id, {
+      version: original.version,
+      name: 'Candidate',
+      values: { baseEffort: 40 },
+    })
+    expect(draft).toMatchObject({
+      name: original.name,
+      values: original.values,
+      draftValues: { baseEffort: 40 },
+    })
+    const trial = await api.trialMaster(draft.id, draft.version, {
+      multiplier: 2,
+    })
+    const pending = await api.requestMasterPublication({
+      masterId: draft.id,
+      version: draft.version,
+      trialId: trial.id,
+      reason: 'New',
+      idempotencyKey: 'pub',
+    })
+    await api.decideChange({
+      changeId: pending.id,
+      version: pending.version,
+      decision: 'approve',
+      reason: 'OK',
+    })
+    expect(await api.get('masters', draft.id)).toMatchObject({
+      name: 'Candidate',
+      values: { baseEffort: 40 },
+      draftValues: null,
+    })
+  })
+  it('routes imported schedule updates to approval and maintains original workbook row numbers', async () => {
+    const api = client()
+    const process = await api.get('processes', 'process-1-3')
+    const job = await api.createImport({
+      projectId: process.projectId,
+      name: 'Reschedule',
+      format: 'xlsx',
+      idempotencyKey: 'import-approval',
+      rows: [
+        {
+          _row: 7,
+          id: process.id,
+          code: process.code,
+          version: process.version,
+          action: 'update',
+          name: process.name,
+          startDate: '2026-12-01',
+          endDate: '2026-12-03',
+        },
+      ],
+    })
+    const confirmed = await api.commitImport(job.id, job.version)
+    expect(confirmed.rows[0]).toMatchObject({ row: 7, status: 'pending' })
+    expect((await api.get('processes', process.id)).startDate).toBe(
+      process.startDate,
+    )
+    const change = await api.get('changes', confirmed.rows[0].approvalId!)
+    await api.decideChange({
+      changeId: change.id,
+      version: change.version,
+      decision: 'approve',
+      reason: 'OK',
+    })
+    expect((await api.get('jobs', job.id)).status).toBe('completed')
+    expect((await api.get('processes', process.id)).startDate).toBe(
+      '2026-12-01',
+    )
+  })
+  it('reopens asynchronous export jobs and downloads only persisted completed content', async () => {
+    const databaseName = crypto.randomUUID(),
+      api = client(databaseName)
+    const job = await api.createExport({
+      projectId: 'project-1',
+      name: 'Workbook',
+      format: 'xlsx',
+      content: 'UEs=',
+      contentEncoding: 'base64',
+      fileName: 'project.xlsx',
+      mediaType:
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      idempotencyKey: 'export',
+    })
+    expect(job.status).toBe('pending')
+    await expect(api.downloadJob(job.id)).rejects.toMatchObject({
+      problem: { code: 'download-unavailable' },
+    })
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 1000)
+    const reopened = client(databaseName)
+    expect((await reopened.get('jobs', job.id)).status).toBe('completed')
+    expect((await reopened.downloadJob(job.id)).content).toBe('UEs=')
+  })
+  it('generates preview candidates and protects manual edits on regeneration', async () => {
+    const api = client()
+    const project = await api.get('projects', 'project-1')
+    const input = {
+      projectId: project.id,
+      baseVersion: project.version,
+      startDate: '2026-12-01',
+      policy: 'preserve-manual' as const,
+    }
+    const preview = await api.trialGeneration(input)
+    expect(preview.diffs).toHaveLength(3)
+    const change = await api.applyGeneration({
+      previewId: preview.id,
+      reason: 'Generate',
+      idempotencyKey: 'generate',
+    })
+    await api.decideChange({
+      changeId: change.id,
+      version: change.version,
+      decision: 'approve',
+      reason: 'OK',
+    })
+    const generated = await api.get('processes', preview.diffs[0].entityId)
+    await api.update('processes', generated.id, {
+      version: generated.version,
+      name: 'Manual edit',
+    })
+    const current = await api.get('projects', project.id)
+    const next = await api.trialGeneration({
+      ...input,
+      baseVersion: current.version,
+    })
+    expect(next.exclusions).toContainEqual({
+      entityId: generated.id,
+      reason: 'manual-protected',
+    })
+  })
+  it('restores deleted rows through version preview without rewriting historical snapshots', async () => {
+    const api = client()
+    const row = await api.get('processes', 'process-1-3')
+    const original = await api.get('versions', 'version-1-1')
+    await api.delete('processes', row.id, row.version)
+    const project = await api.get('projects', row.projectId)
+    const preview = await api.previewRestore({
+      projectId: project.id,
+      baseVersion: project.version,
+      versionId: original.id,
+      scope: 'processes',
+      reason: 'Restore',
+    })
+    const pending = await api.submitChange({
+      previewId: preview.id,
+      reason: 'Restore',
+      idempotencyKey: 'restore-version',
+    })
+    await api.decideChange({
+      changeId: pending.id,
+      version: pending.version,
+      decision: 'approve',
+      reason: 'OK',
+    })
+    expect(await api.get('processes', row.id)).toMatchObject({
+      name: row.name,
+      deletedAt: null,
+    })
+    expect(await api.get('versions', original.id)).toEqual(original)
+  })
+  it('transforms real integration source rows with provenance and explicit missing-source failure', async () => {
+    const api = client()
+    const initial = await api.get('integrations', 'integration-1')
+    expect(
+      (await api.runIntegration(initial.id, initial.version, true)).status,
+    ).toBe('failed')
+    const integration = await api.update('integrations', initial.id, {
+      version: initial.version,
+      mappingColumns: [
+        {
+          source: 'amount',
+          target: 'effort',
+          type: 'number',
+          defaultValue: null,
+          expression: 'value * 1.2',
+        },
+        { source: 'code', target: 'code', type: 'text', defaultValue: null },
+        {
+          source: 'optional',
+          target: 'optional',
+          type: 'number',
+          defaultValue: 5,
+        },
+      ],
+    })
+    expect(
+      await api.testMapping(integration.id, integration.version, {
+        amount: '10',
+        code: '00001',
+        optional: null,
+      }),
+    ).toEqual({
+      values: { effort: 12, code: '00001', optional: null },
+      errors: {},
+    })
+    const job = await api.runIntegration(
+      integration.id,
+      integration.version,
+      false,
+    )
+    expect(job).toMatchObject({
+      status: 'completed',
+      provenance: {
+        sourceId: integration.id,
+        mappingVersion: integration.mappingVersion,
+        trial: false,
+      },
+    })
+    expect(job.rows[0].outputValues).toMatchObject({
+      effort: 12,
+      code: '00001',
+      optional: null,
+    })
+  })
+  it('supports nullable WBS dates, metadata-driven creation and numbering', async () => {
+    const api = client()
+    const metadata = await api.getWbsMetadata('project-1')
+    const row = await api.create('wbs', {
+      projectId: 'project-1',
+      name: 'Unscheduled',
+      names: { ja: 'Unscheduled', en: 'Unscheduled' },
+      description: '',
+      code: 'temporary',
+      parentId: null,
+      order: 7,
+      ...metadata.defaults,
+      numberingPolicy: 'renumber',
+      startDate: null,
+      endDate: null,
+      assigneeIds: [],
+      processIds: [],
+      progressBasis: '',
+      comments: [],
+    })
+    expect((await api.get('wbs', row.id)).code).toBe('2')
+    expect((await api.get('wbs', row.id)).startDate).toBeNull()
+  })
+  it('duplicates a hierarchy, real documents and assignments with safe actual-value defaults', async () => {
+    const api = client()
+    const root = await api.get('processes', 'process-1-1')
+    await api.uploadAttachment({
+      projectId: root.projectId,
+      processId: root.id,
+      name: 'Drawing',
+      content: 'SGVsbG8=',
+      contentEncoding: 'base64',
+      fileName: 'drawing.txt',
+      mediaType: 'text/plain',
+      idempotencyKey: 'copy-document',
+    })
+    const copy = await api.duplicateProcess({
+      processId: root.id,
+      version: root.version,
+      includeChildren: true,
+      name: 'New assembly',
+      baseDate: '2026-12-01',
+      copyDependencies: true,
+      copyResources: true,
+      copyDocuments: true,
+      copyComments: true,
+      orderNumber: '00099',
+      productionNumber: 'P-99',
+    })
+    expect(copy).toMatchObject({
+      name: 'New assembly',
+      startDate: '2026-12-01',
+      actualStartDate: null,
+      fixed: false,
+      progress: 0,
+    })
+    expect(
+      (await api.list('processes', { parentId: copy.id })).items,
+    ).toHaveLength(4)
+    expect(
+      (await api.list('jobs')).items.some(
+        (job) => job.processId === copy.id && job.content === 'SGVsbG8=',
+      ),
+    ).toBe(true)
+    await expect(
+      api.duplicateProcess({
+        processId: root.id,
+        version: root.version,
+        includeChildren: false,
+        name: 'Unsafe',
+        copyActuals: true,
+      }),
+    ).rejects.toMatchObject({
+      problem: { code: 'actual-copy-requires-exception' },
+    })
+  })
+  it('creates a project and retains membership and linked data across clients', async () => {
+    const name = crypto.randomUUID(),
+      api = client(name)
+    const original = await api.get('projects', 'project-1')
+    const input = Object.fromEntries(
+      Object.entries(original).filter(
+        ([key]) => !['id', 'version', 'updatedAt', 'deletedAt'].includes(key),
+      ),
+    ) as CreateInput<'projects'>
+    const project = await api.create('projects', {
+      ...input,
+      code: 'PJ-NEW',
+      name: 'New project',
+    })
+    expect(
+      (await client(name).list('projects')).items.some(
+        (row) => row.id === project.id,
+      ),
+    ).toBe(true)
+    const process = await api.get('processes', 'process-1-3')
+    const copy = await api.duplicateProcess({
+      processId: process.id,
+      version: process.version,
+      includeChildren: false,
+      targetProjectId: project.id,
+      name: 'Independent',
+      copyResources: false,
+      copyDependencies: false,
+      copyComments: false,
+    })
+    expect(copy).toMatchObject({
+      projectId: project.id,
+      wbsId: null,
+      parentId: null,
+      resourceIds: [],
+      dependencies: [],
+    })
+    await api.delete(
+      'projects',
+      project.id,
+      (await api.get('projects', project.id)).version,
+    )
+    await expect(api.get('processes', copy.id)).rejects.toMatchObject({
+      problem: { status: 404 },
+    })
+  })
+  it('previews dependencies, working-day adjustments, cascading and nondate bulk edits together', async () => {
+    const api = client(),
+      project = await api.get('projects', 'project-1')
+    const preview = await api.previewChange({
+      projectId: project.id,
+      baseVersion: project.version,
+      reason: 'Replan',
+      cascade: true,
+      skipHolidays: true,
+      edits: [
+        {
+          processId: 'process-1-3',
+          startDate: '2026-11-21',
+          endDate: '2026-11-23',
+        },
+      ],
+      patches: [
+        {
+          processId: 'process-1-3',
+          changes: { barColor: '#ff0000', status: 'blocked' },
+        },
+      ],
+      dependencies: [
+        {
+          processId: 'process-1-4',
+          predecessorId: 'process-1-3',
+          type: 'FS',
+          lag: 2,
+        },
+      ],
+    })
+    const after = preview.diffs.find(
+      (diff) => diff.entityId === 'process-1-3',
+    )!.after!
+    expect(after).toMatchObject({
+      startDate: '2026-11-24',
+      endDate: '2026-11-24',
+      barColor: '#ff0000',
+      status: 'blocked',
+    })
+    const pending = await api.submitChange({
+      previewId: preview.id,
+      reason: 'Review',
+      idempotencyKey: 'replan',
+    })
+    const returned = await api.decideChange({
+      changeId: pending.id,
+      version: pending.version,
+      decision: 'return',
+      reason: 'Revise',
+    })
+    expect(returned.status).toBe('returned')
+    expect((await api.get('processes', 'process-1-3')).barColor).not.toBe(
+      '#ff0000',
+    )
+    await expect(
+      api.previewChange({
+        projectId: project.id,
+        baseVersion: project.version,
+        reason: 'Cycle',
+        edits: [],
+        dependencies: [
+          {
+            processId: 'process-1-3',
+            predecessorId: 'process-1-4',
+            type: 'FS',
+            lag: 0,
+          },
+        ],
+      }),
+    ).rejects.toMatchObject({ problem: { code: 'dependency-cycle' } })
+  })
+  it('keeps alert resolution separate from notification retry and enforces authorization', async () => {
+    const api = client(),
+      alert = await api.get('alerts', 'alert-1')
+    const acknowledged = await api.transitionAlert(
+      alert.id,
+      alert.version,
+      'acknowledged',
+    )
+    const pending = await api.resendNotification(alert.id, acknowledged.version)
+    expect(pending).toMatchObject({
+      status: 'acknowledged',
+      notificationStatus: 'pending',
+    })
+    const resolved = await api.transitionAlert(
+      alert.id,
+      pending.version,
+      'resolved',
+    )
+    await expect(
+      api.resendNotification(alert.id, resolved.version),
+    ).rejects.toMatchObject({ problem: { code: 'alert-resolved' } })
+    api.setScenario({ roles: [] })
+    await expect(
+      api.transitionAlert(alert.id, resolved.version, 'open'),
+    ).rejects.toMatchObject({ problem: { status: 403 } })
+  })
+  it('reports stale and invalid personal settings without persisting invalid values', async () => {
+    const api = client(),
+      preferences = await api.getPreferences()
+    await expect(
+      api.savePreferences({ ...preferences, timeZone: 'Invalid/Zone' }),
+    ).rejects.toMatchObject({
+      problem: { errors: { timeZone: ['invalid-time-zone'] } },
+    })
+    await expect(
+      api.savePreferences({ ...preferences, locale: 'bad' as 'ja' }),
+    ).rejects.toMatchObject({ problem: { code: 'invalid-preferences' } })
+    await api.savePreferences({ ...preferences, locale: 'en' })
+    await expect(api.savePreferences(preferences)).rejects.toMatchObject({
+      problem: { status: 412 },
+    })
+    expect((await api.getPreferences()).locale).toBe('en')
+  })
+  it('rejects invalid entity shapes and dynamic attribute types with field errors', async () => {
+    const api = client(),
+      row = await api.get('processes', 'process-1-3')
+    await expect(
+      api.update('processes', row.id, { version: row.version, progress: 101 }),
+    ).rejects.toMatchObject({
+      problem: { status: 422, errors: { progress: expect.any(Array) } },
+    })
+    await expect(
+      api.update('processes', row.id, {
+        version: row.version,
+        attributes: { quantity: 'not a number' },
+      }),
+    ).rejects.toMatchObject({
+      problem: {
+        status: 422,
+        errors: { 'attributes.quantity': expect.any(Array) },
+      },
+    })
+  })
+  it('requires current trial results and expectations before master publication', async () => {
+    const api = client(),
+      master = await api.get('masters', 'template-standard')
+    const draft = await api.update('masters', master.id, {
+      version: master.version,
+      values: { expression: 'value * factor' },
+    })
+    const failed = await api.trialMaster(draft.id, draft.version, {
+      value: 10,
+      factor: 1.2,
+      expectedEffort: 13,
+    })
+    expect(failed.results).toMatchObject({ effort: 12, difference: -1 })
+    await expect(
+      api.requestMasterPublication({
+        masterId: draft.id,
+        version: draft.version,
+        trialId: failed.id,
+        reason: 'Publish',
+        idempotencyKey: 'bad-trial',
+      }),
+    ).rejects.toMatchObject({ problem: { code: 'trial-errors' } })
+    const valid = await api.trialMaster(draft.id, draft.version, {
+      value: 10,
+      factor: 1.2,
+      expectedEffort: 12,
+    })
+    await api.update('masters', draft.id, {
+      version: draft.version,
+      values: { expression: 'value * 2' },
+    })
+    await expect(
+      api.requestMasterPublication({
+        masterId: draft.id,
+        version: draft.version + 1,
+        trialId: valid.id,
+        reason: 'Publish',
+        idempotencyKey: 'old-trial',
+      }),
+    ).rejects.toMatchObject({ problem: { code: 'stale-trial' } })
+  })
+  it('retries held integration units from original input while preserving successful rows', async () => {
+    const api = client(),
+      original = await api.get('integrations', 'integration-1')
+    const integration = await api.update('integrations', original.id, {
+      version: original.version,
+      retryCount: 0,
+      mappingColumns: [
+        {
+          source: 'amount',
+          target: 'effort',
+          type: 'number',
+          defaultValue: null,
+        },
+      ],
+    })
+    await api.testMapping(integration.id, integration.version, {
+      amount: 'bad',
+    })
+    const held = await api.runIntegration(
+      integration.id,
+      integration.version,
+      false,
+    )
+    expect(held.status).toBe('held')
+    const repaired = await api.retryJob(held.id, held.version, 'repair-held', [
+      { _row: 1, amount: '12' },
+    ])
+    expect(repaired).toMatchObject({
+      status: 'completed',
+      rows: [{ row: 1, values: { effort: 12 }, status: 'applied' }],
+    })
+    expect(
+      (await api.list('jobs', { integrationId: integration.id, limit: 1 }))
+        .total,
+    ).toBe(1)
+  })
+  it('returns metadata-driven forms and diagnoses connections and mapping conversions', async () => {
+    const api = client()
+    const definitions = await api.getMasterDefinitions()
+    const definition = await api.getIntegrationDefinition()
+    const metadata = await api.getProcessMetadata('project-1')
+    expect(
+      definitions
+        .find((item) => item.kind === 'attribute')!
+        .fields.some(
+          (field) => field.id === 'precision' && field.type === 'number',
+        ),
+    ).toBe(true)
+    expect(definition.methodFields!.database).toContain('primaryKey')
+    expect(metadata).toMatchObject({
+      canEdit: true,
+      defaults: { calendarId: 'calendar-standard' },
+    })
+    const initial = await api.get('integrations', 'integration-1')
+    const integration = await api.update('integrations', initial.id, {
+      version: initial.version,
+      method: 'rest',
+      mappingColumns: [
+        { source: 'date', target: 'date', type: 'date', defaultValue: null },
+        {
+          source: 'enabled',
+          target: 'enabled',
+          type: 'boolean',
+          defaultValue: null,
+        },
+      ],
+    })
+    expect(
+      await api.testConnection(integration.id, integration.version),
+    ).toEqual({ success: false, errors: ['endpoint-required'] })
+    expect(
+      await api.testMapping(integration.id, integration.version, {
+        date: '2026-12-01',
+        enabled: 'false',
+      }),
+    ).toEqual({ values: { date: '2026-12-01', enabled: false }, errors: {} })
+    const secret = await api.saveIntegrationSecret(
+      integration.id,
+      integration.version,
+      'synthetic-test-token',
+    )
+    expect(secret.hasSecret).toBe(true)
+    expect(JSON.stringify(secret)).not.toContain('synthetic-test-token')
+  })
+  it('migrates old IndexedDB records without discarding user-authored content', async () => {
+    const name = crypto.randomUUID(),
+      old = new Dexie(name)
+    old.version(1).stores({ entities: '&key,resource', metadata: '&key' })
+    await old.open()
+    const project = { ...seedData().projects[0], name: 'User-authored plan' }
+    await old.table('entities').put({
+      key: `projects:${project.id}`,
+      resource: 'projects',
+      entity: project,
+    })
+    await old.table('metadata').bulkPut([
+      { key: 'initialized', value: true },
+      { key: 'schemaVersion', value: 1 },
+      { key: 'session', value: true },
+      { key: 'preferences', value: defaultPreferences },
+    ])
+    old.close()
+    const migrated = client(name)
+    expect((await migrated.get('projects', project.id)).name).toBe(
+      'User-authored plan',
+    )
+    expect(
+      (await migrated.getProcessMetadata(project.id)).processTypes,
+    ).not.toHaveLength(0)
+    expect((await migrated.list('projects')).items).toHaveLength(1)
+    expect((await migrated.list('processes')).items).toHaveLength(0)
+    expect((await migrated.list('jobs')).items).toHaveLength(0)
+  })
+  it('rejects incompatible persisted schemas rather than resetting or opening memory storage', async () => {
+    const name = crypto.randomUUID(),
+      database = new WorkspaceDatabase(name)
+    await database.open()
+    await database.metadata.bulkPut([
+      { key: 'initialized', value: true },
+      { key: 'schemaVersion', value: 99 },
+    ])
+    database.close()
+    await expect(client(name).list('projects')).rejects.toMatchObject({
+      problem: { code: 'indexeddb-schema-incompatible' },
+    })
+  })
+  it('cancels delayed requests and exposes explicit failure and expired-session scenarios', async () => {
+    const api = client()
+    await api.getSession()
+    api.setScenario({ delayMs: 100 })
+    const controller = new AbortController(),
+      request = api.list('projects', {}, controller.signal)
+    const timeout = setTimeout(() => controller.abort(), 10)
+    await expect(request).rejects.toMatchObject({ name: 'AbortError' })
+    clearTimeout(timeout)
+    api.setScenario({ failure: 'network' })
+    await expect(api.list('projects')).rejects.toMatchObject({
+      problem: { status: 503 },
+    })
+    api.setScenario({ failure: 'validation' })
+    await expect(
+      api.update('processes', 'process-1-3', { version: 1, name: 'No' }),
+    ).rejects.toMatchObject({
+      problem: { errors: { name: ['invalid-value'] } },
+    })
+    api.setScenario({ expired: true })
+    expect(await api.getSession()).toEqual({ authenticated: false, user: null })
+    await expect(api.signIn()).rejects.toMatchObject({
+      problem: { code: 'account-unavailable' },
+    })
+    api.setScenario({})
+    expect((await api.signIn()).authenticated).toBe(true)
+  })
+  it('rejects cross-project links, invalid hierarchies and protected deletion without partial writes', async () => {
+    const api = client(),
+      process = await api.get('processes', 'process-1-3')
+    await expect(
+      api.update('processes', process.id, {
+        version: process.version,
+        parentId: 'process-2-1',
+      }),
+    ).rejects.toMatchObject({ problem: { code: 'cross-project-reference' } })
+    await expect(
+      api.update('processes', process.id, {
+        version: process.version,
+        parentId: process.id,
+      }),
+    ).rejects.toMatchObject({ problem: { code: 'invalid-hierarchy' } })
+    await expect(
+      api.update('processes', process.id, {
+        version: process.version,
+        wbsId: 'wbs-2-3',
+      }),
+    ).rejects.toMatchObject({ problem: { code: 'cross-project-reference' } })
+    await expect(
+      api.update('processes', process.id, {
+        version: process.version,
+        resourceIds: ['resource-2'],
+      }),
+    ).rejects.toMatchObject({ problem: { code: 'cross-project-reference' } })
+    await expect(
+      api.delete('processes', 'process-1-1', 1),
+    ).rejects.toMatchObject({ problem: { code: 'protected-process' } })
+    await expect(api.delete('wbs', 'wbs-1-3', 1)).rejects.toMatchObject({
+      problem: { code: 'in-use' },
+    })
+    await expect(
+      api.delete('resources', 'resource-1', 1),
+    ).rejects.toMatchObject({ problem: { code: 'in-use' } })
+    expect((await api.get('processes', process.id)).version).toBe(
+      process.version,
+    )
+  })
+  it('compares immutable versions and persists allowed baseline metadata without rewriting snapshots', async () => {
+    const api = client(),
+      before = await api.get('versions', 'version-1-1'),
+      row = await api.get('processes', 'process-1-3')
+    await api.update('processes', row.id, {
+      version: row.version,
+      name: 'Revised',
+    })
+    const versions = await api.list('versions', {
+      projectId: row.projectId,
+      sort: 'number',
+      direction: 'desc',
+    })
+    const diffs = await api.compareVersions(
+      row.projectId,
+      before.id,
+      versions.items[0].id,
+    )
+    expect(diffs.find((diff) => diff.entityId === row.id)).toMatchObject({
+      before: { name: row.name },
+      after: { name: 'Revised' },
+    })
+    const changed = await api.update('versions', before.id, {
+      version: before.version,
+      baseline: true,
+      tags: ['baseline'],
+      name: 'Named baseline',
+    })
+    expect(changed.snapshot).toEqual(before.snapshot)
+    await expect(
+      api.update('versions', before.id, {
+        version: changed.version,
+        snapshot: before.snapshot,
+      }),
+    ).rejects.toMatchObject({ problem: { code: 'immutable-version' } })
+    await expect(
+      api.delete('versions', before.id, changed.version),
+    ).rejects.toMatchObject({ problem: { code: 'immutable-history' } })
+  })
+  it('applies typed AND/OR search, date windows, warning existence and stable multi-sort before pagination', async () => {
+    const api = client()
+    const filtered = await api.list('processes', {
+      projectIds: ['project-1', 'project-2'],
+      parentId: null,
+      status: 'in-progress',
+      assigneeId: 'user-local',
+      startDate: '2026-11-01',
+      endDate: '2026-11-30',
+      sorts: [
+        { field: 'progress', direction: 'desc' },
+        { field: 'id', direction: 'asc' },
+      ],
+    })
+    expect(filtered.items.map((row) => row.id)).toEqual([
+      'process-1-1',
+      'process-2-1',
+    ])
+    expect(
+      (await api.list('processes', { assigneeId: 'unassigned-user' })).items,
+    ).toHaveLength(0)
+    expect(
+      (await api.list('processes', { status: 'completed' })).items,
+    ).toHaveLength(0)
+    expect(
+      (await api.list('processes', { startDate: '2026-12-01' })).items,
+    ).toHaveLength(0)
+    expect(
+      (await api.list('processes', { endDate: '2026-10-01' })).items,
+    ).toHaveLength(0)
+    expect(
+      (
+        await api.list('processes', {
+          projectId: 'project-1',
+          conditions: [{ field: 'hasWarning', operator: 'eq', value: true }],
+        })
+      ).items.map((row) => row.id),
+    ).toEqual(['process-1-3'])
+    expect(
+      (
+        await api.list('processes', {
+          projectId: 'project-1',
+          conditions: [
+            { field: 'name', operator: 'contains', value: '組' },
+            { field: 'code', operator: 'startsWith', value: 'PJ-2026' },
+            { field: 'effort', operator: 'notEmpty', value: null },
+            { field: 'effort', operator: 'gte', value: 10 },
+            { field: 'effort', operator: 'lte', value: 20 },
+            { field: 'endDate', operator: 'gte', value: '2026-11-01' },
+          ],
+        })
+      ).items.map((row) => row.id),
+    ).toEqual(['process-1-3'])
+    expect(
+      (
+        await api.list('processes', {
+          projectId: 'project-1',
+          conjunction: 'or',
+          conditions: [
+            { field: 'name', operator: 'eq', value: 'Missing' },
+            { field: 'fixed', operator: 'eq', value: true },
+          ],
+        })
+      ).items.map((row) => row.id),
+    ).toEqual(['process-1-2'])
+    expect(
+      (
+        await api.list('processes', {
+          conditions: [{ field: 'effort', operator: 'lte', value: null }],
+        })
+      ).items,
+    ).toHaveLength(0)
+    await expect(api.list('processes', { limit: 0 })).rejects.toMatchObject({
+      problem: { code: 'invalid-limit' },
+    })
+    await expect(
+      api.list('processes', { startDate: 'invalid' }),
+    ).rejects.toMatchObject({ problem: { code: 'invalid-query-date' } })
+    await expect(
+      api.list('processes', { endDate: 'invalid' }),
+    ).rejects.toMatchObject({ problem: { code: 'invalid-query-date' } })
+    await expect(
+      api.list('processes', { cursor: 'not-a-cursor' }),
+    ).rejects.toMatchObject({ problem: { code: 'invalid-cursor' } })
+  })
+  it('searches changes against an authorized baseline without relying on UI computations', async () => {
+    const api = client(),
+      project = await api.get('projects', 'project-1')
+    const preview = await api.previewChange({
+      projectId: project.id,
+      baseVersion: project.version,
+      reason: 'Shift',
+      edits: [
+        {
+          processId: 'process-1-3',
+          startDate: '2026-12-01',
+          endDate: '2026-12-03',
+        },
+      ],
+    })
+    const pending = await api.submitChange({
+      previewId: preview.id,
+      reason: 'Shift',
+      idempotencyKey: 'baseline-shift',
+    })
+    await api.decideChange({
+      changeId: pending.id,
+      version: pending.version,
+      decision: 'approve',
+      reason: 'OK',
+    })
+    const result = await api.list('processes', {
+      projectId: project.id,
+      baselineId: 'version-1-1',
+      conditions: [
+        { field: 'baselineStartDelta', operator: 'gte', value: 1 },
+        { field: 'baselineEndDelta', operator: 'gte', value: 1 },
+      ],
+    })
+    expect(result.items.map((row) => row.id)).toEqual(['process-1-3'])
+    await expect(
+      api.list('processes', {
+        projectId: project.id,
+        baselineId: 'version-2-1',
+      }),
+    ).rejects.toMatchObject({ problem: { status: 404 } })
+  })
+  it('rejects malformed dates and non-admin mutations while keeping protected canonical state', async () => {
+    const api = client(),
+      project = await api.get('projects', 'project-1')
+    await expect(
+      api.previewChange({
+        projectId: project.id,
+        baseVersion: project.version,
+        reason: 'Bad',
+        edits: [
+          {
+            processId: 'process-1-3',
+            startDate: '2026-12-03',
+            endDate: '2026-12-01',
+          },
+        ],
+      }),
+    ).rejects.toMatchObject({
+      problem: { errors: { endDate: ['reversed-period'] } },
+    })
+    await expect(
+      api.previewChange({
+        projectId: project.id,
+        baseVersion: project.version,
+        reason: 'Bad',
+        edits: [
+          {
+            processId: 'process-1-3',
+            startDate: '2026-12-01',
+            endDate: 'not-date',
+          },
+        ],
+      }),
+    ).rejects.toMatchObject({
+      problem: { errors: { endDate: ['invalid-date'] } },
+    })
+    await expect(
+      api.update('processes', 'process-1-3', {
+        version: undefined as unknown as number,
+        name: 'No',
+      }),
+    ).rejects.toMatchObject({ problem: { status: 428 } })
+    api.setScenario({ roles: ['employee'] })
+    expect(
+      (await api.getMasterDefinitions()).every(
+        (definition) => definition.capabilities?.canEdit === false,
+      ),
+    ).toBe(true)
+    api.setScenario({ roles: ['guest'], projectIds: [project.id] })
+    expect((await api.getProcessMetadata(project.id)).editableFields).toEqual(
+      [],
+    )
+    expect(
+      (await api.get('processes', 'process-1-3')).permissions?.canEdit,
+    ).toBe(false)
+    await expect(
+      api.decideChange({
+        changeId: 'unknown',
+        version: 1,
+        decision: 'approve',
+        reason: 'No',
+      }),
+    ).rejects.toMatchObject({ problem: { code: 'approver-required' } })
+  })
+  it('validates required, precision, option and date rules from published attribute definitions', async () => {
+    const api = client(),
+      master = await api.get('masters', 'master-attribute')
+    const definitions = [
+      {
+        id: 'quantity',
+        names: { ja: '数量', en: 'Quantity' },
+        type: 'number' as const,
+        required: true,
+        editable: true,
+        searchable: true,
+        defaultValue: null,
+        minimum: 1,
+        maximum: 3,
+        precision: 0,
+      },
+      {
+        id: 'code',
+        names: { ja: 'コード', en: 'Code' },
+        type: 'select' as const,
+        required: false,
+        editable: true,
+        searchable: true,
+        defaultValue: null,
+        options: [{ code: 'A', names: { ja: 'A', en: 'A' } }],
+      },
+      {
+        id: 'date',
+        names: { ja: '日付', en: 'Date' },
+        type: 'date' as const,
+        required: false,
+        editable: true,
+        searchable: true,
+        defaultValue: null,
+      },
+      {
+        id: 'note',
+        names: { ja: '注記', en: 'Note' },
+        type: 'text' as const,
+        required: false,
+        editable: true,
+        searchable: true,
+        defaultValue: null,
+        maxLength: 2,
+      },
+      {
+        id: 'enabled',
+        names: { ja: '有効', en: 'Enabled' },
+        type: 'boolean' as const,
+        required: false,
+        editable: true,
+        searchable: true,
+        defaultValue: null,
+      },
+    ]
+    const draft = await api.update('masters', master.id, {
+      version: master.version,
+      definitions,
+    })
+    const trial = await api.trialMaster(draft.id, draft.version, draft.values)
+    const pending = await api.requestMasterPublication({
+      masterId: draft.id,
+      version: draft.version,
+      trialId: trial.id,
+      reason: 'Definitions',
+      idempotencyKey: 'attribute-definitions',
+    })
+    await api.decideChange({
+      changeId: pending.id,
+      version: pending.version,
+      decision: 'approve',
+      reason: 'OK',
+    })
+    const row = await api.get('processes', 'process-1-3')
+    for (const attributes of [
+      {},
+      { quantity: 0 },
+      { quantity: 4 },
+      { quantity: 1.5 },
+      { quantity: 1, code: 'B' },
+      { quantity: 1, date: 'bad' },
+      { quantity: 1, note: 'long' },
+      { quantity: 1, enabled: 'yes' },
+    ] as Record<string, AttributeValue>[]) {
+      await expect(
+        api.update('processes', row.id, { version: row.version, attributes }),
+      ).rejects.toMatchObject({ problem: { status: 422 } })
+    }
+    expect(
+      (
+        await api.update('processes', row.id, {
+          version: row.version,
+          attributes: {
+            quantity: 2,
+            code: 'A',
+            date: '2026-12-01',
+            note: 'ok',
+            enabled: false,
+          },
+        })
+      ).attributes.enabled,
+    ).toBe(false)
+  })
+  it('refuses export retry when no file content exists rather than completing a phantom artifact', async () => {
+    const api = client()
+    await expect(
+      api.retryJob('job-2', 1, 'missing-export'),
+    ).rejects.toMatchObject({ problem: { code: 'content-unavailable' } })
+    expect(await api.downloadJob('job-1')).toMatchObject({
+      contentEncoding: 'utf8',
+    })
+  })
+})

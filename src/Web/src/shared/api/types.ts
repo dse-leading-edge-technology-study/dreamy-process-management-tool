@@ -1,0 +1,1096 @@
+export type DateOnly = string
+export type Locale = 'ja' | 'en'
+export type LocalizedName = { ja: string; en: string }
+export type AttributeValue = string | number | boolean | null
+export interface Entity {
+  id: string
+  version: number
+  updatedAt: string
+  deletedAt?: string | null
+}
+export interface NamedEntity extends Entity {
+  name: string
+  names: LocalizedName
+  description: string
+}
+export interface Project extends NamedEntity {
+  code: string
+  status: 'inquiry' | 'ordered' | 'active' | 'completed'
+  customer: string
+  startDate: DateOnly
+  endDate: DateOnly
+  ownerId: string
+  memberIds: string[]
+  progress: number
+  calendarId: string
+  tags: string[]
+  attributes: Record<string, AttributeValue>
+  department?: string | null
+  orderNumbers?: string[]
+  productionNumbers?: string[]
+}
+export interface Process extends NamedEntity {
+  projectId: string
+  code: string
+  parentId: string | null
+  wbsId: string | null
+  order: number
+  status: 'not-started' | 'in-progress' | 'completed' | 'blocked'
+  startDate: DateOnly
+  endDate: DateOnly
+  actualStartDate: DateOnly | null
+  actualEndDate: DateOnly | null
+  fixed: boolean
+  progress: number
+  effort: number | null
+  unit: string
+  resourceIds: string[]
+  assigneeIds: string[]
+  dependencies: string[]
+  milestone: boolean
+  calendarId: string
+  attributes: Record<string, AttributeValue>
+  source: 'manual' | 'generated' | 'imported'
+  generationKey: string | null
+  permissions?: {
+    canEdit: boolean
+    canDelete: boolean
+    canSchedule: boolean
+    editableFields: string[]
+  }
+  dependencyLinks?: {
+    processId: string
+    type: 'FS' | 'SS' | 'FF' | 'SF'
+    lag: number
+  }[]
+  typeCode?: string
+  defaultBarColor?: string
+  typeId?: string
+  barColor?: string | null
+  responsibleId?: string | null
+  dueDate?: DateOnly | null
+  relationships?: ProcessRelation[]
+  resourceAllocations?: ProcessResourceAllocation[]
+  plannedApportionedEffort?: number | null
+  keyPlans?: {
+    id: string
+    names: LocalizedName
+    source: 'generated' | 'manual'
+    processId: string
+    versionId: string | null
+    startDate: DateOnly
+    endDate: DateOnly
+  }[]
+}
+export type ProcessRelationKind =
+  | 'baseline'
+  | 'reference'
+  | 'derived'
+  | 'successor'
+  | 'related'
+  | 'upper'
+  | 'lower'
+export interface ProcessRelation {
+  id: string
+  kind: ProcessRelationKind
+  targetProcessId: string
+  targetVersionId: string | null
+  source?: 'generated' | 'manual'
+}
+export interface ProcessResourceAllocation {
+  id: string
+  resourceId: string
+  role: 'main' | 'sub'
+  requiredPersons: number | null
+  requiredMachines: number | null
+  plannedEffort: number | null
+  allocationRate: number | null
+  effectiveStartDate: DateOnly | null
+  effectiveEndDate: DateOnly | null
+  unit: string | null
+  assigneeIds: string[]
+  responsibleId: string | null
+}
+export interface ProcessHistory {
+  id: string
+  processId: string
+  projectId: string
+  actorId: string
+  actorName: string
+  occurredAt: string
+  reason: string
+  action: 'create' | 'update' | 'delete' | 'restore' | 'approval'
+  version: number
+  before: Process | null
+  after: Process | null
+}
+export interface PlanDraft extends Entity {
+  projectId: string
+  ownerId: string
+  name: string
+  description: string
+  baseVersion: number
+  sharedWith: string[]
+  status: 'draft' | 'shared' | 'promoted'
+  processes: Process[]
+  promotionChangeId: string | null
+}
+export interface PlanDraftPolicy {
+  canCreate: boolean
+  canShare: boolean
+  canPromote: boolean
+  promotion: 'approval' | 'direct'
+  reasonRequired: boolean
+  assignees: { id: string; name: string }[]
+}
+export interface Wbs extends NamedEntity {
+  projectId: string
+  code: string
+  parentId: string | null
+  order: number
+  kind: 'task' | 'milestone' | 'deliverable' | 'issue'
+  status: 'open' | 'in-progress' | 'completed'
+  startDate: DateOnly | null
+  endDate: DateOnly | null
+  progress: number | null
+  assigneeIds: string[]
+  processIds: string[]
+  progressBasis: string
+  comments: string[]
+  effort?: number | null
+  remainingEffort?: number | null
+  responsibleId?: string | null
+  dependencies?: string[]
+  actualStartDate?: DateOnly | null
+  actualEndDate?: DateOnly | null
+  deliverables?: string[]
+  issues?: string[]
+  evidence?: {
+    actorId: string
+    recordedAt: string
+    comment: string
+    documentId: string | null
+  }[]
+  numberingPolicy?: 'preserve' | 'renumber'
+  progressPolicy?: 'manual' | 'effort-weighted'
+  unit?: string
+  actualValue?: number | null
+  gate?: 'none' | 'pending' | 'approved' | 'returned'
+  issueRecords?: {
+    id: string
+    title: string
+    status: 'open' | 'resolved'
+    responsibleId: string | null
+    kind?: 'issue' | 'risk' | 'decision'
+    dueDate?: DateOnly | null
+    response?: string
+    documentIds?: string[]
+    relatedProcessIds?: string[]
+  }[]
+  warnings?: {
+    code:
+      | 'overdue-issue'
+      | 'milestone-delay'
+      | 'gate-unapproved'
+      | 'predecessor-incomplete'
+      | 'stale-progress'
+    issueId?: string
+    processId?: string
+    names: LocalizedName
+  }[]
+  progressAggregation?: {
+    zeroWeight: 'unset' | 'simple-average' | 'manual'
+    missingWeight: 'exclude' | 'unset' | 'zero'
+    rounding: { precision: number | null; mode: 'round' | 'floor' | 'ceil' }
+  }
+}
+export interface Resource extends NamedEntity {
+  projectId: string | null
+  code: string
+  parentId: string | null
+  kind: 'team' | 'person' | 'equipment'
+  unit: string
+  capacity: number | null
+  calendarId: string
+  resourceRelations?: MasterResourceRelation[]
+}
+export interface Alert extends Entity {
+  projectId: string
+  processId: string | null
+  type: 'delay' | 'overload' | 'dependency' | 'missing-data'
+  severity: 'info' | 'warning' | 'critical'
+  status: 'open' | 'acknowledged' | 'in-progress' | 'on-hold' | 'resolved'
+  message: string
+  names: LocalizedName
+  notificationStatus: 'sent' | 'pending' | 'failed'
+  condition?: string
+  subject?: string
+  recipientIds?: string[]
+  occurredAt?: string
+  resolvedAt?: string | null
+}
+export interface ScheduleEdit {
+  processId: string
+  startDate: DateOnly
+  endDate: DateOnly
+}
+export interface ChangeDiff {
+  resource: ResourceName
+  entityId: string
+  before: ResourceMap[ResourceName] | null
+  after: ResourceMap[ResourceName] | null
+}
+export interface Exclusion {
+  entityId: string
+  reason: 'actual-protected' | 'fixed' | 'manual-protected' | 'completed'
+}
+export interface Change extends Entity {
+  projectId: string
+  kind:
+    | 'schedule'
+    | 'generation'
+    | 'restore'
+    | 'master'
+    | 'actual-release'
+    | 'draft-promotion'
+  status: 'preview' | 'pending' | 'approved' | 'returned'
+  baseVersion: number
+  reason: string
+  requestedBy: string
+  decidedBy: string | null
+  decisionReason: string | null
+  diffs: ChangeDiff[]
+  exclusions: Exclusion[]
+  warnings: string[]
+  expiresAt: string
+  policy?: {
+    approveReasonRequired: boolean
+    returnReasonRequired: boolean
+    canApprove: boolean
+    canReturn: boolean
+  }
+  conflicts?: string[]
+  externalImpact?: string[]
+  requestedAt?: string | null
+  decidedAt?: string | null
+  decidedByName?: string
+  provenance?: {
+    entityId: string
+    source: string
+    field: string
+    input: AttributeValue
+    formula: string
+    coefficients: Record<string, number>
+    result: AttributeValue
+  }[]
+  generationDetails?: {
+    templateId: string
+    templateVersion: number
+    validFrom: DateOnly | null
+    validTo: DateOnly | null
+    maxDepth: number | null
+    allocation: {
+      method: string
+      roundingUnit: number | null
+      residualTarget: string | null
+      unit: string | null
+      parentEffort: number | null
+      allocatedEffort: number | null
+      rows: {
+        entityId: string
+        effort: number | null
+        residual: number | null
+      }[]
+    } | null
+  }
+  subject?: LocalizedName | string
+  requestedByName?: string
+  exceptionCode?: string
+  approvalRequired?: boolean
+}
+export interface Version extends NamedEntity {
+  projectId: string
+  number: number
+  baseline: boolean
+  tags: string[]
+  changeId: string | null
+  snapshot: { project: Project; processes: Process[]; wbs: Wbs[] }
+  approvedBy: string | null
+  approvedByName?: string
+  policy?: {
+    canSetBaseline: boolean
+    canRename: boolean
+    canTag: boolean
+    canRestore: boolean
+    restoreReasonRequired: boolean
+    restoreScopes: ('all' | 'processes' | 'wbs')[]
+    baselineNameRequired?: boolean
+    finalizationUnit?: 'process' | 'order' | 'project'
+  }
+  approvedAt?: string | null
+  finalization?: {
+    unit: 'process' | 'order' | 'project'
+    entityIds: string[]
+    sourceVersionId: string
+    finalizedBy: string
+    finalizedAt: string
+  }
+}
+export interface JobRow {
+  row: number
+  values: Record<string, AttributeValue>
+  errors: Record<string, string[]>
+  status: 'valid' | 'failed' | 'applied' | 'pending' | 'held'
+  action?: 'create' | 'update' | 'delete'
+  before?: Process | null
+  after?: Process | null
+  approvalId?: string
+  inputValues?: Record<string, AttributeValue>
+  outputValues?: Record<string, AttributeValue>
+  provenance?: {
+    sourceSystem: string
+    sourceLocation: string
+    row: number
+    targetId: string | null
+    importedAt: string
+  }
+}
+export interface Job extends Entity {
+  projectId: string | null
+  kind: 'import' | 'export' | 'attachment' | 'integration'
+  status: 'pending' | 'running' | 'completed' | 'failed' | 'unknown' | 'held'
+  name: string
+  format: string
+  progress: number
+  rows: JobRow[]
+  errors: string[]
+  content: string | null
+  fileName: string | null
+  mediaType: string | null
+  scanStatus: 'pending' | 'clean' | 'rejected'
+  createdBy: string
+  operationId: string
+  baseVersion: number | null
+  processId?: string | null
+  externalUrl?: string | null
+  documentId?: string | null
+  category?: string
+  createdAt?: string
+  completedAt?: string | null
+  contentEncoding?: 'utf8' | 'base64'
+  documentVersion?: string
+  issuedAt?: DateOnly | null
+  issueInfo?: string
+  rowCount?: number
+  conditions?: ListFilters
+  exportColumns?: string[]
+  exportScope?: 'template' | 'columns'
+  locale?: Locale
+  calculatedAt?: string
+  provenance?: { sourceId: string; mappingVersion: number; trial: boolean }
+  counts?: {
+    succeeded: number
+    warning: number
+    failed: number
+    skipped: number
+    held: number
+  }
+}
+export interface Integration extends NamedEntity {
+  code: string
+  method: 'api' | 'rest' | 'file' | 'database'
+  frequency: 'manual' | 'daily' | 'event'
+  status: 'draft' | 'active' | 'paused'
+  mappingVersion: number
+  mapping: Record<string, string>
+  endpoint: string
+  hasSecret: boolean
+  lastRunAt: string | null
+  timeoutSeconds?: number
+  retryCount?: number
+  configuration?: Record<string, AttributeValue>
+  mappingColumns?: {
+    source: string
+    target: string
+    type: 'text' | 'number' | 'date' | 'boolean'
+    defaultValue: AttributeValue
+    expression?: string
+    referenceMasterId?: string
+  }[]
+}
+export interface FieldDefinition {
+  id: string
+  names: LocalizedName
+  type: 'text' | 'number' | 'boolean' | 'date' | 'select'
+  required: boolean
+  editable: boolean
+  searchable: boolean
+  precision?: number
+  unit?: string
+  options?: { code: string; names: LocalizedName }[]
+  defaultValue: AttributeValue
+  minimum?: number
+  maximum?: number
+  maxLength?: number
+  validationExpression?: string
+  referenceMasterId?: string
+  validFrom?: DateOnly | null
+  validTo?: DateOnly | null
+  active?: boolean
+  excelImportable?: boolean
+  excelExportable?: boolean
+}
+export interface ProcessMetadata {
+  attributes: FieldDefinition[]
+  editableFields: string[]
+  canEdit: boolean
+  canCreate: boolean
+  canDelete: boolean
+  processTypes: {
+    id: string
+    names: LocalizedName
+    color: string
+    icon: string
+  }[]
+  assignees?: { id: string; names: LocalizedName }[]
+  defaults?: Partial<CreateInput<'processes'>>
+  relations?: {
+    canEdit: boolean
+    kinds: { code: ProcessRelationKind; names: LocalizedName }[]
+  }
+  allocations?: {
+    canEdit: boolean
+    roles: { code: 'main' | 'sub'; names: LocalizedName }[]
+    fields: FieldDefinition[]
+  }
+  fields?: FieldDefinition[]
+  actualRelease?: {
+    canRequest: boolean
+    approvalRequired: boolean
+    reasonRequired: boolean
+    exceptions: ConfiguredException[]
+  }
+}
+export type BasicRole =
+  | 'viewer'
+  | 'contributor'
+  | 'planner'
+  | 'department-manager'
+  | 'master-manager'
+  | 'version-manager'
+  | 'system-admin'
+export interface MasterCapabilities {
+  canRead: boolean
+  canCreate: boolean
+  canEdit: boolean
+  canPublish: boolean
+}
+export interface ConfiguredException {
+  code: string
+  names: LocalizedName
+  operation: 'actual-release' | 'fixed-release' | 'draft-promotion'
+  enabled: boolean
+  approvalRequired: boolean
+  reasonRequired: boolean
+  roleIds: string[]
+  projectIds: string[]
+  processTypeIds: string[]
+}
+export interface TemplateChild {
+  id: string
+  templateId: string
+  relationship: 'child' | 'reference'
+  sourceField: string | null
+  targetField: string | null
+  quantity: number | null
+}
+export interface MasterResourceRelation {
+  id: string
+  kind: 'contains' | 'member' | 'concurrent'
+  targetResourceId: string
+  userId: string | null
+}
+export type MasterKind =
+  | 'calendar'
+  | 'attribute'
+  | 'formula'
+  | 'coefficient'
+  | 'alert-rule'
+  | 'dictionary'
+  | 'role'
+  | 'approval'
+  | 'process-type'
+  | 'template'
+  | 'resource'
+  | 'generation-structure'
+  | 'allocation'
+  | 'simulation'
+  | 'capacity-policy'
+  | 'progress-policy'
+  | 'notifications'
+  | 'presentation'
+  | 'scope'
+  | 'master-permissions'
+  | 'version-policy'
+  | 'mapping'
+export interface Master extends NamedEntity {
+  kind: MasterKind
+  code: string
+  status: 'draft' | 'published' | 'pending'
+  values: Record<string, AttributeValue>
+  holidays: DateOnly[]
+  workingWeekdays: number[]
+  unit: string | null
+  schema?: FieldDefinition[]
+  definitions?: FieldDefinition[]
+  publicationTrialId?: string | null
+  draftValues?: Record<string, AttributeValue> | null
+  draft?: Partial<
+    Pick<
+      Master,
+      | 'name'
+      | 'names'
+      | 'description'
+      | 'values'
+      | 'schema'
+      | 'definitions'
+      | 'holidays'
+      | 'workingWeekdays'
+      | 'inputDefinitions'
+      | 'code'
+      | 'unit'
+      | 'children'
+      | 'resourceRelations'
+      | 'exceptions'
+    >
+  >
+  inputDefinitions?: FieldDefinition[]
+  policyOptions?: NonNullable<GenerationInput['policy']>[]
+  generationRules?: {
+    baseDateRequired: boolean
+    overwritePolicyRequired: boolean
+  }
+  children?: TemplateChild[]
+  resourceRelations?: MasterResourceRelation[]
+  exceptions?: ConfiguredException[]
+}
+export interface MasterDefinition {
+  kind: MasterKind
+  names: LocalizedName
+  fields: FieldDefinition[]
+  defaults: Record<string, AttributeValue>
+  capabilities?: MasterCapabilities
+  basicRoles?: {
+    code: BasicRole
+    names: LocalizedName
+    initialPermissions: string[]
+  }[]
+  users?: { id: string; name: string }[]
+  exceptionDefaults?: Pick<
+    ConfiguredException,
+    'operation' | 'enabled' | 'approvalRequired' | 'reasonRequired'
+  >
+}
+export interface IntegrationDefinition {
+  fields: FieldDefinition[]
+  defaults: Record<string, AttributeValue>
+  methods: { code: Integration['method']; names: LocalizedName }[]
+  methodFields?: Record<string, string[]>
+}
+export interface WbsMetadata {
+  defaults: {
+    kind: Wbs['kind']
+    status: Wbs['status']
+    progress: number | null
+    numberingPolicy: 'preserve' | 'renumber'
+    progressPolicy: 'manual' | 'effort-weighted'
+  }
+  kinds: { code: Wbs['kind']; names: LocalizedName }[]
+  assignees: { id: string; name: string }[]
+  mode?: 'same' | 'separate'
+  issueKinds?: { code: 'issue' | 'risk' | 'decision'; names: LocalizedName }[]
+  issueStatuses?: { code: 'open' | 'resolved'; names: LocalizedName }[]
+  progressAggregationOptions?: {
+    zeroWeight: ('unset' | 'simple-average' | 'manual')[]
+    missingWeight: ('exclude' | 'unset' | 'zero')[]
+    roundingModes: ('round' | 'floor' | 'ceil')[]
+  }
+  progressAggregationDefaults?: Wbs['progressAggregation']
+}
+export interface Activity extends Entity {
+  userId: string
+  projectId: string
+  entityId: string
+  resource: ResourceName
+  kind: 'viewed' | 'edited' | 'draft'
+  title: string
+  draft: Record<string, AttributeValue> | null
+}
+export interface ResourceMap {
+  projects: Project
+  processes: Process
+  wbs: Wbs
+  resources: Resource
+  alerts: Alert
+  changes: Change
+  versions: Version
+  jobs: Job
+  integrations: Integration
+  masters: Master
+  activities: Activity
+}
+export type ResourceName = keyof ResourceMap
+export type CreateInput<K extends ResourceName> = Omit<
+  ResourceMap[K],
+  keyof Entity
+> & { id?: string }
+export type UpdateInput<K extends ResourceName> = Partial<
+  Omit<ResourceMap[K], keyof Entity>
+> & { version: number; reason?: string }
+export interface Collection<T> {
+  items: T[]
+  nextCursor: string | null
+  total: number
+  calculatedAt: string
+}
+export interface SearchCondition {
+  field: string
+  operator:
+    'eq' | 'contains' | 'startsWith' | 'empty' | 'notEmpty' | 'gte' | 'lte'
+  value: AttributeValue
+}
+export interface ListFilters {
+  projectId?: string
+  projectIds?: string[]
+  processId?: string
+  parentId?: string | null
+  search?: string
+  status?: string
+  assigneeId?: string
+  startDate?: DateOnly
+  endDate?: DateOnly
+  includeDeleted?: boolean
+  sort?: string
+  direction?: 'asc' | 'desc'
+  cursor?: string
+  limit?: number
+  conditions?: SearchCondition[]
+  conjunction?: 'and' | 'or'
+  sorts?: { field: string; direction: 'asc' | 'desc' }[]
+  baselineId?: string
+  integrationId?: string
+}
+export interface User {
+  id: string
+  name: string
+  email: string
+  initials: string
+  photoUrl: string | null
+  roles: ('employee' | 'guest' | 'admin' | 'approver')[]
+  projectIds: string[]
+  basicRoles?: BasicRole[]
+}
+export interface Session {
+  authenticated: boolean
+  user: User | null
+}
+export interface Preferences {
+  version: number
+  locale: Locale
+  theme: 'light' | 'dark' | 'system'
+  timeZone: string
+  dateFormat: 'yyyy-MM-dd' | 'dd/MM/yyyy' | 'MM/dd/yyyy'
+  timeFormat: 'HH:mm' | 'h:mm a'
+  numberFormat: Locale
+  weekStartsOn: 0 | 1
+  columns: Record<string, string[]>
+  summaryMetrics: string[]
+  summaryAlerts: string[]
+  views: SavedView[]
+}
+export interface SavedView {
+  id: string
+  name: string
+  resource: ResourceName
+  filters: ListFilters
+  columns: string[]
+  mode: string
+  groupBy?: string
+  aggregate?: 'none' | 'effort' | 'progress' | 'count'
+  expandedIds?: string[]
+  columnWidths?: Record<string, number>
+  sorts?: { field: string; direction: 'asc' | 'desc' }[]
+}
+export interface ProblemDetails {
+  type: string
+  title: string
+  status: number
+  code: string
+  detail?: string
+  errors?: Record<string, string[]>
+  correlationId: string
+}
+export interface SchedulePreviewInput {
+  projectId: string
+  baseVersion: number
+  edits: ScheduleEdit[]
+  reason: string
+  cascade?: boolean
+  includeChildren?: boolean
+  skipHolidays?: boolean
+  dependencies?: {
+    processId: string
+    predecessorId: string
+    type: 'FS' | 'SS' | 'FF' | 'SF'
+    lag: number
+  }[]
+  excludeFixed?: boolean
+  aggregateParent?: boolean
+  patches?: {
+    processId: string
+    changes: Partial<
+      Pick<
+        Process,
+        | 'status'
+        | 'assigneeIds'
+        | 'resourceIds'
+        | 'responsibleId'
+        | 'barColor'
+        | 'attributes'
+        | 'dueDate'
+      >
+    >
+  }[]
+}
+export interface SubmitChangeInput {
+  previewId: string
+  reason: string
+  idempotencyKey: string
+}
+export interface DecideChangeInput {
+  changeId: string
+  version: number
+  decision: 'approve' | 'return'
+  reason: string
+  idempotencyKey?: string
+}
+export interface GenerationInput {
+  projectId: string
+  baseVersion: number
+  templateId?: string
+  startDate?: DateOnly | null
+  policy?: 'preserve-manual' | 'replace-generated'
+  effortMultiplier?: number
+  templateVersion?: number
+  orderNumber?: string
+  productionNumber?: string
+  typeCode?: string
+  conditions?: Record<string, AttributeValue>
+}
+export interface RestoreInput {
+  projectId: string
+  baseVersion: number
+  versionId: string
+  scope: 'all' | 'processes' | 'wbs'
+  reason: string
+}
+export interface ImportInput {
+  projectId: string
+  name: string
+  format: string
+  rows: Record<string, AttributeValue>[]
+  idempotencyKey: string
+}
+export interface ExportInput {
+  projectId: string
+  name: string
+  format: string
+  content: string
+  fileName: string
+  mediaType: string
+  idempotencyKey: string
+  contentEncoding?: 'utf8' | 'base64'
+  rowCount?: number
+  conditions?: ListFilters
+  exportColumns?: string[]
+  exportScope?: 'template' | 'columns'
+  locale?: Locale
+  calculatedAt?: string
+}
+export interface AttachmentInput {
+  projectId: string
+  processId?: string
+  name: string
+  content: string
+  fileName: string
+  mediaType: string
+  contentEncoding: 'base64'
+  idempotencyKey: string
+  externalUrl?: string
+  documentId?: string
+  category?: string
+  documentVersion?: string
+  issuedAt?: DateOnly | null
+  issueInfo?: string
+}
+export interface DuplicateProcessInput {
+  processId: string
+  version: number
+  includeChildren: boolean
+  name: string
+  targetProjectId?: string
+  baseDate?: DateOnly
+  copyDependencies?: boolean
+  copyResources?: boolean
+  copyDocuments?: boolean
+  copyComments?: boolean
+  copyActuals?: boolean
+  orderNumber?: string
+  productionNumber?: string
+}
+export interface OperationReceipt {
+  status: 'not-found' | 'accepted' | 'unknown'
+  result: Change | Job | Version | null
+}
+export interface MasterTrial {
+  id: string
+  masterId: string
+  version: number
+  values: Record<string, AttributeValue>
+  errors: Record<string, string[]>
+  results: Record<string, AttributeValue>
+}
+export interface MasterPublicationInput {
+  masterId: string
+  version: number
+  trialId: string
+  reason: string
+  idempotencyKey: string
+}
+export interface SummaryMetric {
+  id: string
+  names: LocalizedName
+  value: number | null
+  unit: string | null
+}
+export interface ProjectSummary {
+  project: Project
+  metrics: SummaryMetric[]
+  calculatedAt: string
+}
+export interface ProjectMetadata {
+  fields: FieldDefinition[]
+  statuses: { code: Project['status']; names: LocalizedName }[]
+  assignees: { id: string; name: string }[]
+  calendars: { id: string; names: LocalizedName }[]
+  defaults: Partial<CreateInput<'projects'>>
+  canCreate: boolean
+  canEdit: boolean
+}
+export interface FinalizeVersionInput {
+  projectId: string
+  sourceVersionId: string
+  version: number
+  baseVersion: number
+  name: string
+  tags: string[]
+  description: string
+  baseline: boolean
+  idempotencyKey: string
+  processIds?: string[]
+  orderNumber?: string
+}
+export interface CapacityRow {
+  resourceId: string
+  date: DateOnly
+  capacity: number | null
+  demand: number | null
+  remaining: number | null
+  processIds: string[]
+  unit: string
+}
+export interface CapacityResult {
+  items: CapacityRow[]
+  calculatedAt: string
+  policy?: {
+    warningThreshold: number
+    overloadThreshold: number
+    weekStartsOn?: 0 | 1
+  }
+}
+export interface WorkspaceApi {
+  list<K extends ResourceName>(
+    resource: K,
+    filters?: ListFilters,
+    signal?: AbortSignal,
+  ): Promise<Collection<ResourceMap[K]>>
+  get<K extends ResourceName>(
+    resource: K,
+    id: string,
+    signal?: AbortSignal,
+  ): Promise<ResourceMap[K]>
+  create<K extends ResourceName>(
+    resource: K,
+    input: CreateInput<K>,
+  ): Promise<ResourceMap[K]>
+  update<K extends ResourceName>(
+    resource: K,
+    id: string,
+    input: UpdateInput<K>,
+  ): Promise<ResourceMap[K]>
+  delete<K extends ResourceName>(
+    resource: K,
+    id: string,
+    version: number,
+  ): Promise<ResourceMap[K]>
+  restore<K extends ResourceName>(
+    resource: K,
+    id: string,
+    version: number,
+  ): Promise<ResourceMap[K]>
+  previewChange(input: SchedulePreviewInput): Promise<Change>
+  previewWbsChange(input: {
+    projectId: string
+    baseVersion: number
+    wbsId: string
+    version: number
+    startDate: DateOnly | null
+    endDate: DateOnly | null
+    reason: string
+    patches?: Partial<
+      Omit<
+        Wbs,
+        | 'id'
+        | 'version'
+        | 'updatedAt'
+        | 'deletedAt'
+        | 'projectId'
+        | 'startDate'
+        | 'endDate'
+      >
+    >
+  }): Promise<Change>
+  submitChange(input: SubmitChangeInput): Promise<Change>
+  decideChange(input: DecideChangeInput): Promise<Change>
+  trialGeneration(input: GenerationInput): Promise<Change>
+  applyGeneration(input: SubmitChangeInput): Promise<Change>
+  previewRestore(input: RestoreInput): Promise<Change>
+  finalizeVersion(input: FinalizeVersionInput): Promise<Version>
+  compareVersions(
+    projectId: string,
+    leftId: string,
+    rightId: string,
+  ): Promise<ChangeDiff[]>
+  transitionAlert(
+    id: string,
+    version: number,
+    status: Alert['status'],
+  ): Promise<Alert>
+  createImport(input: ImportInput): Promise<Job>
+  commitImport(id: string, version: number): Promise<Job>
+  createExport(input: ExportInput): Promise<Job>
+  retryJob(
+    id: string,
+    version: number,
+    idempotencyKey: string,
+    rows?: Record<string, AttributeValue>[],
+  ): Promise<Job>
+  downloadJob(id: string): Promise<{
+    content: string
+    fileName: string
+    mediaType: string
+    contentEncoding?: 'utf8' | 'base64'
+  }>
+  runIntegration(id: string, version: number, trial: boolean): Promise<Job>
+  testConnection(
+    id: string,
+    version: number,
+  ): Promise<{ success: boolean; errors: string[] }>
+  testMapping(
+    id: string,
+    version: number,
+    values: Record<string, AttributeValue>,
+  ): Promise<{
+    values: Record<string, AttributeValue>
+    errors: Record<string, string[]>
+  }>
+  saveIntegrationSecret(
+    id: string,
+    version: number,
+    secret: string,
+  ): Promise<Integration>
+  trialMaster(
+    id: string,
+    version: number,
+    values: Record<string, AttributeValue>,
+  ): Promise<MasterTrial>
+  requestMasterPublication(input: MasterPublicationInput): Promise<Change>
+  uploadAttachment(input: AttachmentInput): Promise<Job>
+  setAttachmentScan(
+    id: string,
+    version: number,
+    status: Job['scanStatus'],
+  ): Promise<Job>
+  resendNotification(id: string, version: number): Promise<Alert>
+  duplicateProcess(input: DuplicateProcessInput): Promise<Process>
+  getOperationReceipt(idempotencyKey: string): Promise<OperationReceipt>
+  getProjectSummary(
+    projectId: string,
+    signal?: AbortSignal,
+  ): Promise<ProjectSummary>
+  getProcessMetadata(projectId: string): Promise<ProcessMetadata>
+  getMasterDefinitions(): Promise<MasterDefinition[]>
+  getWbsMetadata(projectId: string): Promise<WbsMetadata>
+  getIntegrationDefinition(): Promise<IntegrationDefinition>
+  getCapacity(
+    projectId: string,
+    filters?: ListFilters,
+    signal?: AbortSignal,
+  ): Promise<CapacityResult>
+  getPreferences(signal?: AbortSignal): Promise<Preferences>
+  getProjectMetadata(projectId?: string): Promise<ProjectMetadata>
+  getGenerationRules(
+    projectId: string,
+    templateId: string,
+  ): Promise<{ baseDateRequired: boolean; overwritePolicyRequired: boolean }>
+  getProcessHistory(processId: string): Promise<ProcessHistory[]>
+  previewActualRelease(input: {
+    projectId: string
+    processId: string
+    version: number
+    baseVersion: number
+    reason: string
+    exceptionCode?: string
+  }): Promise<Change>
+  getPlanDraftPolicy(projectId: string): Promise<PlanDraftPolicy>
+  listPlanDrafts(projectId: string): Promise<PlanDraft[]>
+  createPlanDraft(input: {
+    projectId: string
+    baseVersion: number
+    name: string
+    description: string
+  }): Promise<PlanDraft>
+  updatePlanDraft(input: {
+    draftId: string
+    version: number
+    name?: string
+    description?: string
+    processes?: Process[]
+  }): Promise<PlanDraft>
+  sharePlanDraft(input: {
+    draftId: string
+    version: number
+    userIds: string[]
+    reason: string
+  }): Promise<PlanDraft>
+  promotePlanDraft(input: {
+    draftId: string
+    version: number
+    reason: string
+    idempotencyKey: string
+  }): Promise<Change>
+  savePreferences(input: Preferences): Promise<Preferences>
+  getSession(signal?: AbortSignal): Promise<Session>
+  signIn(): Promise<Session>
+  signOut(): Promise<void>
+}

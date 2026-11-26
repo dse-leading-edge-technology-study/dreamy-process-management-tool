@@ -1,0 +1,247 @@
+import 'fake-indexeddb/auto'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { act, renderHook, waitFor } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import type { ReactNode } from 'react'
+import {
+  useApi,
+  useCollection,
+  useDelete,
+  useEntity,
+  usePreferences,
+  useSave,
+  useSavePreferences,
+  useSession,
+  useSignIn,
+  useSignOut,
+} from './hooks'
+import { ApiProvider } from './provider'
+import { getConfiguredApi } from './factory'
+import type { StubApi } from './stub'
+import type { CreateInput } from './types'
+import { createStubApi } from './stub'
+
+const clients: ReturnType<typeof createStubApi>[] = []
+afterEach(async () => {
+  for (const api of clients.splice(0)) await api.dispose()
+})
+function setup() {
+  const api = createStubApi({ databaseName: crypto.randomUUID() })
+  clients.push(api)
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  })
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={client}>
+      <ApiProvider api={api}>{children}</ApiProvider>
+    </QueryClientProvider>
+  )
+  return { api, client, wrapper }
+}
+describe('shared query contracts', () => {
+  it('refreshes linked collections after mutation and exposes standard results', async () => {
+    const { wrapper } = setup()
+    const hook = renderHook(
+      () => ({
+        query: useCollection('processes', { projectId: 'project-1' }),
+        save: useSave('processes'),
+      }),
+      { wrapper },
+    )
+    await waitFor(() => expect(hook.result.current.query.isSuccess).toBe(true))
+    const row = hook.result.current.query.data!.items.find(
+      (row) => row.id === 'process-1-3',
+    )!
+    await act(async () => {
+      await hook.result.current.save.mutateAsync({
+        id: row.id,
+        input: { version: row.version, name: 'Edited' },
+      })
+    })
+    await waitFor(() =>
+      expect(
+        hook.result.current.query.data!.items.find((item) => item.id === row.id)
+          ?.name,
+      ).toBe('Edited'),
+    )
+    hook.unmount()
+  })
+  it('clears cached private data and persists signed-out session', async () => {
+    const { wrapper, api, client } = setup()
+    client.setQueryData(['workspace', 'projects'], { private: true })
+    const hook = renderHook(
+      () => ({ session: useSession(), signOut: useSignOut() }),
+      { wrapper },
+    )
+    await waitFor(() =>
+      expect(hook.result.current.session.data?.authenticated).toBe(true),
+    )
+    await act(async () => {
+      await hook.result.current.signOut.mutateAsync()
+    })
+    expect(client.getQueryData(['workspace', 'projects'])).toBeUndefined()
+    expect(await api.getSession()).toEqual({ authenticated: false, user: null })
+    await expect(api.list('projects')).rejects.toMatchObject({
+      problem: { status: 401 },
+    })
+    hook.unmount()
+  })
+  it('supports entity queries, creation, deletion and personal preference mutations through shared hooks', async () => {
+    const { wrapper, api } = setup()
+    const hook = renderHook(
+      () => ({
+        entity: useEntity('processes', 'process-1-3'),
+        disabled: useEntity('processes', undefined),
+        collection: useCollection('processes', { projectId: 'project-1' }),
+        preferences: usePreferences(),
+        save: useSave('processes'),
+        remove: useDelete('processes'),
+        savePreferences: useSavePreferences(),
+      }),
+      { wrapper },
+    )
+    await waitFor(() =>
+      expect(
+        hook.result.current.entity.isSuccess &&
+          hook.result.current.preferences.isSuccess,
+      ).toBe(true),
+    )
+    expect(hook.result.current.disabled.fetchStatus).toBe('idle')
+    const original = hook.result.current.entity.data!
+    const input = Object.fromEntries(
+      Object.entries(original).filter(
+        ([key]) => !['id', 'version', 'updatedAt', 'deletedAt'].includes(key),
+      ),
+    ) as CreateInput<'processes'>
+    let created = original
+    await act(async () => {
+      created = await hook.result.current.save.mutateAsync({
+        input: {
+          ...input,
+          name: 'Created through hook',
+          parentId: null,
+          wbsId: null,
+        },
+      })
+    })
+    await waitFor(() =>
+      expect(
+        hook.result.current.collection.data!.items.some(
+          (row) => row.id === created.id,
+        ),
+      ).toBe(true),
+    )
+    await act(async () => {
+      await hook.result.current.remove.mutateAsync({
+        id: created.id,
+        version: created.version,
+      })
+    })
+    await waitFor(() =>
+      expect(
+        hook.result.current.collection.data!.items.some(
+          (row) => row.id === created.id,
+        ),
+      ).toBe(false),
+    )
+    const preferences = hook.result.current.preferences.data!
+    await act(async () => {
+      await hook.result.current.savePreferences.mutateAsync({
+        ...preferences,
+        locale: 'en',
+        theme: 'dark',
+      })
+    })
+    await waitFor(() =>
+      expect(hook.result.current.preferences.data).toMatchObject({
+        locale: 'en',
+        theme: 'dark',
+      }),
+    )
+    expect(await api.getPreferences()).toMatchObject({
+      locale: 'en',
+      theme: 'dark',
+    })
+    hook.unmount()
+  })
+  it('signs in explicitly after signed-out session without retaining private query entries', async () => {
+    const { api, client, wrapper } = setup()
+    await api.signOut()
+    const hook = renderHook(
+      () => ({ session: useSession(), signIn: useSignIn() }),
+      { wrapper },
+    )
+    await waitFor(() =>
+      expect(hook.result.current.session.data?.authenticated).toBe(false),
+    )
+    client.setQueryData(['workspace', 'projects'], { stale: true })
+    await act(async () => {
+      await hook.result.current.signIn.mutateAsync()
+    })
+    await waitFor(() =>
+      expect(hook.result.current.session.data?.authenticated).toBe(true),
+    )
+    expect(client.getQueryData(['workspace', 'projects'])).toBeUndefined()
+    hook.unmount()
+  })
+  it('polls pending entity and collection jobs until persisted export completion', async () => {
+    const { api, wrapper } = setup()
+    const job = await api.createExport({
+      projectId: 'project-1',
+      name: 'Output',
+      format: 'csv',
+      content: 'code\n0001',
+      fileName: 'output.csv',
+      mediaType: 'text/csv',
+      idempotencyKey: 'query-export',
+    })
+    const hook = renderHook(
+      () => ({
+        job: useEntity('jobs', job.id),
+        jobs: useCollection('jobs'),
+        empty: useCollection('jobs', { projectId: 'project-2' }),
+        completed: useEntity('jobs', 'job-1'),
+      }),
+      { wrapper },
+    )
+    await waitFor(() =>
+      expect(hook.result.current.job.data?.status).toBe('running'),
+    )
+    await waitFor(
+      () => expect(hook.result.current.job.data?.status).toBe('completed'),
+      { timeout: 3000 },
+    )
+    expect(hook.result.current.completed.data?.status).toBe('completed')
+    expect(hook.result.current.empty.data?.items).toEqual([])
+    hook.unmount()
+  })
+  it('requires a provider and supports explicitly configured stub mode at the application boundary', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    try {
+      expect(() => renderHook(() => useApi())).toThrow(
+        'ApiProvider is required',
+      )
+    } finally {
+      error.mockRestore()
+    }
+    vi.stubEnv('VITE_API_MODE', 'stub')
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>
+        <ApiProvider>{children}</ApiProvider>
+      </QueryClientProvider>
+    )
+    const hook = renderHook(() => useSession(), { wrapper })
+    try {
+      await waitFor(() =>
+        expect(hook.result.current.data?.authenticated).toBe(true),
+      )
+    } finally {
+      hook.unmount()
+      await (getConfiguredApi() as StubApi).dispose()
+      vi.unstubAllEnvs()
+    }
+  })
+})
