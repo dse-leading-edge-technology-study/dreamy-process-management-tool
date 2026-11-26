@@ -1,0 +1,178 @@
+.workspace {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  gap: var(--space-3, 12px);
+  height: 100%;
+}
+.controls {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: var(--color-bg, var(--bg));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.modes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.panes {
+  display: grid;
+  gap: 12px;
+  min-height: 320px;
+  min-width: 0;
+  flex: 1;
+}
+.horizontal {
+  grid-template-columns: minmax(280px, 0.85fr) minmax(360px, 1.4fr);
+}
+.vertical {
+  grid-template-rows: minmax(220px, 1fr) minmax(260px, 1fr);
+}
+.list,
+.gantt {
+  grid-template-columns: minmax(0, 1fr);
+}
+.pane {
+  min-width: 0;
+  overflow: auto;
+  border: 1px solid var(--color-border, var(--border));
+  border-radius: 8px;
+  background: var(--color-surface, var(--surface));
+}
+.hidden {
+  display: none;
+}
+.form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.form > textarea,
+.wide {
+  grid-column: 1 / -1;
+}
+.targetList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  padding-left: 20px;
+}
+.detail {
+  display: grid;
+  grid-template-columns: minmax(130px, 1fr) minmax(0, 3fr);
+  gap: 0;
+  margin: 0;
+}
+.detail dt,
+.detail dd {
+  margin: 0;
+  padding: 10px;
+  border-bottom: 1px solid var(--color-border, var(--border));
+  overflow-wrap: anywhere;
+}
+.detail dt {
+  color: var(--color-text-muted, var(--muted));
+}
+.detail dt:nth-of-type(even),
+.detail dd:nth-of-type(even) {
+  background: var(--color-row-alt, var(--row-alt));
+}
+.treeName {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.treeName button {
+  flex-shrink: 0;
+}
+.rowActions {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+.condition {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.5fr auto;
+  align-items: end;
+  gap: 8px;
+  border-bottom: 1px solid var(--color-border, var(--border));
+  padding: 12px 0;
+}
+.column {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 0;
+}
+.column input[type='number'] {
+  width: 80px;
+}
+.overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: visible;
+}
+.overlay path {
+  fill: none;
+  stroke: var(--color-text-muted, var(--muted));
+  stroke-width: 1.5;
+}
+.overlay line {
+  stroke: var(--color-danger-text, var(--danger));
+  stroke-width: 2;
+}
+.overlay rect {
+  fill: var(--color-text-muted, var(--muted));
+  opacity: 0.25;
+}
+.groupTitle {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--color-border, var(--border));
+  font-weight: 600;
+}
+.inline {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.period {
+  display: flex;
+  gap: 8px;
+  align-items: end;
+  flex-wrap: wrap;
+}
+.separator {
+  border: 0;
+  border-top: 1px solid var(--color-border, var(--border));
+  margin: 16px 0;
+}
+@media (max-width: 1050px) {
+  .horizontal {
+    grid-template-columns: minmax(230px, 0.8fr) minmax(300px, 1fr);
+  }
+}
+@media (max-width: 760px) {
+  .horizontal {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto;
+  }
+  .form,
+  .condition {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

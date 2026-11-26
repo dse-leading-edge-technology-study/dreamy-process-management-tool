@@ -1,0 +1,395 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import {
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { Routes, Route } from 'react-router-dom'
+import { createStubApi } from '../../shared/api/stub'
+import { i18n, registerNamespace } from '../../shared/i18n'
+import {
+  publishTestAttributes,
+  renderProcessTest,
+  type ProcessTestApi,
+} from '../../features/processes/process.test.fixture'
+import { getOptionalColumns } from '../../features/processes/columns'
+import { processDetail } from '../process-detail/messages'
+import { processes } from './messages'
+import ProcessesPage from './ProcessesPage'
+
+let api: ProcessTestApi
+beforeEach(async () => {
+  api = createStubApi({ databaseName: crypto.randomUUID() })
+  registerNamespace('processes', processes)
+  registerNamespace('processDetail', processDetail)
+  await i18n.changeLanguage('en')
+})
+afterEach(async () => {
+  cleanup()
+  await api.dispose()
+})
+function setup() {
+  return renderProcessTest(
+    api,
+    <Routes>
+      <Route path="/projects/:id/processes" element={<ProcessesPage />} />
+    </Routes>,
+    '/projects/project-1/processes?from=2026-11-01&to=2026-11-30',
+  )
+}
+async function choose(label: string, option: string) {
+  await userEvent.click(
+    screen.getByLabelText(label, { selector: 'button', exact: false }),
+  )
+  await userEvent.click(await screen.findByRole('option', { name: option }))
+}
+
+describe('workspace display and scheduling interactions', () => {
+  it('creates a process through the workspace and selects its server-generated identity', async () => {
+    setup()
+    const create = await screen.findByRole('button', {
+      name: i18n.t('processes:new'),
+    })
+    await waitFor(() => expect(create).toBeEnabled())
+    await userEvent.click(create)
+    const name = await screen.findByLabelText(/Process name/, {
+      selector: 'input',
+    })
+    await userEvent.type(name, 'Final equipment inspection')
+    await userEvent.type(
+      screen.getByLabelText('Process code', { selector: 'input' }),
+      'QA-FINAL',
+    )
+    const metadata = await api.getProcessMetadata('project-1')
+    await choose('Process type', metadata.processTypes[0].names.en)
+    fireEvent.change(
+      screen.getByLabelText(/Planned start/, { selector: 'input' }),
+      { target: { value: '2026-11-22' } },
+    )
+    fireEvent.change(
+      screen.getByLabelText(/Planned end/, { selector: 'input' }),
+      { target: { value: '2026-11-25' } },
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument(),
+    )
+    const created = (
+      await api.list('processes', { projectId: 'project-1' })
+    ).items.find((process) => process.name === 'Final equipment inspection')!
+    expect(created).toMatchObject({
+      startDate: '2026-11-22',
+      endDate: '2026-11-25',
+    })
+    expect(created.code).not.toBe('')
+    expect(
+      screen.getByRole('checkbox', {
+        name: `Select ${created.code} ${created.name}`,
+      }),
+    ).toBeChecked()
+    expect(screen.getByText('1 selected')).toBeVisible()
+  })
+  it('persists selected columns, reorders and resizes them, and renders published values rather than storage codes', async () => {
+    const metadata = await publishTestAttributes(api)
+    const original = await api.get('processes', 'process-1-3')
+    const changed = await api.update('processes', original.id, {
+      version: original.version,
+      effort: 0,
+      progress: 25,
+      barColor: '#112233',
+      attributes: {
+        ...original.attributes,
+        'qa-approved': false,
+        'qa-date': '2026-11-12',
+        'qa-number': 0,
+        'qa-select': 'urgent',
+        'qa-text': 'Inspected',
+      },
+    })
+    setup()
+    await screen.findByRole('button', { name: changed.code })
+    await userEvent.click(screen.getByRole('button', { name: 'Columns' }))
+    const dialog = within(screen.getByRole('dialog', { name: 'Columns' }))
+    const occurrences = new Map<string, number>()
+    for (const column of getOptionalColumns(metadata.attributes)) {
+      const label = column.names?.en || i18n.t(`processes:${column.id}`)
+      const index = occurrences.get(label) ?? 0
+      occurrences.set(label, index + 1)
+      const checkbox = (
+        await dialog.findAllByRole('checkbox', { name: label })
+      )[index]
+      if (!(checkbox as HTMLInputElement).checked)
+        await userEvent.click(checkbox)
+    }
+    await userEvent.click(
+      dialog.getByRole('checkbox', { name: 'Planned effort' }),
+    )
+    await userEvent.click(
+      dialog.getByRole('checkbox', { name: 'Planned effort' }),
+    )
+    await userEvent.click(
+      dialog.getByRole('button', {
+        name: i18n.t('processes:moveLeft', { name: 'Planned effort' }),
+      }),
+    )
+    await userEvent.click(
+      dialog.getByRole('button', {
+        name: i18n.t('processes:moveRight', { name: 'Planned effort' }),
+      }),
+    )
+    fireEvent.change(
+      dialog.getByLabelText(
+        i18n.t('processes:columnWidth', { name: 'Planned effort' }),
+      ),
+      { target: { value: '220' } },
+    )
+    await userEvent.click(dialog.getByRole('button', { name: 'Save' }))
+    await waitFor(async () =>
+      expect((await api.getPreferences()).columns.processes).toContain(
+        'attributes.qa-select',
+      ),
+    )
+    await userEvent.click(
+      dialog.getAllByRole('button', { name: 'Close' }).at(-1)!,
+    )
+    const row = within(
+      screen.getByRole('row', {
+        name: new RegExp(`${changed.code}.*${changed.name}`),
+      }),
+    )
+    expect(row.getByText('0 h')).toBeVisible()
+    expect(row.getByText('25%')).toBeVisible()
+    expect(row.getByText('Inspected')).toBeVisible()
+    expect(row.getByText('No', { exact: true })).toBeVisible()
+    expect(row.getByText('Urgent', { exact: true })).toBeVisible()
+    await userEvent.click(screen.getByRole('button', { name: 'Columns' }))
+    expect(
+      screen.getByLabelText(
+        i18n.t('processes:columnWidth', { name: 'Planned effort' }),
+      ),
+    ).toHaveValue(220)
+  })
+
+  it.each([
+    ['status', 'count'],
+    ['typeCode', 'progress'],
+    ['assigneeIds', 'effort'],
+  ] as const)(
+    'loads saved %s grouping and %s aggregation with public group names',
+    async (groupBy, aggregate) => {
+      const metadata = await api.getProcessMetadata('project-1')
+      const records = (await api.list('processes', { projectId: 'project-1' }))
+        .items
+      const preferences = await api.getPreferences()
+      await api.savePreferences({
+        ...preferences,
+        views: [
+          ...preferences.views,
+          {
+            id: 'grouped-process-view',
+            name: 'Grouped inspection',
+            resource: 'processes',
+            mode: 'list',
+            filters: { projectId: 'project-1' },
+            columns: ['progress', 'effort'],
+            groupBy,
+            aggregate,
+            sorts: [{ field: 'name', direction: 'desc' }],
+            expandedIds: [],
+            columnWidths: { effort: 210 },
+          },
+        ],
+      })
+      setup()
+      await screen.findByRole('button', { name: records[0].code })
+      await choose('Saved views', 'Grouped inspection')
+      const label =
+        groupBy === 'status'
+          ? i18n.t(`processes:statuses.${records[0].status}`)
+          : groupBy === 'typeCode'
+            ? metadata.processTypes.find(
+                (type) => type.id === records[0].typeCode,
+              )!.names.en
+            : (metadata.assignees ?? []).find(
+                (person) => person.id === records[0].assigneeIds[0],
+              )!.names.en
+      const members = records.filter((row) =>
+        groupBy === 'status'
+          ? row.status === records[0].status
+          : groupBy === 'typeCode'
+            ? row.typeCode === records[0].typeCode
+            : row.assigneeIds.join(', ') === records[0].assigneeIds.join(', '),
+      )
+      const value =
+        aggregate === 'count'
+          ? String(members.length)
+          : aggregate === 'progress'
+            ? `${members.reduce((sum, row) => sum + row.progress, 0) / members.length}%`
+            : `${members.reduce((sum, row) => sum + (row.effort ?? 0), 0)} ${records[0].unit}`
+      expect(await screen.findByText(`${label} · ${value}`)).toBeVisible()
+      await userEvent.click(screen.getByRole('button', { name: 'Expand all' }))
+      expect(screen.getByText(i18n.t('processes:hierarchySort'))).toBeVisible()
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Collapse all' }),
+      )
+      expect(screen.getByText(`${label} · ${value}`)).toBeVisible()
+      expect(
+        (await api.getPreferences()).views.find(
+          (view) => view.id === 'grouped-process-view',
+        )?.sorts,
+      ).toEqual([{ field: 'name', direction: 'desc' }])
+    },
+  )
+
+  it('retains selection while changing periods, assignees, baselines, grain and compression and inspects both dependency directions', async () => {
+    const record = await api.get('processes', 'process-1-3')
+    const metadata = await api.getProcessMetadata('project-1')
+    const baseline = (await api.list('versions', { projectId: 'project-1' }))
+      .items[0]
+    setup()
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Dependencies' }),
+    )
+    expect(
+      screen.getByRole('dialog', { name: 'Dependencies' }),
+    ).toHaveTextContent('0 selected')
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }))
+    await userEvent.click(screen.getByRole('button', { name: record.code }))
+    await userEvent.click(screen.getByRole('button', { name: 'Dependencies' }))
+    const dependencyDialog = within(
+      screen.getByRole('dialog', { name: 'Dependencies' }),
+    )
+    const predecessor = await api.get('processes', record.dependencies[0])
+    expect(dependencyDialog.getByText(predecessor.name)).toBeVisible()
+    await userEvent.click(
+      dependencyDialog.getByRole('checkbox', { name: 'Dependencies' }),
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }))
+    await choose('Assignees', (metadata.assignees ?? [])[0].names.en)
+    await choose('Assignees', 'All')
+    await waitFor(() =>
+      expect(
+        screen.getByRole('checkbox', { name: 'My assignments' }),
+      ).toBeEnabled(),
+    )
+    await userEvent.click(
+      screen.getByRole('checkbox', { name: 'My assignments' }),
+    )
+    await userEvent.click(
+      screen.getByRole('checkbox', { name: 'My assignments' }),
+    )
+    await choose('Baseline', baseline.names.en)
+    await choose('Baseline', 'None')
+    await userEvent.click(screen.getByRole('button', { name: 'Gantt only' }))
+    await choose('Scale', 'Week')
+    await choose('Scale', 'Month')
+    await choose('Scale', 'Day')
+    await userEvent.click(
+      screen.getByRole('checkbox', { name: 'Compress holidays' }),
+    )
+    await userEvent.click(
+      screen.getByRole('checkbox', { name: 'Compress holidays' }),
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Today' }))
+    expect(screen.getByLabelText('Display start')).not.toHaveValue('2026-11-01')
+    fireEvent.change(screen.getByLabelText('Display start'), {
+      target: { value: '2026-11-30' },
+    })
+    fireEvent.change(screen.getByLabelText('Display end'), {
+      target: { value: '2026-11-01' },
+    })
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      i18n.t('processes:invalidDate'),
+    )
+    fireEvent.change(screen.getByLabelText('Display start'), {
+      target: { value: '2026-11-01' },
+    })
+    fireEvent.change(screen.getByLabelText('Display end'), {
+      target: { value: '2026-11-30' },
+    })
+    expect(screen.getByText('1 selected')).toBeVisible()
+    expect((await api.get('processes', record.id)).startDate).toBe(
+      record.startDate,
+    )
+  })
+
+  it('moves and resizes through keyboard previews without changing the canonical schedule, then edits a permitted row color', async () => {
+    const record = await api.get('processes', 'process-1-5')
+    setup()
+    await userEvent.click(
+      await screen.findByRole('button', { name: record.code }),
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Bulk change' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Schedule change' }),
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Gantt only' }))
+    const bar = await screen.findByRole('button', {
+      name: new RegExp(`^${record.code}.*${record.startDate}`),
+    })
+    await waitFor(() => expect(bar).toBeEnabled())
+    bar.focus()
+    await userEvent.keyboard('{ArrowRight}')
+    const dialog = within(
+      await screen.findByRole('dialog', { name: 'Change preview & request' }),
+    )
+    await userEvent.type(
+      dialog.getByLabelText(/Reason for change/),
+      'Move after equipment inspection',
+    )
+    await userEvent.click(
+      dialog.getByRole('button', { name: 'Refresh preview' }),
+    )
+    await waitFor(() =>
+      expect(
+        dialog.getByRole('button', { name: 'Submit for approval' }),
+      ).toBeEnabled(),
+    )
+    await userEvent.click(
+      dialog.getByRole('button', { name: 'Submit for approval' }),
+    )
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('dialog', { name: 'Change preview & request' }),
+      ).not.toBeInTheDocument(),
+    )
+    const pending = (
+      await api.list('changes', { projectId: 'project-1' })
+    ).items.find((change) => change.status === 'pending')!
+    expect(pending.diffs.some((diff) => diff.entityId === record.id)).toBe(true)
+    expect((await api.get('processes', record.id)).startDate).toBe(
+      record.startDate,
+    )
+    const draft = screen.getByRole('checkbox', {
+      name: `Schedule drafts ${pending.id.slice(0, 8)}`,
+    })
+    await userEvent.click(draft)
+    await userEvent.click(draft)
+    const endpoint = screen.getByRole('button', {
+      name: new RegExp(`^Resize: ${record.code}.*${record.endDate}`),
+    })
+    endpoint.focus()
+    await userEvent.keyboard('{ArrowLeft}')
+    expect(
+      await screen.findByRole('dialog', { name: 'Change preview & request' }),
+    ).toBeVisible()
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Bar color' }))
+    fireEvent.change(
+      within(
+        await screen.findByRole('dialog', { name: 'Bar color' }),
+      ).getByLabelText('Bar color', { selector: 'input' }),
+      { target: { value: '#22aa44' } },
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(async () =>
+      expect((await api.get('processes', record.id)).barColor).toBe('#22aa44'),
+    )
+    expect((await api.get('processes', record.id)).endDate).toBe(record.endDate)
+  })
+})

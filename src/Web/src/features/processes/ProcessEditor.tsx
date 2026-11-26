@@ -1,0 +1,745 @@
+import { useEffect, useState } from 'react'
+import { Controller, useForm, useWatch } from 'react-hook-form'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { ApiError, useApi, useCollection, useEntity } from '../../shared/api'
+import type {
+  AttributeValue,
+  CreateInput,
+  Process,
+  UpdateInput,
+} from '../../shared/api'
+import { useTranslation } from '../../shared/i18n'
+import { useDisplayPreferences } from '../../shared/hooks'
+import {
+  Button,
+  CheckboxField,
+  ConfirmDialog,
+  DataTable,
+  Dialog,
+  Field,
+  SelectField,
+  TextAreaField,
+} from '../../shared/ui'
+import { validateDates } from './workspace'
+import { ChangeDialog } from './ChangeDialog'
+import { ApiFeedback } from './ApiFeedback'
+import { validateDefinition } from './validateDefinition'
+import { AttributeField } from './AttributeField'
+import styles from './processes.module.css'
+
+interface EditForm {
+  name: string
+  code: string
+  typeCode: string
+  description: string
+  status: Process['status']
+  startDate: string
+  endDate: string
+  dueDate: string
+  actualStartDate: string
+  actualEndDate: string
+  progress: string
+  effort: string
+  parentId: string
+  assigneeIds: string[]
+  resourceIds: string[]
+  fixed: boolean
+  milestone: boolean
+  attributes: Record<string, AttributeValue>
+  responsibleId: string
+  barColor: string
+}
+export interface ProcessEditorProps {
+  projectId: string
+  process?: Process
+  wbsId?: string
+  draft?: Record<string, AttributeValue>
+  onClose: () => void
+  onSaved: (process: Process) => void
+}
+function defaults(process?: Process): EditForm {
+  return {
+    name: process?.name ?? '',
+    code: process?.code ?? '',
+    typeCode: process?.typeCode ?? '',
+    description: process?.description ?? '',
+    status: process?.status ?? 'not-started',
+    startDate: process?.startDate ?? '',
+    endDate: process?.endDate ?? '',
+    dueDate: process?.dueDate ?? '',
+    actualStartDate: process?.actualStartDate ?? '',
+    actualEndDate: process?.actualEndDate ?? '',
+    progress: String(process?.progress ?? 0),
+    effort: process?.effort == null ? '' : String(process.effort),
+    parentId: process?.parentId ?? '',
+    assigneeIds: process?.assigneeIds ?? [],
+    resourceIds: process?.resourceIds ?? [],
+    fixed: process?.fixed ?? false,
+    milestone: process?.milestone ?? false,
+    attributes: process?.attributes ?? {},
+    responsibleId: process?.responsibleId ?? '',
+    barColor: process?.barColor ?? '',
+  }
+}
+export function ProcessEditor({
+  projectId,
+  process,
+  wbsId,
+  draft,
+  onClose,
+  onSaved,
+}: ProcessEditorProps) {
+  const { t, i18n } = useTranslation('processDetail')
+  const locale = i18n.resolvedLanguage === 'en' ? 'en' : 'ja'
+  const display = useDisplayPreferences()
+  const formatConflict = (field: string, value: string | null | undefined) =>
+    field === 'startDate' || field === 'endDate'
+      ? value
+        ? display.formatDate(value)
+        : '—'
+      : (value ?? '—')
+  const api = useApi(),
+    client = useQueryClient()
+  const project = useEntity('projects', projectId)
+  const resources = useCollection('resources', { projectId })
+  const parents = useCollection('processes', { projectId })
+  const sourceWbs = useEntity('wbs', wbsId)
+  const metadata = useQuery({
+    queryKey: ['process-metadata', projectId],
+    queryFn: () => api.getProcessMetadata(projectId),
+  })
+  const [base, setBase] = useState(process)
+  const [confirmCancel, setConfirmCancel] = useState(false)
+  const [scheduleProcess, setScheduleProcess] = useState<Process>()
+  const [reloadError, setReloadError] = useState<unknown>()
+  const {
+    control,
+    handleSubmit,
+    reset,
+    setValue,
+    setError,
+    formState: { isDirty, errors },
+  } = useForm<EditForm>({ defaultValues: defaults(process) })
+  useEffect(() => {
+    if (!sourceWbs.data || process || isDirty) return
+    const wbs = sourceWbs.data
+    reset({
+      ...defaults(),
+      name: wbs.name,
+      startDate: wbs.startDate ?? '',
+      endDate: wbs.endDate ?? '',
+      assigneeIds: wbs.assigneeIds,
+      progress: String(wbs.progress ?? 0),
+      effort: wbs.effort == null ? '' : String(wbs.effort),
+      parentId:
+        parents.data?.items.find((process) => process.wbsId === wbs.parentId)
+          ?.id ?? '',
+    })
+  }, [sourceWbs.data, process, reset, isDirty, parents.data])
+  useEffect(() => {
+    if (!draft) return
+    for (const name of [
+      'name',
+      'code',
+      'description',
+      'startDate',
+      'endDate',
+      'dueDate',
+      'actualStartDate',
+      'actualEndDate',
+      'progress',
+      'effort',
+    ] as const) {
+      const value = draft[name]
+      if (typeof value === 'string' || typeof value === 'number')
+        setValue(name, String(value), { shouldDirty: true })
+    }
+  }, [draft, setValue])
+  const values = useWatch({ control, compute: (values: EditForm) => values })
+  const permission = base?.permissions
+  const canEdit = base
+    ? (permission?.canEdit ?? metadata.data?.canEdit ?? false)
+    : (metadata.data?.canCreate ?? false)
+  const editable = (field: string) =>
+    !base ||
+    (
+      permission?.editableFields ??
+      metadata.data?.editableFields ??
+      []
+    ).includes(field)
+  const scheduleAllowed =
+    !base ||
+    ((permission?.canSchedule ?? metadata.data?.canEdit) &&
+      !base.fixed &&
+      !base.actualStartDate &&
+      !base.actualEndDate)
+  const fieldDisabled = (field: string) => !canEdit || !editable(field)
+  const attributes = metadata.data?.attributes ?? []
+  const mutation = useMutation({
+    mutationFn: async (form: EditForm) => {
+      const attributes = Object.fromEntries(
+        (metadata.data?.attributes ?? [])
+          .filter(
+            (definition) =>
+              definition.editable &&
+              editable('attributes') &&
+              (!base || definition.id in form.attributes),
+          )
+          .map((definition) => [
+            definition.id,
+            definition.id in form.attributes
+              ? form.attributes[definition.id]
+              : definition.defaultValue,
+          ]),
+      )
+      const allowed: UpdateInput<'processes'> = { version: base?.version ?? 0 }
+      if (editable('name')) allowed.name = form.name.trim()
+      if (editable('description')) allowed.description = form.description
+      if (editable('code')) allowed.code = form.code
+      if (editable('typeCode')) allowed.typeCode = form.typeCode
+      if (editable('status')) allowed.status = form.status
+      if (editable('progress')) allowed.progress = Number(form.progress)
+      if (editable('effort'))
+        allowed.effort = form.effort === '' ? null : Number(form.effort)
+      if (editable('parentId')) allowed.parentId = form.parentId || null
+      if (editable('assigneeIds')) allowed.assigneeIds = form.assigneeIds
+      if (editable('resourceIds')) allowed.resourceIds = form.resourceIds
+      if (editable('fixed')) allowed.fixed = form.fixed
+      if (editable('milestone')) allowed.milestone = form.milestone
+      if (editable('dueDate') && form.dueDate !== (base?.dueDate ?? ''))
+        allowed.dueDate = form.dueDate || null
+      if (
+        editable('actualStartDate') &&
+        form.actualStartDate !== (base?.actualStartDate ?? '')
+      )
+        allowed.actualStartDate = form.actualStartDate || null
+      if (
+        editable('actualEndDate') &&
+        form.actualEndDate !== (base?.actualEndDate ?? '')
+      )
+        allowed.actualEndDate = form.actualEndDate || null
+      if (editable('attributes'))
+        allowed.attributes = { ...(base?.attributes ?? {}), ...attributes }
+      if (
+        editable('responsibleId') &&
+        form.responsibleId !== (base?.responsibleId ?? '')
+      )
+        allowed.responsibleId = form.responsibleId || null
+      if (editable('barColor') && form.barColor !== (base?.barColor ?? ''))
+        allowed.barColor = form.barColor || null
+      if (base) {
+        const original = new Map(Object.entries(base))
+        const changed = Object.entries(allowed).some(
+          ([key, value]) =>
+            key !== 'version' &&
+            JSON.stringify(value) !== JSON.stringify(original.get(key)),
+        )
+        if (!changed) return base
+        return api.update('processes', base.id, allowed)
+      }
+      if (!project.data) throw new Error('Project not loaded')
+      const input: CreateInput<'processes'> = {
+        name: form.name.trim(),
+        names: { ja: form.name.trim(), en: form.name.trim() },
+        description: form.description,
+        projectId,
+        code: form.code,
+        typeCode: form.typeCode,
+        parentId: form.parentId || null,
+        wbsId: wbsId ?? null,
+        order: parents.data?.total ?? 0,
+        status: form.status,
+        startDate: form.startDate,
+        endDate: form.endDate,
+        dueDate: editable('dueDate') ? form.dueDate || null : null,
+        actualStartDate: editable('actualStartDate')
+          ? form.actualStartDate || null
+          : null,
+        actualEndDate: editable('actualEndDate')
+          ? form.actualEndDate || null
+          : null,
+        progress: Number(form.progress),
+        effort: form.effort === '' ? null : Number(form.effort),
+        unit: metadata.data?.defaults?.unit ?? '',
+        fixed: form.fixed,
+        milestone: form.milestone,
+        resourceIds: form.resourceIds,
+        assigneeIds: form.assigneeIds,
+        dependencies: [],
+        calendarId:
+          metadata.data?.defaults?.calendarId ?? project.data.calendarId,
+        attributes,
+        source: metadata.data?.defaults?.source ?? 'manual',
+        generationKey: null,
+        responsibleId: form.responsibleId || null,
+        barColor: form.barColor || null,
+      }
+      return api.create('processes', input)
+    },
+    onSuccess: async (saved) => {
+      await client.invalidateQueries({ queryKey: ['workspace'] })
+      if (
+        base &&
+        (values.startDate !== base.startDate || values.endDate !== base.endDate)
+      )
+        setScheduleProcess(saved)
+      else onSaved(saved)
+    },
+    retry: false,
+  })
+  const conflicting =
+    mutation.error instanceof ApiError &&
+    (mutation.error.problem.status === 412 ||
+      mutation.error.problem.status === 409)
+  const current = useQuery({
+    queryKey: ['process-edit-conflict', base?.id, base?.version],
+    enabled: conflicting && Boolean(base),
+    queryFn: ({ signal }) => api.get('processes', base!.id, signal),
+  })
+  const submit = handleSubmit((form) => {
+    let invalid = false
+    for (const definition of attributes) {
+      if (!definition.editable || !editable('attributes')) continue
+      const value =
+        definition.id in form.attributes
+          ? form.attributes[definition.id]
+          : definition.defaultValue
+      let message = ''
+      if (definition.required && (value == null || value === ''))
+        message = t('required')
+      else if (
+        definition.type === 'number' &&
+        value != null &&
+        value !== '' &&
+        (typeof value !== 'number' || !Number.isFinite(value))
+      )
+        message = t('invalidNumber')
+      else if (
+        typeof value === 'number' &&
+        ((definition.minimum != null && value < definition.minimum) ||
+          (definition.maximum != null && value > definition.maximum))
+      )
+        message = t('invalidRange')
+      if (message) {
+        invalid = true
+        setError(`attributes.${definition.id}`, { type: 'validate', message })
+      }
+    }
+    if (!invalid) mutation.mutate(form)
+  })
+  const cancel = () => {
+    if (mutation.isPending) return
+    if (isDirty) setConfirmCancel(true)
+    else onClose()
+  }
+  const field = (
+    name: 'name' | 'code' | 'startDate' | 'endDate' | 'progress' | 'effort',
+    options: { required?: boolean; type?: string; disabled?: boolean } = {},
+  ) => (
+    <Controller
+      name={name}
+      control={control}
+      rules={{
+        required: options.required ? t('required') : false,
+        validate: (value) => {
+          if (name === 'name') return !!value.trim() || t('required')
+          if (name === 'startDate' || name === 'endDate')
+            return (
+              validateDates(values.startDate, values.endDate) ||
+              t('invalidDate')
+            )
+          if (name === 'progress')
+            return (
+              (Number.isFinite(Number(value)) &&
+                Number(value) >= 0 &&
+                Number(value) <= 100) ||
+              t('invalidRange')
+            )
+          if (name === 'effort')
+            return (
+              value === '' ||
+              Number.isFinite(Number(value)) ||
+              t('invalidNumber')
+            )
+          return true
+        },
+      }}
+      render={({ field, fieldState }) => (
+        <Field
+          label={t(name)}
+          value={field.value}
+          onChange={field.onChange}
+          type={options.type ?? 'text'}
+          required={options.required}
+          disabled={options.disabled ?? fieldDisabled(name)}
+          error={fieldState.error?.message}
+        />
+      )}
+    />
+  )
+  return (
+    <Dialog
+      open
+      title={t(base ? 'edit' : 'create')}
+      dirty={isDirty}
+      onClose={mutation.isPending ? () => {} : onClose}
+      footer={
+        <>
+          <Button onClick={cancel} disabled={mutation.isPending}>
+            {t('cancel')}
+          </Button>
+          <Button
+            variant="primary"
+            pending={mutation.isPending}
+            disabled={!canEdit || metadata.isPending}
+            onClick={() => void submit()}
+          >
+            {t('save')}
+          </Button>
+        </>
+      }
+    >
+      {metadata.isPending ? (
+        <p role="status">{t('loading')}</p>
+      ) : (
+        <form onSubmit={submit} className={styles.form} noValidate>
+          {field('name', { required: true })}
+          {field('code')}
+          <Controller
+            name="typeCode"
+            control={control}
+            rules={{ required: t('required') }}
+            render={({ field, fieldState }) => (
+              <SelectField
+                label={t('type')}
+                value={field.value}
+                onChange={field.onChange}
+                required
+                disabled={fieldDisabled('typeCode')}
+                error={fieldState.error?.message}
+                options={(metadata.data?.processTypes ?? []).map((type) => ({
+                  value: type.id,
+                  label: type.names[locale] || type.names.ja,
+                }))}
+              />
+            )}
+          />
+          <Controller
+            name="parentId"
+            control={control}
+            render={({ field }) => (
+              <SelectField
+                label={t('parent')}
+                value={field.value}
+                onChange={field.onChange}
+                disabled={fieldDisabled('parentId')}
+                options={[
+                  { value: '', label: t('none') },
+                  ...(parents.data?.items ?? [])
+                    .filter((row) => row.id !== base?.id)
+                    .map((row) => ({
+                      value: row.id,
+                      label: `${row.code} ${row.name}`,
+                    })),
+                ]}
+              />
+            )}
+          />
+          {field('startDate', { type: 'date', disabled: !scheduleAllowed })}
+          {field('endDate', { type: 'date', disabled: !scheduleAllowed })}
+          {(metadata.data?.fields ?? [])
+            .filter(
+              (
+                definition,
+              ): definition is typeof definition & {
+                id: 'dueDate' | 'actualStartDate' | 'actualEndDate'
+              } =>
+                ['dueDate', 'actualStartDate', 'actualEndDate'].includes(
+                  definition.id,
+                ) && definition.active !== false,
+            )
+            .map((definition) => (
+              <Controller
+                key={definition.id}
+                name={definition.id}
+                control={control}
+                rules={{
+                  validate: (value, form) =>
+                    (validateDefinition(value || null, definition) &&
+                      (definition.id !== 'actualEndDate' ||
+                        !form.actualStartDate ||
+                        !value ||
+                        validateDates(form.actualStartDate, value))) ||
+                    t('invalidDate'),
+                }}
+                render={({ field, fieldState }) => (
+                  <Field
+                    label={definition.names[locale] || definition.names.ja}
+                    type="date"
+                    value={field.value}
+                    onChange={field.onChange}
+                    required={definition.required}
+                    disabled={
+                      !definition.editable ||
+                      fieldDisabled(definition.id) ||
+                      (definition.id !== 'dueDate' &&
+                        Boolean(base) &&
+                        !scheduleAllowed)
+                    }
+                    error={fieldState.error?.message}
+                  />
+                )}
+              />
+            ))}
+          {field('progress', { type: 'number' })}
+          {field('effort', { type: 'number' })}
+          <Controller
+            name="status"
+            control={control}
+            render={({ field }) => (
+              <SelectField
+                label={t('status')}
+                value={field.value}
+                onChange={field.onChange}
+                disabled={fieldDisabled('status')}
+                options={(
+                  [
+                    'not-started',
+                    'in-progress',
+                    'completed',
+                    'blocked',
+                  ] as const
+                ).map((status) => ({
+                  value: status,
+                  label: t(`statuses.${status}`, {
+                    ns: 'processes',
+                    defaultValue: status,
+                  }),
+                }))}
+              />
+            )}
+          />
+          <Controller
+            name="description"
+            control={control}
+            render={({ field }) => (
+              <TextAreaField
+                label={t('description')}
+                value={field.value}
+                onChange={field.onChange}
+                disabled={fieldDisabled('description')}
+              />
+            )}
+          />
+          <Controller
+            name="responsibleId"
+            control={control}
+            render={({ field }) => (
+              <SelectField
+                label={t('owner')}
+                value={field.value}
+                onChange={field.onChange}
+                disabled={fieldDisabled('responsibleId')}
+                options={[
+                  { value: '', label: t('none') },
+                  ...(metadata.data?.assignees ?? []).map((person) => ({
+                    value: person.id,
+                    label: person.names[locale] || person.names.ja,
+                  })),
+                ]}
+              />
+            )}
+          />
+          <Controller
+            name="barColor"
+            control={control}
+            render={({ field }) => (
+              <Field
+                label={t('barColor')}
+                type="color"
+                value={field.value}
+                onChange={field.onChange}
+                disabled={fieldDisabled('barColor')}
+              />
+            )}
+          />
+          <Button
+            disabled={fieldDisabled('barColor')}
+            onClick={() => setValue('barColor', '', { shouldDirty: true })}
+          >
+            {t('defaultColor', { ns: 'processes' })}
+          </Button>
+          <fieldset disabled={fieldDisabled('assigneeIds')}>
+            <legend>{t('assignees')}</legend>
+            {metadata.data?.assignees?.map((person) => (
+              <CheckboxField
+                key={person.id}
+                label={person.names[locale] || person.names.ja}
+                checked={values.assigneeIds.includes(person.id)}
+                onChange={(checked) =>
+                  setValue(
+                    'assigneeIds',
+                    checked
+                      ? [...values.assigneeIds, person.id]
+                      : values.assigneeIds.filter((id) => id !== person.id),
+                    { shouldDirty: true },
+                  )
+                }
+              />
+            ))}
+          </fieldset>
+          <fieldset disabled={fieldDisabled('resourceIds')}>
+            <legend>{t('resources')}</legend>
+            {resources.data?.items.map((resource) => (
+              <CheckboxField
+                key={resource.id}
+                label={resource.names[locale] || resource.names.ja}
+                checked={values.resourceIds.includes(resource.id)}
+                onChange={(checked) =>
+                  setValue(
+                    'resourceIds',
+                    checked
+                      ? [...values.resourceIds, resource.id]
+                      : values.resourceIds.filter((id) => id !== resource.id),
+                    { shouldDirty: true },
+                  )
+                }
+              />
+            ))}
+          </fieldset>
+          <Controller
+            name="fixed"
+            control={control}
+            render={({ field }) => (
+              <CheckboxField
+                label={t('fixed')}
+                checked={field.value}
+                onChange={field.onChange}
+                disabled={fieldDisabled('fixed')}
+              />
+            )}
+          />
+          <Controller
+            name="milestone"
+            control={control}
+            render={({ field }) => (
+              <CheckboxField
+                label={t('milestone')}
+                checked={field.value}
+                onChange={field.onChange}
+                disabled={fieldDisabled('milestone')}
+              />
+            )}
+          />
+          {attributes.map((definition) => (
+            <AttributeField
+              key={definition.id}
+              definition={definition}
+              value={
+                definition.id in values.attributes
+                  ? values.attributes[definition.id]
+                  : definition.defaultValue
+              }
+              disabled={
+                !canEdit || !definition.editable || !editable('attributes')
+              }
+              error={
+                typeof errors.attributes?.[definition.id]?.message === 'string'
+                  ? errors.attributes[definition.id]?.message
+                  : undefined
+              }
+              onChange={(value) =>
+                setValue(`attributes.${definition.id}`, value, {
+                  shouldDirty: true,
+                  shouldValidate: true,
+                })
+              }
+            />
+          ))}
+        </form>
+      )}
+      <ApiFeedback
+        error={
+          metadata.error ??
+          mutation.error ??
+          project.error ??
+          sourceWbs.error ??
+          reloadError
+        }
+      />
+      {conflicting && base && (
+        <DataTable
+          rows={
+            ['name', 'code', 'startDate', 'endDate', 'description'] as const
+          }
+          rowKey={(field) => field}
+          columns={[
+            {
+              key: 'field',
+              label: t('attributes'),
+              render: (field) => t(field),
+            },
+            {
+              key: 'base',
+              label: t('original'),
+              render: (field) => formatConflict(field, base[field]),
+            },
+            {
+              key: 'current',
+              label: t('current'),
+              render: (field) => formatConflict(field, current.data?.[field]),
+            },
+            {
+              key: 'edited',
+              label: t('edited'),
+              render: (field) => formatConflict(field, values[field]),
+            },
+          ]}
+        />
+      )}
+      {mutation.error && (
+        <Button
+          onClick={async () => {
+            if (!base) return
+            try {
+              const latest = await api.get('processes', base.id)
+              setBase(latest)
+              reset(defaults(latest))
+              mutation.reset()
+            } catch (error) {
+              setReloadError(error)
+            }
+          }}
+        >
+          {t('reload')}
+        </Button>
+      )}
+      <ConfirmDialog
+        title={t('discardTitle', { ns: 'common' })}
+        open={confirmCancel}
+        onClose={() => setConfirmCancel(false)}
+        onConfirm={onClose}
+        confirmLabel={t('discard', { ns: 'common' })}
+        cancelLabel={t('keepEditing', { ns: 'common' })}
+        danger
+      >
+        {t('discardDescription', { ns: 'common' })}
+      </ConfirmDialog>
+      {scheduleProcess && (
+        <ChangeDialog
+          projectId={projectId}
+          processes={[scheduleProcess]}
+          initialEdits={[
+            {
+              processId: scheduleProcess.id,
+              startDate: values.startDate,
+              endDate: values.endDate,
+            },
+          ]}
+          onClose={() => setScheduleProcess(undefined)}
+          onAccepted={() => onSaved(scheduleProcess)}
+        />
+      )}
+    </Dialog>
+  )
+}

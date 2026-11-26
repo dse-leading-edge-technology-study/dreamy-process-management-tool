@@ -1,0 +1,617 @@
+import { useContext, useRef, useState } from 'react'
+import { Circle, Flag, Square } from 'lucide-react'
+import { Controller, useForm } from 'react-hook-form'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useApi, useCollection } from '../../shared/api'
+import type {
+  AttributeValue,
+  DuplicateProcessInput,
+  Process,
+} from '../../shared/api'
+import { useTranslation } from '../../shared/i18n'
+import { useDisplayPreferences } from '../../shared/hooks'
+import {
+  Button,
+  Card,
+  CheckboxField,
+  ConfirmDialog,
+  Dialog,
+  Field,
+  SelectField,
+  StatusBadge,
+  Toolbar,
+} from '../../shared/ui'
+import { ProcessEditor } from './ProcessEditor'
+import { ApiFeedback } from './ApiFeedback'
+import {
+  ProcessDocumentsContext,
+  type ProcessDocumentsSlot,
+} from './documentsSlot'
+import { ProcessRelations } from './ProcessRelations'
+import { ProcessAllocations } from './ProcessAllocations'
+import { ProcessHistory } from './ProcessHistory'
+import { ActualReleaseDialog } from './ActualReleaseDialog'
+export { ProcessDocumentsContext } from './documentsSlot'
+export type { ProcessDocumentsSlot } from './documentsSlot'
+import styles from './processes.module.css'
+
+function ProcessDocuments(props: Parameters<ProcessDocumentsSlot>[0]) {
+  const renderer = useContext(ProcessDocumentsContext)
+  return renderer?.(props) ?? null
+}
+
+export interface ProcessDetailProps {
+  process: Process
+  onClose: () => void
+  modal?: boolean
+  onChanged?: (process: Process) => void
+  startEditing?: boolean
+  draft?: Record<string, AttributeValue>
+  readOnly?: boolean
+}
+export function ProcessDetail({
+  process,
+  onClose,
+  modal = false,
+  onChanged,
+  startEditing = false,
+  draft,
+  readOnly = false,
+}: ProcessDetailProps) {
+  const { t, i18n } = useTranslation('processDetail')
+  const locale = i18n.resolvedLanguage === 'en' ? 'en' : 'ja'
+  const formats = useDisplayPreferences()
+  const api = useApi(),
+    client = useQueryClient()
+  const [editing, setEditing] = useState(startEditing)
+  const [confirming, setConfirming] = useState(false)
+  const [duplicating, setDuplicating] = useState(false)
+  const [releasing, setReleasing] = useState(false)
+  const metadata = useQuery({
+    queryKey: ['process-metadata', process.projectId],
+    queryFn: () => api.getProcessMetadata(process.projectId),
+  })
+  const related = useCollection('processes', {
+    projectId: process.projectId,
+    includeDeleted: true,
+  })
+  const resources = useCollection('resources', { projectId: process.projectId })
+  const pendingChanges = useCollection('changes', {
+    projectId: process.projectId,
+    status: 'pending',
+  })
+  const summary = useRef<HTMLDivElement>(null)
+  const extendedChanged = async (saved: Process) => {
+    await client.invalidateQueries({ queryKey: ['workspace'] })
+    await client.invalidateQueries({
+      queryKey: ['process-history', process.id],
+    })
+    onChanged?.(saved)
+  }
+  const canEdit =
+    !readOnly &&
+    !process.deletedAt &&
+    (process.permissions?.canEdit ?? metadata.data?.canEdit)
+  const canDelete =
+    !readOnly && (process.permissions?.canDelete ?? metadata.data?.canDelete)
+  const change = useMutation({
+    mutationFn: () =>
+      process.deletedAt
+        ? api.restore('processes', process.id, process.version)
+        : api.delete('processes', process.id, process.version),
+    onSuccess: async (result) => {
+      await client.invalidateQueries({ queryKey: ['workspace'] })
+      onChanged?.(result)
+      setConfirming(false)
+    },
+    retry: false,
+  })
+  const children =
+    related.data?.items.filter(
+      (row) => row.parentId === process.id && !row.deletedAt,
+    ) ?? []
+  const type = metadata.data?.processTypes.find(
+    (type) => type.id === process.typeCode,
+  )
+  const displayResources = (ids: string[]) =>
+    ids
+      .map(
+        (id) =>
+          resources.data?.items.find((resource) => resource.id === id)?.names[
+            locale
+          ] ||
+          resources.data?.items.find((resource) => resource.id === id)?.names
+            .ja ||
+          t('unavailableTarget'),
+      )
+      .join(', ') || t('none')
+  const displayAssignees = (ids: string[]) =>
+    ids
+      .map((id) => {
+        const person = metadata.data?.assignees?.find(
+          (person) => person.id === id,
+        )
+        return (
+          person?.names[locale] || person?.names.ja || t('unavailableTarget')
+        )
+      })
+      .join(', ') || t('none')
+  const TypeIcon =
+    type?.icon === 'flag' ? Flag : type?.icon === 'circle' ? Circle : Square
+  const actions = (
+    <Toolbar>
+      <Button
+        variant="primary"
+        disabled={!canEdit}
+        onClick={() => setEditing(true)}
+      >
+        {t('edit')}
+      </Button>
+      <Button disabled={!canEdit} onClick={() => setDuplicating(true)}>
+        {t('duplicate')}
+      </Button>
+      <Button
+        variant={process.deletedAt ? 'secondary' : 'danger'}
+        disabled={!canDelete}
+        onClick={() => setConfirming(true)}
+      >
+        {t(process.deletedAt ? 'restore' : 'delete')}
+      </Button>
+      <Button onClick={onClose}>{t(modal ? 'close' : 'back')}</Button>
+    </Toolbar>
+  )
+  const content = (
+    <>
+      <div
+        ref={summary}
+        className={styles.status}
+        role="region"
+        aria-label={`${process.code} ${process.name}`}
+        tabIndex={-1}
+      >
+        <strong>
+          {process.code} {process.name}
+        </strong>
+        <StatusBadge
+          status={process.deletedAt ? 'deleted' : process.status}
+          label={
+            process.deletedAt
+              ? t('deleted')
+              : t(`statuses.${process.status}`, { ns: 'processes' })
+          }
+        />
+        <span>
+          {t('version')} {formats.formatNumber(process.version)}
+        </span>
+        {pendingChanges.data?.items.some((change) =>
+          change.diffs.some((diff) => diff.entityId === process.id),
+        ) && (
+          <StatusBadge
+            status="pending"
+            label={t('pending', { ns: 'processes' })}
+          />
+        )}
+      </div>
+      {actions}
+      <dl className={styles.detail}>
+        <dt>{t('type')}</dt>
+        <dd>
+          {type ? (
+            <>
+              <TypeIcon size={16} aria-hidden="true" />{' '}
+              {type.names[locale] || type.names.ja}
+            </>
+          ) : (
+            t('none')
+          )}
+        </dd>
+        <dt>{t('description')}</dt>
+        <dd>{process.description || '—'}</dd>
+        <dt>{t('parent')}</dt>
+        <dd>
+          {related.data?.items.find((row) => row.id === process.parentId)
+            ?.name ?? t('none')}
+        </dd>
+        <dt>{t('startDate')}</dt>
+        <dd>
+          {process.startDate
+            ? formats.formatDate(process.startDate)
+            : t('unscheduled')}
+        </dd>
+        <dt>{t('endDate')}</dt>
+        <dd>
+          {process.endDate
+            ? formats.formatDate(process.endDate)
+            : t('unscheduled')}
+        </dd>
+        <dt>{t('actualStartDate')}</dt>
+        <dd>
+          {process.actualStartDate
+            ? formats.formatDate(process.actualStartDate)
+            : '—'}
+        </dd>
+        <dt>{t('dueDate')}</dt>
+        <dd>{process.dueDate ? formats.formatDate(process.dueDate) : '—'}</dd>
+        <dt>{t('actualEndDate')}</dt>
+        <dd>
+          {process.actualEndDate
+            ? formats.formatDate(process.actualEndDate)
+            : '—'}
+        </dd>
+        <dt>{t('progress')}</dt>
+        <dd>{formats.formatNumber(process.progress)}%</dd>
+        <dt>{t('effort')}</dt>
+        <dd>
+          {process.effort == null
+            ? '—'
+            : `${formats.formatNumber(process.effort)} ${process.unit}`}
+        </dd>
+        <dt>{t('assignees')}</dt>
+        <dd>{displayAssignees(process.assigneeIds)}</dd>
+        <dt>{t('resources')}</dt>
+        <dd>{displayResources(process.resourceIds)}</dd>
+        <dt>{t('owner')}</dt>
+        <dd>
+          {metadata.data?.assignees?.find(
+            (person) => person.id === process.responsibleId,
+          )?.names[locale] ||
+            metadata.data?.assignees?.find(
+              (person) => person.id === process.responsibleId,
+            )?.names.ja ||
+            t('none')}
+        </dd>
+        <dt>{t('barColor')}</dt>
+        <dd>{process.barColor ?? t('defaultColor', { ns: 'processes' })}</dd>
+        <dt>{t('fixed')}</dt>
+        <dd>
+          {t(process.fixed ? 'booleanTrue' : 'booleanFalse', {
+            ns: 'processes',
+          })}
+        </dd>
+        <dt>{t('milestone')}</dt>
+        <dd>
+          {t(process.milestone ? 'booleanTrue' : 'booleanFalse', {
+            ns: 'processes',
+          })}
+        </dd>
+        {(metadata.data?.attributes ?? []).map((definition) => {
+          const value = process.attributes[definition.id]
+          const option =
+            definition.type === 'select'
+              ? definition.options?.find((option) => option.code === value)
+              : undefined
+          return (
+            <div key={definition.id} style={{ display: 'contents' }}>
+              <dt>{definition.names[locale] || definition.names.ja}</dt>
+              <dd>
+                {value == null
+                  ? '—'
+                  : typeof value === 'boolean'
+                    ? t(value ? 'booleanTrue' : 'booleanFalse', {
+                        ns: 'processes',
+                      })
+                    : definition.type === 'select'
+                      ? option?.names[locale] ||
+                        option?.names.ja ||
+                        t('unavailableTarget')
+                      : typeof value === 'number'
+                        ? formats.formatNumber(value)
+                        : definition.type === 'date' &&
+                            typeof value === 'string'
+                          ? formats.formatDate(value)
+                          : String(value)}
+              </dd>
+            </div>
+          )
+        })}
+      </dl>
+      {(process.actualStartDate ||
+        process.actualEndDate ||
+        process.fixed ||
+        process.status === 'completed') && (
+        <Button
+          disabled={
+            readOnly ||
+            !metadata.data?.actualRelease?.canRequest ||
+            Boolean(process.deletedAt)
+          }
+          onClick={() => setReleasing(true)}
+        >
+          {t('actualRelease')}
+        </Button>
+      )}
+      <ProcessRelations
+        process={process}
+        metadata={metadata.data}
+        readOnly={readOnly}
+        onChanged={extendedChanged}
+      />
+      <ProcessAllocations
+        process={process}
+        metadata={metadata.data}
+        readOnly={readOnly}
+        onChanged={extendedChanged}
+      />
+      <ProcessHistory process={process} metadata={metadata.data} />
+      <Card title={t('dependencies')}>
+        <ul>
+          {process.dependencies.map((id) => (
+            <li key={id}>
+              {related.data?.items.find((row) => row.id === id)?.name ?? id}
+              {process.dependencyLinks?.find(
+                (link) => link.processId === id,
+              ) && (
+                <>
+                  {' '}
+                  ·{' '}
+                  {
+                    process.dependencyLinks.find(
+                      (link) => link.processId === id,
+                    )?.type
+                  }{' '}
+                  ·{' '}
+                  {
+                    process.dependencyLinks.find(
+                      (link) => link.processId === id,
+                    )?.lag
+                  }
+                </>
+              )}
+            </li>
+          ))}
+        </ul>
+      </Card>
+      <ProcessDocuments
+        projectId={process.projectId}
+        processId={process.id}
+        readOnly={readOnly}
+        onBack={() => {
+          summary.current?.scrollIntoView?.({ block: 'start' })
+          summary.current?.focus({ preventScroll: true })
+        }}
+      />
+      <ApiFeedback error={change.error ?? metadata.error} />
+      <ConfirmDialog
+        title={t(process.deletedAt ? 'restoreTitle' : 'deleteTitle')}
+        open={confirming}
+        onClose={() => setConfirming(false)}
+        onConfirm={() => change.mutate()}
+        pending={change.isPending}
+        danger={!process.deletedAt}
+        confirmLabel={t(process.deletedAt ? 'restore' : 'delete')}
+      >
+        <p>{t('deleteWarning')}</p>
+        {children.length > 0 && (
+          <p>{t('childrenWarning', { count: children.length })}</p>
+        )}
+        <ul>
+          {children.map((child) => (
+            <li key={child.id}>
+              {child.code} {child.name}
+            </li>
+          ))}
+        </ul>
+        <ApiFeedback error={change.error} />
+      </ConfirmDialog>
+      {editing && (
+        <ProcessEditor
+          projectId={process.projectId}
+          process={process}
+          draft={draft}
+          onClose={() => setEditing(false)}
+          onSaved={(saved) => {
+            onChanged?.(saved)
+            setEditing(false)
+          }}
+        />
+      )}
+      {releasing && metadata.data && (
+        <ActualReleaseDialog
+          process={process}
+          metadata={metadata.data}
+          onClose={() => setReleasing(false)}
+          onAccepted={() => {
+            void client.invalidateQueries({ queryKey: ['workspace'] })
+            void client.invalidateQueries({
+              queryKey: ['process-history', process.id],
+            })
+          }}
+        />
+      )}
+      {duplicating && (
+        <DuplicateDialog
+          process={process}
+          onClose={() => setDuplicating(false)}
+          onSaved={(saved) => {
+            onChanged?.(saved)
+            setDuplicating(false)
+          }}
+        />
+      )}
+    </>
+  )
+  return modal ? (
+    <Dialog open title={t('title')} onClose={onClose}>
+      {content}
+    </Dialog>
+  ) : (
+    <div className={styles.workspace}>{content}</div>
+  )
+}
+function DuplicateDialog({
+  process,
+  onClose,
+  onSaved,
+}: {
+  process: Process
+  onClose: () => void
+  onSaved: (process: Process) => void
+}) {
+  const { t, i18n } = useTranslation('processDetail')
+  const locale = i18n.resolvedLanguage === 'en' ? 'en' : 'ja'
+  const api = useApi(),
+    client = useQueryClient()
+  const projects = useCollection('projects')
+  const [confirmingCancel, setConfirmingCancel] = useState(false)
+  const {
+    control,
+    handleSubmit,
+    formState: { isDirty },
+  } = useForm<DuplicateProcessInput>({
+    defaultValues: {
+      processId: process.id,
+      version: process.version,
+      name: process.name,
+      includeChildren: false,
+      targetProjectId: process.projectId,
+      baseDate: process.startDate,
+      copyDependencies: false,
+      copyResources: false,
+      copyDocuments: false,
+      copyComments: false,
+      copyActuals: false,
+      orderNumber: '',
+      productionNumber: '',
+    },
+  })
+  const mutation = useMutation({
+    mutationFn: (input: DuplicateProcessInput) => api.duplicateProcess(input),
+    onSuccess: async (saved) => {
+      await client.invalidateQueries({ queryKey: ['workspace'] })
+      onSaved(saved)
+    },
+    retry: false,
+  })
+  const submit = handleSubmit((input) => mutation.mutate(input))
+  const cancel = () => {
+    if (isDirty) setConfirmingCancel(true)
+    else onClose()
+  }
+  return (
+    <Dialog
+      open
+      title={t('duplicateTitle')}
+      dirty={isDirty}
+      onClose={mutation.isPending ? () => {} : onClose}
+      footer={
+        <>
+          <Button disabled={mutation.isPending} onClick={cancel}>
+            {t('cancel')}
+          </Button>
+          <Button
+            variant="primary"
+            pending={mutation.isPending}
+            onClick={() => void submit()}
+          >
+            {t('duplicate')}
+          </Button>
+        </>
+      }
+    >
+      <form onSubmit={submit} className={styles.form}>
+        <Controller
+          name="name"
+          control={control}
+          rules={{
+            required: t('required'),
+            validate: (value) => !!value.trim() || t('required'),
+          }}
+          render={({ field, fieldState }) => (
+            <Field
+              label={t('name')}
+              value={field.value}
+              onChange={field.onChange}
+              required
+              error={fieldState.error?.message}
+            />
+          )}
+        />
+        <Controller
+          name="targetProjectId"
+          control={control}
+          rules={{ required: t('required') }}
+          render={({ field }) => (
+            <SelectField
+              label={t('targetProject')}
+              value={field.value ?? ''}
+              onChange={field.onChange}
+              options={(projects.data?.items ?? []).map((project) => ({
+                value: project.id,
+                label: project.names[locale] || project.names.ja,
+              }))}
+            />
+          )}
+        />
+        <Controller
+          name="baseDate"
+          control={control}
+          render={({ field }) => (
+            <Field
+              label={t('baseDate')}
+              type="date"
+              value={field.value ?? ''}
+              onChange={field.onChange}
+            />
+          )}
+        />
+        <Controller
+          name="orderNumber"
+          control={control}
+          render={({ field }) => (
+            <Field
+              label={t('orderNumber')}
+              value={field.value ?? ''}
+              onChange={field.onChange}
+            />
+          )}
+        />
+        <Controller
+          name="productionNumber"
+          control={control}
+          render={({ field }) => (
+            <Field
+              label={t('productionNumber')}
+              value={field.value ?? ''}
+              onChange={field.onChange}
+            />
+          )}
+        />
+        {(
+          [
+            ['includeChildren', 'descendants'],
+            ['copyDependencies', 'copyDependencies'],
+            ['copyResources', 'copyResources'],
+            ['copyDocuments', 'copyDocuments'],
+            ['copyComments', 'copyComments'],
+            ['copyActuals', 'copyActuals'],
+          ] as const
+        ).map(([name, label]) => (
+          <Controller
+            key={name}
+            name={name}
+            control={control}
+            render={({ field }) => (
+              <CheckboxField
+                label={t(label)}
+                checked={field.value ?? false}
+                onChange={field.onChange}
+              />
+            )}
+          />
+        ))}
+      </form>
+      <ApiFeedback error={mutation.error} />
+      <ConfirmDialog
+        open={confirmingCancel}
+        title={t('discardTitle', { ns: 'common' })}
+        onClose={() => setConfirmingCancel(false)}
+        onConfirm={onClose}
+        confirmLabel={t('discard', { ns: 'common' })}
+        cancelLabel={t('keepEditing', { ns: 'common' })}
+        danger
+      >
+        {t('discardDescription', { ns: 'common' })}
+      </ConfirmDialog>
+    </Dialog>
+  )
+}

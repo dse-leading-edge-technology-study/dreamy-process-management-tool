@@ -1,0 +1,305 @@
+import 'fake-indexeddb/auto'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { render, screen, waitFor, cleanup } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { ApiProvider } from '../../shared/api'
+import { createStubApi } from '../../shared/api/stub'
+import { i18n, registerNamespace } from '../../shared/i18n'
+import ProcessesPage from './ProcessesPage'
+import { processes } from './messages'
+import { processDetail } from '../process-detail/messages'
+
+let api: ReturnType<typeof createStubApi>
+beforeEach(async () => {
+  api = createStubApi({ databaseName: crypto.randomUUID() })
+  registerNamespace('processes', processes)
+  registerNamespace('processDetail', processDetail)
+  await i18n.changeLanguage('en')
+})
+afterEach(async () => {
+  cleanup()
+  await api.dispose()
+})
+function setup(path = '/projects/project-1/processes') {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  })
+  render(
+    <QueryClientProvider client={client}>
+      <ApiProvider api={api}>
+        <MemoryRouter initialEntries={[path]}>
+          <Routes>
+            <Route path="/projects/:id/processes" element={<ProcessesPage />} />
+            <Route path="/projects/:id/gantt" element={<ProcessesPage />} />
+            <Route path="/cross-projects/gantt" element={<ProcessesPage />} />
+          </Routes>
+        </MemoryRouter>
+      </ApiProvider>
+    </QueryClientProvider>,
+  )
+}
+
+describe('integrated process workspace', () => {
+  it('renders server apportioned effort and manual key plans without inferring provenance from baseline IDs', async () => {
+    const original = await api.get('processes', 'process-1-3')
+    const baseline = (
+      await api.list('versions', { projectId: original.projectId })
+    ).items.find((version) => version.baseline)!
+    await api.update('processes', original.id, {
+      version: original.version,
+      relationships: [
+        {
+          id: crypto.randomUUID(),
+          kind: 'baseline',
+          source: 'manual',
+          targetProcessId: 'process-1-4',
+          targetVersionId: baseline.id,
+        },
+      ],
+      resourceAllocations: [
+        {
+          id: crypto.randomUUID(),
+          resourceId: 'resource-1',
+          role: 'main',
+          requiredPersons: 2,
+          requiredMachines: null,
+          plannedEffort: 4,
+          allocationRate: null,
+          effectiveStartDate: null,
+          effectiveEndDate: null,
+          unit: 'h',
+          assigneeIds: [],
+          responsibleId: null,
+        },
+      ],
+    })
+    const projected = await api.get('processes', original.id)
+    expect(projected.keyPlans![0].source).toBe('manual')
+    setup('/projects/project-1/gantt?from=2026-11-01&to=2026-11-30')
+    expect(
+      await screen.findByRole('button', {
+        name: new RegExp(
+          `^${projected.code}.*${i18n.t('processes:plannedApportionedEffort')}: ${projected.plannedApportionedEffort} ${projected.unit}.*${projected.startDate}`,
+        ),
+      }),
+    ).toBeVisible()
+    const label = new RegExp(i18n.t('processes:manualKeyPlan'))
+    expect(
+      (await screen.findAllByRole('img', { name: label })).length,
+    ).toBeGreaterThanOrEqual(2)
+    await userEvent.click(
+      screen.getByRole('checkbox', { name: i18n.t('processes:keyPlans') }),
+    )
+    expect(screen.queryAllByRole('img', { name: label })).toHaveLength(0)
+  })
+  it('exposes named draft creation, sharing and promotion controls', async () => {
+    setup()
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Plan drafts' }),
+    )
+    const create = await screen.findByRole('button', {
+      name: 'Create plan draft',
+    })
+    await waitFor(() => expect(create).toBeEnabled())
+  })
+  it('keeps saved ISO date formatting in the list regardless of UI language', async () => {
+    const preferences = await api.getPreferences()
+    await api.savePreferences({
+      ...preferences,
+      dateFormat: 'yyyy-MM-dd',
+      locale: 'en',
+      weekStartsOn: 1,
+    })
+    const process = await api.get('processes', 'process-1-3')
+    setup('/projects/project-1/processes?from=2026-11-01&to=2026-11-30')
+    expect(
+      await screen.findByRole('cell', { name: process.startDate! }),
+    ).toBeVisible()
+  })
+  it('uses saved date and number formatting in accessible gantt bar labels', async () => {
+    const preferences = await api.getPreferences()
+    await api.savePreferences({
+      ...preferences,
+      dateFormat: 'dd/MM/yyyy',
+      numberFormat: 'en',
+      locale: 'en',
+      weekStartsOn: 1,
+    })
+    const original = await api.get('processes', 'process-1-3')
+    const process = await api.update('processes', original.id, {
+      version: original.version,
+      effort: 12345.67,
+    })
+    setup('/projects/project-1/gantt?from=2026-11-01&to=2026-11-30')
+    if (!process.startDate) throw new Error('Scheduled process required')
+    const [year, month, day] = process.startDate.split('-')
+    const label = new RegExp(
+      `^${process.code}.*12,345\\.67.*${day}/${month}/${year}`,
+    )
+    expect(await screen.findByRole('button', { name: label })).toBeVisible()
+  })
+  it('restores saved column preferences without changing canonical data', async () => {
+    const preferences = await api.getPreferences()
+    await api.savePreferences({
+      ...preferences,
+      columns: { ...preferences.columns, processes: ['effort'] },
+    })
+    setup()
+    await userEvent.clear(await screen.findByLabelText('Display start'))
+    await userEvent.type(screen.getByLabelText('Display start'), '2026-11-01')
+    await waitFor(() =>
+      expect(
+        screen.getByRole('columnheader', { name: 'Planned effort' }),
+      ).toBeVisible(),
+    )
+    expect(
+      screen.queryByRole('columnheader', { name: 'Progress' }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('starts the direct gantt entry at gantt and keeps all mode controls available', async () => {
+    setup('/projects/project-1/gantt')
+    expect(
+      await screen.findByRole('button', { name: 'Gantt only' }),
+    ).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: 'Side by side' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Process list' })).toBeEnabled()
+  })
+
+  it('keeps cross-project detail mutations disabled while retaining selection and details', async () => {
+    setup('/cross-projects/gantt?projects=project-1,project-2')
+    await userEvent.clear(await screen.findByLabelText('Display start'))
+    await userEvent.type(screen.getByLabelText('Display start'), '2026-11-01')
+    expect(await screen.findByText('Read only')).toBeVisible()
+    expect(screen.getByRole('button', { name: 'New process' })).toBeDisabled()
+    await userEvent.click(screen.getByRole('button', { name: 'Process list' }))
+    await waitFor(() =>
+      expect(
+        screen.getAllByRole('button', { name: 'Process details' }).length,
+      ).toBeGreaterThan(1),
+    )
+    await userEvent.click(
+      screen.getAllByRole('button', { name: 'Process details' })[1],
+    )
+    expect(
+      await screen.findByRole('button', { name: 'Edit process' }),
+    ).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Delete' })).toBeDisabled()
+  })
+
+  it('starts at list, preserves selection and period through all four modes', async () => {
+    setup()
+    await screen.findByRole('heading', { name: 'Processes & Gantt' })
+    await userEvent.clear(screen.getByLabelText('Display start'))
+    await userEvent.type(screen.getByLabelText('Display start'), '2026-11-01')
+    const process = await api.get('processes', 'process-1-3')
+    const select = await screen.findByRole('checkbox', {
+      name: `Select ${process.code} ${process.name}`,
+    })
+    await userEvent.click(select)
+    for (const mode of [
+      'Side by side',
+      'Stacked',
+      'Gantt only',
+      'Process list',
+    ]) {
+      await userEvent.click(screen.getByRole('button', { name: mode }))
+      expect(screen.getByLabelText('Display start')).toHaveValue('2026-11-01')
+      expect(screen.getByText('1 selected')).toBeVisible()
+    }
+    expect(
+      screen.getByRole('checkbox', {
+        name: `Select ${process.code} ${process.name}`,
+      }),
+    ).toBeChecked()
+  })
+
+  it('does not apply draft search on close; applies it only through Apply', async () => {
+    setup()
+    await screen.findByRole('button', { name: 'Search & display' })
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Search & display' }),
+    )
+    await userEvent.type(
+      screen.getByLabelText('Process name'),
+      'no-matching-process',
+    )
+    await userEvent.click(
+      screen.getAllByRole('button', { name: 'Close' }).at(-1)!,
+    )
+    expect(screen.queryByText('No matching processes')).not.toBeInTheDocument()
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Search & display' }),
+    )
+    await userEvent.clear(screen.getByLabelText('Process name'))
+    await userEvent.type(
+      screen.getByLabelText('Process name'),
+      'no-matching-process',
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Apply' }))
+    await waitFor(() =>
+      expect(screen.getByText('No matching processes')).toBeVisible(),
+    )
+  })
+  it('validates a saved view and retains its values before persisting', async () => {
+    setup()
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Search & display' }),
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Add condition' }))
+    await userEvent.type(screen.getByLabelText('View name'), 'Incomplete view')
+    await userEvent.click(screen.getByRole('button', { name: 'Save view' }))
+    expect(await screen.findByText('Enter a value')).toBeVisible()
+    expect(
+      (await api.getPreferences()).views.some(
+        (view) => view.name === 'Incomplete view',
+      ),
+    ).toBe(false)
+    expect(screen.getByLabelText('View name')).toHaveValue('Incomplete view')
+    await userEvent.type(screen.getByLabelText('Value 1'), 'Assembly')
+    await userEvent.click(screen.getByRole('button', { name: 'Save view' }))
+    await waitFor(async () =>
+      expect(
+        (await api.getPreferences()).views.find(
+          (view) => view.name === 'Incomplete view',
+        )?.filters.conditions?.[0].value,
+      ).toBe('Assembly'),
+    )
+  })
+  it('saves numeric baseline delta conditions with the selected baseline', async () => {
+    const baseline = (await api.list('versions', { projectId: 'project-1' }))
+      .items[0]
+    setup()
+    await userEvent.click(await screen.findByLabelText('Baseline'))
+    await userEvent.click(
+      await screen.findByRole('option', {
+        name: baseline.names.en || baseline.names.ja,
+      }),
+    )
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Search & display' }),
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Add condition' }))
+    await userEvent.click(screen.getByLabelText(/Search field 1/))
+    await userEvent.click(
+      await screen.findByRole('option', {
+        name: 'Baseline start delta (days)',
+      }),
+    )
+    expect(screen.getByLabelText('Value 1')).toHaveAttribute('type', 'number')
+    await userEvent.type(screen.getByLabelText('Value 1'), '3')
+    await userEvent.type(screen.getByLabelText('View name'), 'Delayed baseline')
+    await userEvent.click(screen.getByRole('button', { name: 'Save view' }))
+    await waitFor(async () => {
+      const saved = (await api.getPreferences()).views.find(
+        (view) => view.name === 'Delayed baseline',
+      )
+      expect(saved?.filters.baselineId).toBe(baseline.id)
+      expect(saved?.filters.conditions).toEqual([
+        { field: 'baselineStartDelta', operator: 'eq', value: 3 },
+      ])
+    })
+  })
+})

@@ -1,0 +1,94 @@
+import 'fake-indexeddb/auto'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { ApiProvider } from '../../shared/api'
+import type { Process } from '../../shared/api'
+import { createStubApi } from '../../shared/api/stub'
+import { i18n, registerNamespace } from '../../shared/i18n'
+import { processDetail } from '../../pages/process-detail/messages'
+import { processes } from '../../pages/processes/messages'
+import { ProcessEditor } from './ProcessEditor'
+
+let api: ReturnType<typeof createStubApi>, process: Process
+beforeEach(async () => {
+  api = createStubApi({ databaseName: crypto.randomUUID() })
+  process = await api.get('processes', 'process-1-3')
+  registerNamespace('processDetail', processDetail)
+  registerNamespace('processes', processes)
+  await i18n.changeLanguage('en')
+})
+afterEach(async () => {
+  cleanup()
+  await api.dispose()
+})
+function setup(onClose = vi.fn()) {
+  render(
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
+      <ApiProvider api={api}>
+        <ProcessEditor
+          projectId={process.projectId}
+          process={process}
+          onClose={onClose}
+          onSaved={vi.fn()}
+        />
+      </ApiProvider>
+    </QueryClientProvider>,
+  )
+  return onClose
+}
+describe('process editing dialog', () => {
+  it('does not modify canonical entity or version when saving only a date proposal', async () => {
+    setup()
+    const start = await screen.findByLabelText('Planned start')
+    await userEvent.clear(start)
+    await userEvent.type(start, '2026-11-11')
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await screen.findByRole('dialog', { name: 'Change preview & request' })
+    const canonical = await api.get('processes', process.id)
+    expect(canonical.version).toBe(process.version)
+    expect(canonical.startDate).toBe(process.startDate)
+  })
+  it('validates required name and reversed dates without saving', async () => {
+    setup()
+    await screen.findByLabelText(/Process name/)
+    await userEvent.clear(screen.getByLabelText(/Process name/))
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(await screen.findByText('Enter a value')).toBeVisible()
+    expect((await api.get('processes', process.id)).name).toBe(process.name)
+  })
+  it('confirms dirty Esc and retains values when continuing', async () => {
+    const onClose = setup()
+    await screen.findByLabelText(/Process name/)
+    await userEvent.clear(screen.getByLabelText(/Process name/))
+    await userEvent.type(screen.getByLabelText(/Process name/), 'Local draft')
+    await userEvent.keyboard('{Escape}')
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Keep editing' }),
+    )
+    expect(screen.getByLabelText(/Process name/)).toHaveValue('Local draft')
+    expect(onClose).not.toHaveBeenCalled()
+  })
+  it('keeps local input on stale-version failure and offers reload', async () => {
+    setup()
+    await screen.findByLabelText(/Process name/)
+    await api.update('processes', process.id, {
+      version: process.version,
+      name: 'Concurrent change',
+    })
+    await userEvent.clear(screen.getByLabelText(/Process name/))
+    await userEvent.type(screen.getByLabelText(/Process name/), 'Local draft')
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: 'Reload current values' }),
+      ).toBeVisible(),
+    )
+    expect(screen.getByLabelText(/Process name/)).toHaveValue('Local draft')
+  })
+})
