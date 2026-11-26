@@ -1,4 +1,4 @@
-import { mkdir } from 'node:fs/promises'
+import { mkdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
 
@@ -113,5 +113,73 @@ test('all four planning modes retain selection and the visible date period', asy
       '2026-12-15',
     )
     await shot(`mode-${index + 1}`)
+  }
+})
+
+test('export controls download real Excel data and a Japanese-font PDF', async ({
+  page,
+}, info) => {
+  const shot = capture(page, info)
+  await page.goto('/jobs')
+  for (const format of ['xlsx', 'pdf']) {
+    const name = `工程出力 ${format}`
+    await page.getByRole('button', { name: '出力条件', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: '出力条件' })
+    await dialog.getByRole('button', { name: /案件$/ }).click()
+    await page.getByRole('option', { name: /東工場 生産ライン更新/ }).click()
+    await dialog.getByRole('textbox', { name: '処理名' }).fill(name)
+    if (format === 'pdf') {
+      await dialog.getByRole('button', { name: /形式$/ }).click()
+      await page.getByRole('option', { name: /PDF/ }).click()
+    }
+    await shot(`${format}-export-settings`)
+    await dialog.getByRole('button', { name: '出力を開始' }).click()
+    await expect(dialog).not.toBeVisible()
+    const details = page.getByRole('dialog', { name: '処理詳細' })
+    await expect(details.getByText('完了', { exact: true })).toBeVisible()
+    await expect(details).not.toContainText(
+      /"projectId"\s*:|"direction"\s*:|"limit"\s*:/,
+    )
+    await expect(details).toContainText('東工場 生産ライン更新')
+    const downloadEvent = page.waitForEvent('download')
+    await details.getByRole('button', { name: 'ダウンロード' }).click()
+    const download = await downloadEvent
+    expect(download.suggestedFilename()).toMatch(new RegExp(`\\.${format}$`))
+    const file = info.outputPath(`processes.${format}`)
+    await download.saveAs(file)
+    const bytes = await readFile(file)
+    if (format === 'xlsx') {
+      const { default: ExcelJS } = await import('exceljs')
+      const workbook = new ExcelJS.Workbook()
+      await workbook.xlsx.load(new Uint8Array(bytes).buffer)
+      const cells: string[] = []
+      workbook.eachSheet((sheet) =>
+        sheet.eachRow((worksheetRow) =>
+          worksheetRow.eachCell((cell) => cells.push(String(cell.value))),
+        ),
+      )
+      expect(cells).toContain('PJ-2026-001-1')
+      expect(cells).toContain('設計')
+    } else {
+      const { PDFDocument, PDFDict, PDFName } = await import('pdf-lib')
+      const document = await PDFDocument.load(bytes)
+      expect(document.getPageCount()).toBeGreaterThan(0)
+      const fonts = document
+        .getPages()[0]!
+        .node.Resources()
+        ?.lookup(PDFName.of('Font'), PDFDict)
+      const names = fonts
+        ?.values()
+        .map((font) =>
+          document.context
+            .lookup(font, PDFDict)
+            .get(PDFName.of('BaseFont'))
+            ?.toString(),
+        )
+      expect(names?.join(' ')).toMatch(/NotoSansJP/)
+    }
+    await shot(`${format}-download-complete`)
+    await details.getByRole('button', { name: '戻る', exact: true }).click()
+    await expect(details).not.toBeVisible()
   }
 })
