@@ -90,6 +90,54 @@ test('a schedule proposal changes canonical dates only after approval and surviv
     '2026-11-23',
   )
   await shot('approved-persisted-schedule')
+
+  await page.goto('/projects/project-1/versions')
+  await page
+    .getByRole('row')
+    .filter({ has: page.getByRole('cell', { name: '初期計画', exact: true }) })
+    .getByRole('button', { name: '復元', exact: true })
+    .click()
+  const restore = page.getByRole('dialog', { name: '復元', exact: true })
+  await restore.getByRole('button', { name: /復元範囲$/ }).click()
+  await page.getByRole('option', { name: '工程', exact: true }).click()
+  await restore
+    .getByRole('textbox', { name: '復元理由' })
+    .fill('初期計画へ戻す')
+  await restore.getByRole('button', { name: '復元プレビュー' }).click()
+  await expect(restore.getByRole('table')).toContainText('2026-11-18')
+  await shot('restore-preview')
+  await restore.getByRole('button', { name: '復元申請', exact: true }).click()
+  await expect(
+    restore.getByText('復元申請を受け付けました', { exact: true }),
+  ).toBeVisible()
+  await page.goto('/projects/project-1/processes')
+  await expect(deliveryRow(page).getByRole('cell').nth(5)).toHaveText(
+    '2026-11-20',
+  )
+  await shot('restore-pending-canonical-unchanged')
+  await page.goto('/approvals')
+  await page
+    .getByRole('button', { name: '初期計画へ戻す', exact: true })
+    .click()
+  const restoreApproval = page.getByRole('dialog', { name: '初期計画へ戻す' })
+  await restoreApproval
+    .getByRole('textbox', { name: '判定理由' })
+    .fill('確認済み')
+  await restoreApproval
+    .getByRole('button', { name: '承認', exact: true })
+    .click()
+  await page
+    .getByRole('dialog', { name: '承認しますか？' })
+    .getByRole('button', { name: '承認', exact: true })
+    .click()
+  await expect(
+    restoreApproval.getByText('承認済', { exact: true }),
+  ).toBeVisible()
+  await page.goto('/projects/project-1/processes')
+  await page.reload()
+  await expect(deliveryRow(page).getByRole('cell').nth(5)).toHaveText(start)
+  await expect(deliveryRow(page).getByRole('cell').nth(6)).toHaveText(end)
+  await shot('restored-persisted-schedule')
 })
 
 test('all four planning modes retain selection and the visible date period', async ({
@@ -184,7 +232,7 @@ test('export controls download real Excel data and a Japanese-font PDF', async (
             .get(PDFName.of('BaseFont'))
             ?.toString(),
         )
-      expect(names?.join(' ')).toMatch(/NotoSansJP/)
+      expect(names?.join(' ')).toMatch(/NotoSansCJKjp/)
     }
     await shot(`${format}-download-complete`)
     await details.getByRole('button', { name: '戻る', exact: true }).click()
@@ -200,11 +248,13 @@ test('process attachments preserve their content across a reload', async ({
   await page.goto('/projects/project-1/processes/process-1-5')
   await page.getByRole('button', { name: /登録方式$/ }).click()
   await page.getByRole('option', { name: /ファイル/ }).click()
-  await page.getByRole('button', { name: 'ファイル', exact: true }).setInputFiles({
-    name: '検査記録.txt',
-    mimeType: 'text/plain',
-    buffer: content,
-  })
+  await page
+    .getByRole('button', { name: 'ファイル', exact: true })
+    .setInputFiles({
+      name: '検査記録.txt',
+      mimeType: 'text/plain',
+      buffer: content,
+    })
   await page
     .getByRole('textbox', { name: '文書名', exact: true })
     .fill('検査記録')
