@@ -1,0 +1,117 @@
+import { mkdir } from 'node:fs/promises'
+import path from 'node:path'
+import { expect, test, type Page, type TestInfo } from '@playwright/test'
+
+function capture(page: Page, info: TestInfo) {
+  const now = new Date()
+  const pad = (value: number) => String(value).padStart(2, '0')
+  const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`
+  const folder = path.resolve(
+    process.cwd(),
+    '..',
+    '..',
+    'screenshots',
+    `${stamp}-workflow-${info.parallelIndex}`,
+  )
+  let index = 0
+  return async (name: string) => {
+    await mkdir(folder, { recursive: true })
+    await page.screenshot({
+      path: path.join(folder, `${pad(++index)}-${name}.png`),
+    })
+  }
+}
+
+function deliveryRow(page: Page) {
+  return page.getByRole('row').filter({
+    has: page.getByRole('checkbox', { name: /引渡しを選択$/ }),
+  })
+}
+
+test('a schedule proposal changes canonical dates only after approval and survives reload', async ({
+  page,
+}, info) => {
+  const shot = capture(page, info)
+  await page.goto('/projects/project-1/processes')
+  const row = deliveryRow(page)
+  await expect(row).toBeVisible()
+  const start = await row.getByRole('cell').nth(5).innerText()
+  const end = await row.getByRole('cell').nth(6).innerText()
+  await shot('initial-schedule')
+
+  await row.getByRole('checkbox').check()
+  await page.getByRole('button', { name: '日程変更案', exact: true }).click()
+  const preview = page.getByRole('dialog', { name: '変更プレビュー・申請' })
+  await preview.getByRole('spinbutton', { name: '移動日数' }).fill('2')
+  await preview.getByRole('textbox', { name: '変更理由' }).fill('予定日を調整')
+  await shot('proposal-input')
+  await preview.getByRole('button', { name: '再プレビュー' }).click()
+  await expect(preview.getByRole('table')).toContainText('2026-11-20')
+  await expect(preview.getByRole('table')).toContainText('2026-11-23')
+  await shot('proposal-preview')
+  await preview.getByRole('button', { name: '確定・申請' }).click()
+  await expect(preview).not.toBeVisible()
+  await expect(row.getByRole('cell').nth(5)).toHaveText(start)
+  await expect(row.getByRole('cell').nth(6)).toHaveText(end)
+  await shot('pending-canonical-unchanged')
+
+  await page.goto('/approvals')
+  await page.getByRole('button', { name: '予定日を調整', exact: true }).click()
+  const approval = page.getByRole('dialog', { name: '予定日を調整' })
+  await approval.getByRole('textbox', { name: '判定理由' }).fill('確認済み')
+  await shot('approval-detail')
+  await approval.getByRole('button', { name: '承認', exact: true }).click()
+  const confirmation = page.getByRole('dialog', { name: '承認しますか？' })
+  await expect(confirmation).toBeVisible()
+  await shot('approval-confirmation')
+  await confirmation.getByRole('button', { name: '承認', exact: true }).click()
+  await expect(approval.getByText('承認済', { exact: true })).toBeVisible()
+  await expect
+    .poll(() =>
+      approval.evaluate((element) => element.contains(document.activeElement)),
+    )
+    .toBe(true)
+  await shot('approved-with-focus')
+
+  await page.goto('/projects/project-1/processes')
+  await page.reload()
+  await expect(deliveryRow(page).getByRole('cell').nth(5)).toHaveText(
+    '2026-11-20',
+  )
+  await expect(deliveryRow(page).getByRole('cell').nth(6)).toHaveText(
+    '2026-11-23',
+  )
+  await shot('approved-persisted-schedule')
+})
+
+test('all four planning modes retain selection and the visible date period', async ({
+  page,
+}, info) => {
+  const shot = capture(page, info)
+  await page.goto('/projects/project-1/processes')
+  await deliveryRow(page).getByRole('checkbox').check()
+  await page.getByRole('textbox', { name: '表示開始日' }).fill('2026-11-01')
+  await page.getByRole('textbox', { name: '表示完了日' }).fill('2026-12-15')
+  await shot('selection-and-period')
+
+  for (const [index, mode] of [
+    '左右分割',
+    '上下分割',
+    'ガントのみ',
+    '工程一覧のみ',
+  ].entries()) {
+    const button = page.getByRole('button', { name: mode, exact: true })
+    await button.click()
+    await expect(button).toHaveAttribute('aria-pressed', 'true')
+    await expect(
+      page.getByRole('status').filter({ hasText: /^1件選択$/ }),
+    ).toBeVisible()
+    await expect(page.getByRole('textbox', { name: '表示開始日' })).toHaveValue(
+      '2026-11-01',
+    )
+    await expect(page.getByRole('textbox', { name: '表示完了日' })).toHaveValue(
+      '2026-12-15',
+    )
+    await shot(`mode-${index + 1}`)
+  }
+})
