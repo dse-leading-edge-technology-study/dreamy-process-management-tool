@@ -191,3 +191,40 @@ test('export controls download real Excel data and a Japanese-font PDF', async (
     await expect(details).not.toBeVisible()
   }
 })
+
+test('process attachments preserve their content across a reload', async ({
+  page,
+}, info) => {
+  const shot = capture(page, info)
+  const content = Buffer.from('検査記録\n確認済み', 'utf8')
+  await page.goto('/projects/project-1/processes/process-1-5')
+  await page.getByRole('button', { name: /登録方式$/ }).click()
+  await page.getByRole('option', { name: /ファイル/ }).click()
+  await page.getByRole('button', { name: 'ファイル', exact: true }).setInputFiles({
+    name: '検査記録.txt',
+    mimeType: 'text/plain',
+    buffer: content,
+  })
+  await page
+    .getByRole('textbox', { name: '文書名', exact: true })
+    .fill('検査記録')
+  await shot('attachment-input')
+  await page.getByRole('button', { name: '登録', exact: true }).click()
+  const row = page.getByRole('row').filter({ hasText: '検査記録' })
+  await expect(row).toBeVisible()
+  await shot('attachment-registered')
+  await page.reload()
+  await expect(row).toBeVisible()
+  await page.getByRole('button', { name: '状態を更新', exact: true }).click()
+  await expect(
+    row.getByRole('button', { name: 'ダウンロード', exact: true }),
+  ).toBeEnabled()
+  const downloadEvent = page.waitForEvent('download')
+  await row.getByRole('button', { name: 'ダウンロード', exact: true }).click()
+  const download = await downloadEvent
+  expect(download.suggestedFilename()).toBe('検査記録.txt')
+  const file = info.outputPath('inspection.txt')
+  await download.saveAs(file)
+  expect(await readFile(file)).toEqual(content)
+  await shot('attachment-reloaded-and-downloaded')
+})
