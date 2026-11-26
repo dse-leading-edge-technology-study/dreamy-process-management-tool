@@ -1,0 +1,175 @@
+import 'fake-indexeddb/auto'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { render, screen, waitFor, cleanup } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MemoryRouter } from 'react-router-dom'
+import { ApiProvider } from '../../shared/api'
+import { createStubApi } from '../../shared/api/stub'
+import { i18n, registerNamespace } from '../../shared/i18n'
+import * as messages from './messages'
+import ApprovalsPage from './ApprovalsPage'
+import { formatPreferenceDateTime } from '../../shared/lib/dateOnly'
+
+let api: ReturnType<typeof createStubApi>
+beforeEach(async () => {
+  api = createStubApi({ databaseName: crypto.randomUUID() })
+  registerNamespace(messages.namespace, messages)
+  await i18n.changeLanguage('en')
+})
+afterEach(async () => {
+  cleanup()
+  vi.restoreAllMocks()
+  await api.dispose()
+})
+it.each([
+  ['actual-release', 'Actuals protection release'],
+  ['draft-promotion', 'Draft promotion'],
+])(
+  'filters newly supported %s requests through the typed API',
+  async (kind, label) => {
+    const list = vi.spyOn(api, 'list')
+    render(
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <ApiProvider api={api}>
+          <MemoryRouter initialEntries={['/approvals']}>
+            <ApprovalsPage />
+          </MemoryRouter>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: /Type/ }))
+    await user.click(await screen.findByRole('option', { name: label }))
+    await waitFor(() =>
+      expect(list).toHaveBeenCalledWith(
+        'changes',
+        expect.objectContaining({
+          conditions: [{ field: 'kind', operator: 'eq', value: kind }],
+        }),
+        expect.any(AbortSignal),
+      ),
+    )
+  },
+)
+async function openProposal() {
+  const project = await api.get('projects', 'project-1')
+  const preview = await api.previewChange({
+    projectId: project.id,
+    baseVersion: project.version,
+    reason: 'Move schedule',
+    edits: [
+      {
+        processId: 'process-1-3',
+        startDate: '2026-12-01',
+        endDate: '2026-12-04',
+      },
+    ],
+  })
+  const pending = await api.submitChange({
+    previewId: preview.id,
+    reason: 'Move schedule',
+    idempotencyKey: crypto.randomUUID(),
+  })
+  render(
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
+      <ApiProvider api={api}>
+        <MemoryRouter initialEntries={[`/approvals?proposal=${pending.id}`]}>
+          <ApprovalsPage />
+        </MemoryRouter>
+      </ApiProvider>
+    </QueryClientProvider>,
+  )
+  await screen.findByRole('textbox', { name: 'Decision reason' })
+  return pending
+}
+it('requires the configured return reason and returns without changing canonical dates', async () => {
+  const original = await api.get('processes', 'process-1-3')
+  const proposal = await openProposal()
+  const user = userEvent.setup()
+  await user.click(screen.getByRole('button', { name: 'Return' }))
+  expect(await screen.findByText('Enter a reason')).toBeVisible()
+  await user.type(
+    screen.getByRole('textbox', { name: 'Decision reason' }),
+    'Revise the plan',
+  )
+  await user.click(screen.getByRole('button', { name: 'Return' }))
+  const buttons = await screen.findAllByRole('button', { name: 'Return' })
+  await user.click(buttons[buttons.length - 1])
+  await waitFor(async () =>
+    expect((await api.get('changes', proposal.id)).status).toBe('returned'),
+  )
+  expect((await api.get('processes', original.id)).startDate).toBe(
+    original.startDate,
+  )
+})
+it('keeps stale approval details and reason visible and offers reload without changing canonical values', async () => {
+  const original = await api.get('processes', 'process-1-3')
+  const proposal = await openProposal()
+  const project = await api.get('projects', proposal.projectId)
+  await api.update('projects', project.id, {
+    version: project.version,
+    name: 'Concurrent update',
+  })
+  const user = userEvent.setup()
+  await user.type(
+    screen.getByRole('textbox', { name: 'Decision reason' }),
+    'Accepted after review',
+  )
+  await user.click(screen.getByRole('button', { name: 'Approve' }))
+  const buttons = await screen.findAllByRole('button', { name: 'Approve' })
+  await user.click(buttons[buttons.length - 1])
+  expect(
+    await screen.findByText(
+      'The target has changed. Reload and recreate the proposal.',
+    ),
+  ).toBeVisible()
+  expect(screen.getByRole('textbox', { name: 'Decision reason' })).toHaveValue(
+    'Accepted after review',
+  )
+  expect((await api.get('changes', proposal.id)).status).toBe('pending')
+  expect((await api.get('processes', original.id)).startDate).toBe(
+    original.startDate,
+  )
+})
+
+it('uses request reason and API user names, localized fields, and exact process detail links', async () => {
+  const proposal = await openProposal()
+  const session = await api.getSession()
+  expect(
+    await screen.findByRole('button', { name: 'Move schedule', hidden: true }),
+  ).toBeInTheDocument()
+  expect(await screen.findAllByText(session.user!.name)).not.toHaveLength(0)
+  expect(await screen.findByRole('cell', { name: 'Start date' })).toBeVisible()
+  const target = screen.getByRole('link', { name: 'Target' })
+  expect(target).toHaveAttribute(
+    'href',
+    '/projects/project-1/processes/process-1-3',
+  )
+  expect(
+    screen.queryByRole('button', { name: proposal.id, hidden: true }),
+  ).not.toBeInTheDocument()
+})
+it('renders actual proposal timestamps using saved date, time and timezone preferences', async () => {
+  const preferences = await api.savePreferences({
+    ...(await api.getPreferences()),
+    locale: 'en',
+    dateFormat: 'dd/MM/yyyy',
+    timeFormat: 'h:mm a',
+    timeZone: 'UTC',
+  })
+  const proposal = await openProposal()
+  const formatted = formatPreferenceDateTime(proposal.updatedAt, {
+    ...preferences,
+    locale: 'en-US',
+  })
+  expect(await screen.findAllByText(formatted)).not.toHaveLength(0)
+})
