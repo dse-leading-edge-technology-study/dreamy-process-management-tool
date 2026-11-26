@@ -1,0 +1,474 @@
+import { useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import {
+  useApi,
+  useCollection,
+  useEntity,
+  useSession,
+  type Wbs,
+} from '../../shared/api'
+import { useTranslation } from '../../shared/i18n'
+import { useDisplayPreferences } from '../../shared/hooks'
+import {
+  Button,
+  Card,
+  DataTable,
+  Dialog,
+  ErrorState,
+  Field,
+  PageHeader,
+  SelectField,
+  StatusBadge,
+  Timeline,
+  Toolbar,
+} from '../../shared/ui'
+import { hierarchyRows, timelineForWbs } from '../../features/wbs/planning'
+import { WbsEditor } from '../../features/wbs/WbsEditor'
+import styles from './wbs.module.css'
+
+export default function WbsPage() {
+  const { id = '' } = useParams()
+  const api = useApi(),
+    navigate = useNavigate()
+  const { t, i18n } = useTranslation('wbs')
+  const display = useDisplayPreferences()
+  const [search, setSearch] = useState('')
+  const [params] = useSearchParams()
+  const querySelection = params.get('selected') ?? ''
+  const query = params.toString()
+  const [selection, setSelection] = useState<{ query: string; ids: string[] }>({
+    query: querySelection,
+    ids: querySelection ? [querySelection] : [],
+  })
+  const selectedIds =
+    selection.query === querySelection
+      ? selection.ids
+      : querySelection
+        ? [querySelection]
+        : []
+  const setSelectedIds = (ids: string[]) =>
+    setSelection({ query: querySelection, ids })
+  const [dismissedQuery, setDismissedQuery] = useState<string | null>(null)
+  const [editor, setEditor] = useState<{
+    task: Wbs | null
+    evidence: boolean
+    startWithIssue?: boolean
+  } | null>(null)
+  const [related, setRelated] = useState(false)
+  const [hierarchy, setHierarchy] = useState(false)
+  const [scale, setScale] = useState<'day' | 'week' | 'month'>('day')
+  const tasks = useCollection('wbs', { projectId: id })
+  const processes = useCollection('processes', { projectId: id })
+  const documents = useCollection('jobs', {
+    projectId: id,
+    conditions: [{ field: 'kind', operator: 'eq', value: 'attachment' }],
+  })
+  const project = useEntity('projects', id)
+  const metadata = useQuery({
+    queryKey: ['workspace', 'wbs-metadata', id],
+    queryFn: () => api.getWbsMetadata(id),
+  })
+  const session = useSession()
+  const selected = tasks.data?.items.find((task) => task.id === selectedIds[0])
+  const action = params.get('action')
+  const issueLinkOpen =
+    (action === 'issue' || (action === 'edit' && Boolean(selected))) &&
+    dismissedQuery !== query &&
+    Boolean(tasks.data) &&
+    (!querySelection || Boolean(selected))
+  const allRows = hierarchyRows(tasks.data?.items ?? [])
+  const rows = allRows.filter((task) =>
+    `${task.code} ${task.name}`
+      .toLocaleLowerCase()
+      .includes(search.toLocaleLowerCase()),
+  )
+  const language = i18n.resolvedLanguage === 'en' ? 'en' : 'ja'
+  const timeline = timelineForWbs(
+    rows.map((task) => ({ ...task, name: task.names[language] || task.name })),
+  )
+  const canEdit = Boolean(
+    session.data?.user && !session.data.user.roles.includes('guest'),
+  )
+  const activeEditor = canEdit
+    ? (editor ??
+      (issueLinkOpen
+        ? {
+            task: selected ?? null,
+            evidence: Boolean(selected),
+            startWithIssue: action === 'issue',
+          }
+        : null))
+    : null
+  const date = (value: string | null) =>
+    value ? display.formatDate(value) : t('unscheduled')
+  return (
+    <div className={styles.page}>
+      <PageHeader
+        title={t('title')}
+        actions={
+          <Button
+            variant="primary"
+            disabled={!metadata.data || !canEdit}
+            onClick={() => setEditor({ task: null, evidence: false })}
+          >
+            {t('add')}
+          </Button>
+        }
+      />
+      <Card>
+        <Toolbar>
+          <Field
+            label={t('search')}
+            value={search}
+            onChange={setSearch}
+            type="search"
+          />
+          <SelectField
+            label={t('scale')}
+            value={scale}
+            onChange={(value) => setScale(value as typeof scale)}
+            options={(['day', 'week', 'month'] as const).map((value) => ({
+              value,
+              label: t(value),
+            }))}
+          />
+          <Button
+            disabled={!selected || !canEdit}
+            onClick={() => setEditor({ task: selected!, evidence: false })}
+          >
+            {t('edit')}
+          </Button>
+          <Button
+            disabled={!selected || !canEdit}
+            onClick={() => setEditor({ task: selected!, evidence: true })}
+          >
+            {t('evidence')}
+          </Button>
+          <Button onClick={() => setHierarchy(true)}>{t('hierarchy')}</Button>
+          <Button
+            disabled={!selected || !canEdit}
+            onClick={() =>
+              navigate(
+                `/projects/${id}/processes/new?wbsId=${encodeURIComponent(selected!.id)}`,
+              )
+            }
+          >
+            {t('convert')}
+          </Button>
+          <Button disabled={!selected} onClick={() => setRelated(true)}>
+            {t('related')}
+          </Button>
+        </Toolbar>
+      </Card>
+      {(tasks.isPending || project.isPending || metadata.isPending) && (
+        <p role="status">{t('loading')}</p>
+      )}
+      {(tasks.isError || project.isError || metadata.isError) && (
+        <ErrorState
+          onRetry={() => {
+            void tasks.refetch()
+            void project.refetch()
+            void metadata.refetch()
+          }}
+        />
+      )}
+      {tasks.data && (
+        <Card>
+          <DataTable
+            rows={rows}
+            rowKey={(task) => task.id}
+            rowLabel={(task) =>
+              `${task.code} ${task.names[language] || task.name}`
+            }
+            selectedIds={selectedIds}
+            onSelectionChange={(ids) => setSelectedIds(ids.map(String))}
+            onRowClick={(task) => setSelectedIds([task.id])}
+            columns={[
+              {
+                key: 'code',
+                label: t('code'),
+                render: (task) => (
+                  <span style={{ paddingInlineStart: task.depth * 16 }}>
+                    {task.code}
+                  </span>
+                ),
+              },
+              {
+                key: 'name',
+                label: t('name'),
+                render: (task) => task.names[language] || task.name,
+              },
+              { key: 'kind', label: t('kind'), render: (task) => t(task.kind) },
+              {
+                key: 'startDate',
+                label: t('startDate'),
+                render: (task) => date(task.startDate),
+              },
+              {
+                key: 'endDate',
+                label: t('endDate'),
+                render: (task) => date(task.endDate),
+              },
+              {
+                key: 'assigneeIds',
+                label: t('assignees'),
+                render: (task) =>
+                  task.assigneeIds
+                    .map(
+                      (assigneeId) =>
+                        metadata.data?.assignees.find(
+                          (user) => user.id === assigneeId,
+                        )?.name ?? assigneeId,
+                    )
+                    .join(', '),
+              },
+              {
+                key: 'progress',
+                label: t('progress'),
+                render: (task) =>
+                  task.progress === null
+                    ? t('missing')
+                    : display.formatNumber(task.progress),
+              },
+              {
+                key: 'remainingEffort',
+                label: t('remaining'),
+                render: (task) =>
+                  task.remainingEffort == null
+                    ? t('missing')
+                    : display.formatNumber(task.remainingEffort),
+              },
+              {
+                key: 'warnings',
+                label: t('warning'),
+                render: (task) => (
+                  <ul>
+                    {task.warnings?.map((warning, index) => (
+                      <li key={`${warning.code}:${index}`}>
+                        {warning.processId &&
+                        processes.data?.items.some(
+                          (process) => process.id === warning.processId,
+                        ) ? (
+                          <Link
+                            to={`/projects/${id}/processes/${warning.processId}`}
+                          >
+                            {warning.names[language]}
+                          </Link>
+                        ) : (
+                          <StatusBadge
+                            status="warning"
+                            label={warning.names[language]}
+                          />
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                ),
+              },
+              {
+                key: 'status',
+                label: t('status'),
+                render: (task) => (
+                  <StatusBadge status={task.status} label={t(task.status)} />
+                ),
+              },
+            ]}
+          />
+        </Card>
+      )}
+      {project.data && (
+        <Card>
+          <Timeline
+            {...timeline}
+            locale={display.locale}
+            dateFormat={display.dateFormat}
+            weekStartsOn={display.weekStartsOn}
+            start={project.data.startDate}
+            end={project.data.endDate}
+            scale={scale}
+            selectedIds={selectedIds}
+            onSelectionChange={setSelectedIds}
+            onRowClick={(row) => setSelectedIds([row.id])}
+          />
+        </Card>
+      )}
+      {selected?.issueRecords && selected.issueRecords.length > 0 && (
+        <Card title={t('issues')}>
+          <DataTable
+            rows={selected.issueRecords}
+            rowKey={(record) => record.id}
+            columns={[
+              { key: 'title', label: t('issueTitle') },
+              {
+                key: 'kind',
+                label: t('issueKind'),
+                render: (record) =>
+                  record.kind ? t(`issueKinds.${record.kind}`) : t('missing'),
+              },
+              {
+                key: 'dueDate',
+                label: t('dueDate'),
+                render: (record) =>
+                  record.dueDate
+                    ? display.formatDate(record.dueDate)
+                    : t('missing'),
+              },
+              {
+                key: 'status',
+                label: t('issueStatus'),
+                render: (record) => (
+                  <StatusBadge
+                    status={record.status}
+                    label={t(`issueStates.${record.status}`)}
+                  />
+                ),
+              },
+              {
+                key: 'responsibleId',
+                label: t('responsible'),
+                render: (record) =>
+                  metadata.data?.assignees.find(
+                    (user) => user.id === record.responsibleId,
+                  )?.name ?? t('missing'),
+              },
+              { key: 'response', label: t('response') },
+              {
+                key: 'documentIds',
+                label: t('documents'),
+                render: (record) => (
+                  <ul>
+                    {documents.data?.items
+                      .filter((document) =>
+                        record.documentIds?.includes(document.id),
+                      )
+                      .map((document) => (
+                        <li key={document.id}>
+                          <Link
+                            to={`/jobs?jobId=${encodeURIComponent(document.id)}&projectId=${encodeURIComponent(id)}`}
+                          >
+                            {document.name}
+                          </Link>
+                        </li>
+                      ))}
+                  </ul>
+                ),
+              },
+              {
+                key: 'relatedProcessIds',
+                label: t('issueProcesses'),
+                render: (record) => (
+                  <ul>
+                    {processes.data?.items
+                      .filter((process) =>
+                        record.relatedProcessIds?.includes(process.id),
+                      )
+                      .map((process) => (
+                        <li key={process.id}>
+                          <Link to={`/projects/${id}/processes/${process.id}`}>
+                            {process.names[language] || process.name}
+                          </Link>
+                        </li>
+                      ))}
+                  </ul>
+                ),
+              },
+            ]}
+          />
+          {documents.isError && (
+            <ErrorState onRetry={() => void documents.refetch()} />
+          )}
+          {processes.isError && (
+            <ErrorState onRetry={() => void processes.refetch()} />
+          )}
+        </Card>
+      )}
+      {activeEditor && metadata.data && (
+        <WbsEditor
+          key={`${activeEditor.task?.id ?? 'new'}:${Boolean(activeEditor.startWithIssue)}`}
+          task={activeEditor.task}
+          projectId={id}
+          tasks={tasks.data?.items ?? []}
+          metadata={metadata.data}
+          evidenceOnly={activeEditor.evidence}
+          startWithIssue={activeEditor.startWithIssue}
+          onClose={() => {
+            setEditor(null)
+            setDismissedQuery(query)
+          }}
+        />
+      )}
+      <Dialog
+        title={t('hierarchy')}
+        open={hierarchy}
+        onClose={() => setHierarchy(false)}
+      >
+        <DataTable
+          rows={allRows}
+          rowKey={(task) => task.id}
+          columns={[
+            { key: 'code', label: t('code') },
+            {
+              key: 'name',
+              label: t('name'),
+              render: (task) => (
+                <span style={{ paddingInlineStart: task.depth * 16 }}>
+                  {task.name}
+                </span>
+              ),
+            },
+            {
+              key: 'numberingPolicy',
+              label: t('numbering'),
+              render: (task) =>
+                t(
+                  task.numberingPolicy ??
+                    metadata.data?.defaults.numberingPolicy ??
+                    'missing',
+                ),
+            },
+            {
+              key: 'progressPolicy',
+              label: t('progressPolicy'),
+              render: (task) =>
+                t(
+                  task.progressPolicy ??
+                    metadata.data?.defaults.progressPolicy ??
+                    'missing',
+                ),
+            },
+          ]}
+        />
+      </Dialog>
+      <Dialog
+        title={t('related')}
+        open={related}
+        onClose={() => setRelated(false)}
+      >
+        {processes.isError ? (
+          <ErrorState onRetry={() => void processes.refetch()} />
+        ) : (
+          <DataTable
+            rows={(processes.data?.items ?? []).filter(
+              (process) =>
+                selected?.processIds.includes(process.id) ||
+                process.wbsId === selected?.id,
+            )}
+            rowKey={(process) => process.id}
+            onRowClick={(process) =>
+              navigate(`/projects/${id}/processes/${process.id}`)
+            }
+            columns={[
+              { key: 'code', label: t('code') },
+              {
+                key: 'name',
+                label: t('name'),
+                render: (process) => process.names[language] || process.name,
+              },
+            ]}
+          />
+        )}
+      </Dialog>
+    </div>
+  )
+}

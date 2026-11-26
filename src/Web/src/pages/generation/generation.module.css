@@ -1,0 +1,15 @@
+.page {
+  display: grid;
+  gap: 20px;
+  min-width: 0;
+}
+.form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 20px;
+  align-items: start;
+}
+.actions {
+  grid-column: 1 / -1;
+  justify-content: flex-end;
+}

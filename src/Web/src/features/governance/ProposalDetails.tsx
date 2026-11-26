@@ -1,0 +1,163 @@
+import { Link } from 'react-router-dom'
+import type { Change } from '../../shared/api'
+import { useSession } from '../../shared/api'
+import { useDisplayPreferences } from '../../shared/hooks'
+import { useTranslation } from '../../shared/i18n'
+import { Card, DataTable, StatusBadge } from '../../shared/ui'
+import { flattenDiffs } from '../versions/comparison'
+import { formatValue } from './format'
+import { useFieldLabel } from './useFieldLabel'
+import { requesterName } from './presentation'
+export function ProposalDetails({ proposal }: { proposal: Change }) {
+  const { t } = useTranslation('approvals')
+  const display = useDisplayPreferences()
+  const session = useSession()
+  const fieldLabel = useFieldLabel(proposal.projectId, proposal.diffs)
+  const rows = flattenDiffs(proposal.diffs)
+  const value = (entry: unknown) =>
+    formatValue(entry, t('unset'), display.language, display.preferences)
+  return (
+    <>
+      <dl>
+        <dt>{t('requestId')}</dt>
+        <dd>{proposal.id}</dd>
+        <dt>{t('status')}</dt>
+        <dd>
+          <StatusBadge
+            status={
+              proposal.status === 'returned' ? 'rejected' : proposal.status
+            }
+            label={t(proposal.status)}
+          />
+        </dd>
+        <dt>{t('base')}</dt>
+        <dd>{proposal.baseVersion}</dd>
+        <dt>{t('reason')}</dt>
+        <dd>{proposal.reason || t('none')}</dd>
+        <dt>{t('creator')}</dt>
+        <dd>{requesterName(proposal, session.data?.user, t('unavailable'))}</dd>
+        {proposal.requestedAt && (
+          <>
+            <dt>{t('requestedAt')}</dt>
+            <dd>{display.formatDateTime(proposal.requestedAt)}</dd>
+          </>
+        )}
+        <dt>{t('time')}</dt>
+        <dd>{display.formatDateTime(proposal.updatedAt)}</dd>
+        <dt>{t('expires')}</dt>
+        <dd>{display.formatDateTime(proposal.expiresAt)}</dd>
+        {proposal.decidedBy && (
+          <>
+            <dt>{t('approvedBy')}</dt>
+            <dd>
+              {session.data?.user?.id === proposal.decidedBy
+                ? session.data.user.name
+                : t('unavailable')}
+            </dd>
+            <dt>{t('decisionReason')}</dt>
+            <dd>{proposal.decisionReason || t('none')}</dd>
+          </>
+        )}
+        {proposal.decidedAt && (
+          <>
+            <dt>{t('decisionAt')}</dt>
+            <dd>{display.formatDateTime(proposal.decidedAt)}</dd>
+          </>
+        )}
+      </dl>
+      <Card title={t('target')}>
+        <DataTable
+          rows={rows}
+          rowKey={(row) => row.id}
+          columns={[
+            {
+              key: 'entityId',
+              label: t('target'),
+              sortable: true,
+              render: (row) =>
+                row.resource === 'processes' ? (
+                  <Link
+                    to={`/projects/${proposal.projectId}/processes/${row.entityId}`}
+                  >
+                    {row.entityName
+                      ? `${row.entityName} (${row.entityId})`
+                      : row.entityId}
+                  </Link>
+                ) : row.entityName ? (
+                  `${row.entityName} (${row.entityId})`
+                ) : (
+                  row.entityId
+                ),
+            },
+            {
+              key: 'field',
+              label: t('field'),
+              sortable: true,
+              render: (row) => fieldLabel(row.field),
+            },
+            {
+              key: 'before',
+              label: t('before'),
+              render: (row) => value(row.before),
+            },
+            {
+              key: 'after',
+              label: t('after'),
+              render: (row) => value(row.after),
+            },
+          ]}
+        />
+      </Card>
+      <Card title={t('impact')}>
+        {proposal.warnings.length ? (
+          <ul>
+            {proposal.warnings.map((warning, index) => (
+              <li key={index}>{warning}</li>
+            ))}
+          </ul>
+        ) : (
+          t('none')
+        )}
+      </Card>
+      <Card title={t('exclusions')}>
+        {proposal.exclusions.length ? (
+          <ul>
+            {proposal.exclusions.map((item) => (
+              <li key={item.entityId}>
+                {item.entityId}: {t(item.reason)}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          t('none')
+        )}
+      </Card>
+      {proposal.conflicts && (
+        <Card title={t('conflicts')}>
+          {proposal.conflicts.length ? (
+            <ul>
+              {proposal.conflicts.map((item, index) => (
+                <li key={index}>{item}</li>
+              ))}
+            </ul>
+          ) : (
+            t('none')
+          )}
+        </Card>
+      )}
+      {proposal.externalImpact && (
+        <Card title={t('external')}>
+          {proposal.externalImpact.length ? (
+            <ul>
+              {proposal.externalImpact.map((item, index) => (
+                <li key={index}>{item}</li>
+              ))}
+            </ul>
+          ) : (
+            t('none')
+          )}
+        </Card>
+      )}
+    </>
+  )
+}

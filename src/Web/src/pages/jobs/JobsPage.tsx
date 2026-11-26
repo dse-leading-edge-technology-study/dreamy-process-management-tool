@@ -1,0 +1,517 @@
+import { useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useApi, useCollection, useEntity, useSession } from '../../shared/api'
+import type { Job, SearchCondition } from '../../shared/api'
+import { registerNamespace, useTranslation } from '../../shared/i18n'
+import { useDisplayPreferences } from '../../shared/hooks'
+import {
+  Button,
+  Card,
+  DataTable,
+  Dialog,
+  ErrorState,
+  Field,
+  PageHeader,
+  SelectField,
+  StatusBadge,
+  Toolbar,
+} from '../../shared/ui'
+import { decodeDownload, downloadFile } from '../../features/documents/exports'
+import { safeExternalUrl } from '../../features/documents/links'
+import { errorMessage } from '../../features/jobs/errors'
+import { ImportDialog } from '../../features/jobs/ImportDialog'
+import { ExportDialog } from '../../features/jobs/ExportDialog'
+import { JobPreview } from '../../features/jobs/JobPreview'
+import { ExportConditionsDetails } from '../../features/jobs/ExportConditionsDetails'
+import { namespace, ja, en } from './messages'
+import styles from '../../features/jobs/jobs.module.css'
+registerNamespace(namespace, { ja, en })
+
+function JobDetails({ id, onClose }: { id: string; onClose: () => void }) {
+  const { t } = useTranslation('jobs'),
+    api = useApi(),
+    client = useQueryClient(),
+    display = useDisplayPreferences()
+  const [currentId, setCurrentId] = useState(id),
+    [exportOpen, setExportOpen] = useState(false)
+  const job = useEntity('jobs', currentId)
+  const download = useMutation({
+    mutationFn: async () =>
+      downloadFile(decodeDownload(await api.downloadJob(currentId))),
+    retry: false,
+  })
+  const receipt = useMutation({
+    mutationFn: () => api.getOperationReceipt(job.data!.operationId),
+    retry: false,
+  })
+  return (
+    <Dialog
+      open
+      title={t('details')}
+      onClose={onClose}
+      footer={<Button onClick={onClose}>{t('back')}</Button>}
+    >
+      {job.isPending && <p role="status">{t('loading')}</p>}
+      {job.data && (
+        <>
+          <h3>{job.data.name}</h3>
+          <StatusBadge
+            status={job.data.status}
+            label={t(`states.${job.data.status}`)}
+          />
+          <dl className={styles.meta}>
+            <dt>{t('operation')}</dt>
+            <dd>{job.data.operationId}</dd>
+            <dt>{t('file')}</dt>
+            <dd>{job.data.fileName ?? '—'}</dd>
+            <dt>{t('version')}</dt>
+            <dd>{job.data.baseVersion ?? '—'}</dd>
+            {job.data.kind === 'attachment' && (
+              <>
+                <dt>{t('documentVersion')}</dt>
+                <dd>{job.data.documentVersion ?? '—'}</dd>
+                <dt>{t('category')}</dt>
+                <dd>{job.data.category ?? '—'}</dd>
+                <dt>{t('inspection')}</dt>
+                <dd>{t(`scans.${job.data.scanStatus}`)}</dd>
+                <dt>{t('issuedAt')}</dt>
+                <dd>
+                  {job.data.issuedAt
+                    ? display.formatDate(job.data.issuedAt)
+                    : '—'}
+                </dd>
+                <dt>{t('issueInfo')}</dt>
+                <dd>{job.data.issueInfo || '—'}</dd>
+              </>
+            )}
+            <dt>{t('rows')}</dt>
+            <dd>
+              {display.formatNumber(job.data.rowCount ?? job.data.rows.length)}
+            </dd>
+            <dt>{t('exportConditions')}</dt>
+            <dd>
+              <ExportConditionsDetails job={job.data} />
+            </dd>
+          </dl>
+          {job.data.errors.map((error) => (
+            <p className={styles.error} key={error}>
+              {t(`errors.${error}`, { defaultValue: t('error') })}
+            </p>
+          ))}
+          <Button
+            pending={download.isPending}
+            disabled={
+              job.data.status !== 'completed' ||
+              !job.data.content ||
+              job.data.scanStatus !== 'clean' ||
+              !!job.data.externalUrl
+            }
+            onClick={() => download.mutate()}
+          >
+            {t('download')}
+          </Button>
+          {job.data.externalUrl && safeExternalUrl(job.data.externalUrl) && (
+            <a
+              href={safeExternalUrl(job.data.externalUrl)!}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {t('external')}
+            </a>
+          )}
+          {job.data.kind === 'export' &&
+            job.data.status === 'failed' &&
+            job.data.projectId && (
+              <Button onClick={() => setExportOpen(true)}>
+                {t('reprocess')}
+              </Button>
+            )}
+          {job.data.status === 'unknown' && (
+            <Toolbar>
+              <p role="status">{t('receiptUnknown')}</p>
+              <Button
+                pending={receipt.isPending}
+                onClick={() => receipt.mutate()}
+              >
+                {t('receipt')}
+              </Button>
+            </Toolbar>
+          )}
+          {receipt.data && (
+            <p role="status">
+              {t(
+                receipt.data.status === 'accepted'
+                  ? 'receiptAccepted'
+                  : receipt.data.status === 'not-found'
+                    ? 'receiptNotFound'
+                    : 'receiptUnknown',
+              )}
+            </p>
+          )}
+        </>
+      )}
+      {[job.error, download.error, receipt.error]
+        .filter(Boolean)
+        .map((error, index) => (
+          <ErrorState
+            key={index}
+            description={errorMessage(error, t)}
+            onRetry={() => {
+              void job.refetch()
+            }}
+          />
+        ))}
+      {exportOpen && job.data?.projectId && (
+        <ExportDialog
+          projectId={job.data.projectId}
+          initialConditions={job.data.conditions}
+          initialName={job.data.name}
+          initialScope={job.data.exportScope}
+          initialColumns={job.data.exportColumns}
+          initialFormat={job.data.format === 'pdf' ? 'pdf' : 'xlsx'}
+          onClose={() => setExportOpen(false)}
+          onCreated={(created) => {
+            setCurrentId(created.id)
+            setExportOpen(false)
+            download.reset()
+            void client.invalidateQueries({ queryKey: ['workspace'] })
+          }}
+        />
+      )}
+    </Dialog>
+  )
+}
+
+export default function JobsPage() {
+  const { t, i18n } = useTranslation('jobs'),
+    api = useApi(),
+    client = useQueryClient()
+  const [params, setParams] = useSearchParams()
+  const [draft, setDraft] = useState(() =>
+    Object.fromEntries([...params].filter(([key]) => key !== 'jobId')),
+  )
+  const [cursors, setCursors] = useState<string[]>([])
+  const [importOpen, setImportOpen] = useState(false),
+    [exportOpen, setExportOpen] = useState(false)
+  const [selected, setSelected] = useState<{
+    id: string
+    kind: Job['kind']
+  } | null>(null)
+  const activeJob =
+    selected ??
+    (params.get('jobId')
+      ? { id: params.get('jobId')!, kind: 'attachment' as const }
+      : null)
+  const closeJob = () => {
+    setSelected(null)
+    const next = new URLSearchParams(params)
+    next.delete('jobId')
+    setParams(next, { replace: true })
+  }
+  const conditions: SearchCondition[] = params.get('kind')
+    ? [{ field: 'kind', operator: 'eq', value: params.get('kind')! }]
+    : []
+  const jobs = useCollection('jobs', {
+    projectId: params.get('projectId') || undefined,
+    search: params.get('q') || undefined,
+    status: params.get('status') || undefined,
+    conditions,
+    sort: 'updatedAt',
+    direction: 'desc',
+    cursor: cursors.at(-1),
+    limit: 100,
+  })
+  const projects = useCollection('projects', { limit: 1000 }),
+    display = useDisplayPreferences(),
+    session = useSession()
+  const download = useMutation({
+    mutationFn: async (job: Job) =>
+      downloadFile(decodeDownload(await api.downloadJob(job.id))),
+    retry: false,
+  })
+  const refresh = () => client.invalidateQueries({ queryKey: ['workspace'] })
+  const locale = i18n.resolvedLanguage === 'en' ? 'en' : 'ja'
+  const time = (value: string | undefined | null) =>
+    value ? display.formatDateTime(value) : '—'
+  const onCreated = (job: Job) => {
+    setImportOpen(false)
+    setExportOpen(false)
+    setSelected({ id: job.id, kind: job.kind })
+    void refresh()
+  }
+  return (
+    <>
+      <PageHeader
+        title={t('title')}
+        actions={
+          <>
+            <Button
+              variant="primary"
+              disabled={session.data?.user?.roles.includes('guest')}
+              onClick={() => setImportOpen(true)}
+            >
+              {t('newImport')}
+            </Button>
+            <Button
+              disabled={session.data?.user?.roles.includes('guest')}
+              onClick={() => setExportOpen(true)}
+            >
+              {t('exportConditions')}
+            </Button>
+          </>
+        }
+      />
+      <Card>
+        <form
+          className={styles.form}
+          onSubmit={(event) => {
+            event.preventDefault()
+            setCursors([])
+            setParams(
+              Object.fromEntries(
+                Object.entries(draft).filter(([, value]) => value),
+              ),
+            )
+          }}
+        >
+          <div className={styles.grid}>
+            <SelectField
+              label={t('project')}
+              value={draft.projectId ?? ''}
+              placeholder={t('all')}
+              onChange={(value) =>
+                setDraft((current) => ({ ...current, projectId: value }))
+              }
+              options={[
+                { value: '', label: t('all') },
+                ...(projects.data?.items.map((project) => ({
+                  value: project.id,
+                  label: project.names[locale] || project.name,
+                })) ?? []),
+              ]}
+            />
+            <Field
+              label={t('search')}
+              value={draft.q ?? ''}
+              type="search"
+              onChange={(value) =>
+                setDraft((current) => ({ ...current, q: value }))
+              }
+            />
+            <SelectField
+              label={t('kind')}
+              value={draft.kind ?? ''}
+              placeholder={t('all')}
+              onChange={(value) =>
+                setDraft((current) => ({ ...current, kind: value }))
+              }
+              options={[
+                { value: '', label: t('all') },
+                ...['import', 'export', 'attachment', 'integration'].map(
+                  (value) => ({ value, label: t(`kinds.${value}`) }),
+                ),
+              ]}
+            />
+            <SelectField
+              label={t('status')}
+              value={draft.status ?? ''}
+              placeholder={t('all')}
+              onChange={(value) =>
+                setDraft((current) => ({ ...current, status: value }))
+              }
+              options={[
+                { value: '', label: t('all') },
+                ...['pending', 'running', 'completed', 'failed', 'unknown'].map(
+                  (value) => ({ value, label: t(`states.${value}`) }),
+                ),
+              ]}
+            />
+          </div>
+          <Toolbar>
+            <Button type="submit">{t('filter')}</Button>
+            <Button
+              onClick={() => {
+                setDraft({})
+                setParams({})
+                setCursors([])
+              }}
+            >
+              {t('reset')}
+            </Button>
+            <Button
+              onClick={() => {
+                void jobs.refetch()
+              }}
+            >
+              {t('refresh')}
+            </Button>
+          </Toolbar>
+        </form>
+      </Card>
+      {jobs.isPending && <p role="status">{t('loading')}</p>}
+      {[jobs.error, projects.error, download.error]
+        .filter(Boolean)
+        .map((error, index) => (
+          <ErrorState
+            key={index}
+            description={errorMessage(error, t)}
+            onRetry={() => {
+              void refresh()
+            }}
+          />
+        ))}
+      {jobs.data && (
+        <DataTable
+          rows={jobs.data.items}
+          rowKey={(job) => job.id}
+          caption={t('title')}
+          columns={[
+            {
+              key: 'name',
+              label: t('name'),
+              render: (job) => job.name || job.fileName,
+            },
+            {
+              key: 'kind',
+              label: t('kind'),
+              render: (job) => t(`kinds.${job.kind}`),
+            },
+            {
+              key: 'fileName',
+              label: t('file'),
+              render: (job) => job.fileName ?? '—',
+            },
+            {
+              key: 'status',
+              label: t('status'),
+              render: (job) => (
+                <StatusBadge
+                  status={job.status}
+                  label={t(`states.${job.status}`)}
+                />
+              ),
+            },
+            {
+              key: 'progress',
+              label: t('progress'),
+              render: (job) => (
+                <progress
+                  max={100}
+                  value={job.progress}
+                  aria-label={`${job.name} ${t('progress')}`}
+                >
+                  {display.formatNumber(job.progress)}%
+                </progress>
+              ),
+            },
+            {
+              key: 'rows',
+              label: t('rows'),
+              render: (job) =>
+                display.formatNumber(job.rowCount ?? job.rows.length),
+            },
+            {
+              key: 'createdAt',
+              label: t('created'),
+              render: (job) => (
+                <span className={styles.time}>{time(job.createdAt)}</span>
+              ),
+            },
+            {
+              key: 'updatedAt',
+              label: t('updated'),
+              render: (job) => (
+                <span className={styles.time}>{time(job.updatedAt)}</span>
+              ),
+            },
+            {
+              key: 'completedAt',
+              label: t('completed'),
+              render: (job) => (
+                <span className={styles.time}>{time(job.completedAt)}</span>
+              ),
+            },
+            {
+              key: 'actions',
+              label: t('details'),
+              render: (job) => (
+                <div className={styles.actions}>
+                  <Button
+                    size="compact"
+                    onClick={() => setSelected({ id: job.id, kind: job.kind })}
+                  >
+                    {job.kind === 'import' ? t('validation') : t('details')}
+                  </Button>
+                  {job.rows.some((row) => row.status === 'failed') && (
+                    <Button
+                      size="compact"
+                      onClick={() =>
+                        setSelected({ id: job.id, kind: job.kind })
+                      }
+                    >
+                      {t('repair')}
+                    </Button>
+                  )}
+                  {job.kind === 'export' && (
+                    <Button
+                      size="compact"
+                      disabled={
+                        job.status !== 'completed' ||
+                        !job.content ||
+                        job.scanStatus !== 'clean'
+                      }
+                      pending={
+                        download.isPending && download.variables?.id === job.id
+                      }
+                      onClick={() => download.mutate(job)}
+                    >
+                      {t('download')}
+                    </Button>
+                  )}
+                </div>
+              ),
+            },
+          ]}
+        />
+      )}
+      <Toolbar>
+        <Button
+          disabled={!cursors.length}
+          onClick={() => setCursors((current) => current.slice(0, -1))}
+        >
+          {t('previous')}
+        </Button>
+        <Button
+          disabled={!jobs.data?.nextCursor}
+          onClick={() =>
+            setCursors((current) => [...current, jobs.data!.nextCursor!])
+          }
+        >
+          {t('next')}
+        </Button>
+      </Toolbar>
+      {importOpen && (
+        <ImportDialog
+          open
+          projectId={params.get('projectId') ?? ''}
+          onClose={() => setImportOpen(false)}
+          onValidated={onCreated}
+        />
+      )}
+      {exportOpen && (
+        <ExportDialog
+          projectId={params.get('projectId') ?? ''}
+          onClose={() => setExportOpen(false)}
+          onCreated={onCreated}
+        />
+      )}
+      {activeJob &&
+        (activeJob.kind === 'import' ? (
+          <JobPreview key={activeJob.id} id={activeJob.id} onClose={closeJob} />
+        ) : (
+          <JobDetails key={activeJob.id} id={activeJob.id} onClose={closeJob} />
+        ))}
+    </>
+  )
+}

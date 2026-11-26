@@ -1,0 +1,288 @@
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MemoryRouter } from 'react-router-dom'
+import { afterEach, expect, it, vi } from 'vitest'
+import {
+  ApiProvider,
+  ApiError,
+  type Master,
+  type MasterDefinition,
+  type WorkspaceApi,
+  type FieldDefinition,
+} from '../../shared/api'
+import { i18n } from '../../shared/i18n'
+import { MasterEditor } from './MasterEditor'
+afterEach(cleanup)
+const field = (
+  id: string,
+  type: FieldDefinition['type'] = 'text',
+): FieldDefinition => ({
+  id,
+  type,
+  names: { ja: id, en: id },
+  required: false,
+  editable: true,
+  searchable: false,
+  defaultValue: null,
+})
+function setup(
+  kind: Master['kind'],
+  options: Partial<MasterDefinition> = {},
+  initial: Partial<Master> = {},
+  fail = false,
+) {
+  const master: Master = {
+    id: 'master1',
+    name: 'Configuration',
+    names: { ja: '設定', en: 'Configuration' },
+    description: '',
+    code: kind,
+    version: 1,
+    updatedAt: '2026-11-26T01:00:00Z',
+    kind,
+    status: 'published',
+    values: {},
+    holidays: [],
+    workingWeekdays: [],
+    unit: null,
+    ...initial,
+  }
+  const target: Master = {
+    ...master,
+    id: 'target1',
+    kind: 'template',
+    names: { ja: '子', en: 'Child template' },
+    inputDefinitions: [field('output')],
+  }
+  const update = vi.fn(
+    async (_kind: string, _id: string, input: Partial<Master>) => {
+      if (fail)
+        throw new ApiError({
+          status: 422,
+          code: 'master-cycle',
+          title: 'Cycle',
+          type: 'validation',
+          correlationId: 'relation-error',
+        })
+      return { ...master, ...input, version: 2 }
+    },
+  )
+  const list = vi.fn(async (resource: string) => ({
+    items:
+      resource === 'resources'
+        ? [
+            {
+              id: 'resource1',
+              name: 'Assembly',
+              names: { ja: '組立', en: 'Assembly' },
+            },
+          ]
+        : resource === 'projects'
+          ? [{ id: 'project1', names: { ja: '案件', en: 'Project' } }]
+          : [target],
+    nextCursor: null,
+    total: 1,
+    calculatedAt: '',
+  }))
+  const api = {
+    update,
+    list,
+    getPreferences: vi.fn(async () => ({ locale: 'en', numberFormat: 'en' })),
+  } as unknown as WorkspaceApi
+  render(
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
+      <ApiProvider api={api}>
+        <MemoryRouter>
+          <MasterEditor
+            master={master}
+            definition={{
+              kind,
+              names: { ja: '設定', en: 'Configuration' },
+              defaults: {},
+              fields: [],
+              ...options,
+            }}
+            onClose={vi.fn()}
+          />
+        </MemoryRouter>
+      </ApiProvider>
+    </QueryClientProvider>,
+  )
+  return { update, list }
+}
+it('saves typed child mappings and preserves the complete relationship draft when server validation rejects a cycle', async () => {
+  await i18n.changeLanguage('en')
+  const api = setup(
+    'template',
+    {},
+    { inputDefinitions: [field('input')] },
+    true,
+  )
+  await waitFor(() =>
+    expect(
+      screen.getByRole('button', { name: 'Add child relationship' }),
+    ).toBeEnabled(),
+  )
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Add child relationship' }),
+  )
+  fireEvent.change(screen.getByLabelText(/Child template 1/), {
+    target: { value: 'target1' },
+  })
+  fireEvent.change(screen.getByLabelText('Source field 1'), {
+    target: { value: 'input' },
+  })
+  fireEvent.change(screen.getByLabelText('Target field 1'), {
+    target: { value: 'output' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Save draft' }))
+  await waitFor(() => expect(api.update).toHaveBeenCalled())
+  expect(api.update.mock.calls[0][2].children?.[0]).toMatchObject({
+    templateId: 'target1',
+    sourceField: 'input',
+    targetField: 'output',
+  })
+  expect(await screen.findByText(/relation-error/)).toBeVisible()
+  expect(screen.getByLabelText(/Child template 1/)).toHaveValue('target1')
+  expect(screen.getByLabelText('Target field 1')).toHaveValue('output')
+})
+it('persists resource inclusion and concurrent memberships rather than opaque text', async () => {
+  await i18n.changeLanguage('en')
+  const api = setup('resource', { users: [{ id: 'user1', name: 'Worker' }] })
+  await waitFor(() =>
+    expect(
+      screen.getByRole('button', { name: 'Add resource relationship' }),
+    ).toBeEnabled(),
+  )
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Add resource relationship' }),
+  )
+  fireEvent.change(screen.getByLabelText(/Resource 1/), {
+    target: { value: 'resource1' },
+  })
+  fireEvent.change(screen.getByLabelText('Membership type 1'), {
+    target: { value: 'concurrent' },
+  })
+  fireEvent.change(screen.getByLabelText('Member user 1'), {
+    target: { value: 'user1' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Save draft' }))
+  await waitFor(() => expect(api.update).toHaveBeenCalled())
+  expect(api.update.mock.calls[0][2].resourceRelations?.[0]).toMatchObject({
+    kind: 'concurrent',
+    targetResourceId: 'resource1',
+    userId: 'user1',
+  })
+})
+it('persists configured actual-release exception approval requirements and scope', async () => {
+  await i18n.changeLanguage('en')
+  const api = setup('approval', {
+    exceptionDefaults: {
+      operation: 'actual-release',
+      enabled: false,
+      approvalRequired: true,
+      reasonRequired: true,
+    },
+  })
+  await waitFor(() =>
+    expect(
+      screen.getByRole('button', { name: 'Add configured exception' }),
+    ).toBeEnabled(),
+  )
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Add configured exception' }),
+  )
+  fireEvent.change(screen.getByLabelText(/Exception code 1/), {
+    target: { value: 'reviewed' },
+  })
+  fireEvent.change(screen.getByLabelText(/Japanese exception name 1/), {
+    target: { value: '確認済み' },
+  })
+  fireEvent.click(screen.getByLabelText('Enabled 1'))
+  fireEvent.click(screen.getByLabelText('Project'))
+  fireEvent.click(screen.getByRole('button', { name: 'Save draft' }))
+  await waitFor(() => expect(api.update).toHaveBeenCalled())
+  expect(api.update.mock.calls[0][2].exceptions?.[0]).toMatchObject({
+    code: 'reviewed',
+    enabled: true,
+    operation: 'actual-release',
+    approvalRequired: true,
+    projectIds: ['project1'],
+  })
+})
+it.each(['project', 'process', 'order'])(
+  'persists configured %s version unit and draft-sharing flag',
+  async (unit) => {
+    await i18n.changeLanguage('en')
+    const api = setup('version-policy', {
+      fields: [
+        {
+          ...field('unit', 'select'),
+          options: ['project', 'process', 'order'].map((code) => ({
+            code,
+            names: { ja: code, en: code },
+          })),
+        },
+        field('shareDraft', 'boolean'),
+      ],
+    })
+    fireEvent.change(screen.getByLabelText('unit'), { target: { value: unit } })
+    fireEvent.change(screen.getByLabelText('shareDraft'), {
+      target: { value: 'true' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Save draft' }))
+    await waitFor(() => expect(api.update).toHaveBeenCalled())
+    expect(api.update.mock.calls[0][2].values).toMatchObject({
+      unit,
+      shareDraft: true,
+    })
+  },
+)
+it('renders all seven API-defined basic roles and their initial permissions', async () => {
+  await i18n.changeLanguage('en')
+  const codes = [
+    'viewer',
+    'contributor',
+    'planner',
+    'department-manager',
+    'master-manager',
+    'version-manager',
+    'system-admin',
+  ] as const
+  const api = setup('role', {
+    fields: [field('roleCode'), field('canEdit', 'boolean')],
+    basicRoles: codes.map((code) => ({
+      code,
+      names: { ja: code, en: code },
+      initialPermissions: [`${code}-permission`],
+    })),
+  })
+  expect(
+    within(screen.getByLabelText('roleCode')).getAllByRole('option'),
+  ).toHaveLength(8)
+  for (const code of codes)
+    expect(screen.getByText(`${code}-permission`)).toBeVisible()
+  fireEvent.change(screen.getByLabelText('roleCode'), {
+    target: { value: 'planner' },
+  })
+  fireEvent.change(screen.getByLabelText('canEdit'), {
+    target: { value: 'true' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Save draft' }))
+  await waitFor(() => expect(api.update).toHaveBeenCalled())
+  expect(api.update.mock.calls[0][2].values).toMatchObject({
+    roleCode: 'planner',
+    canEdit: true,
+  })
+})

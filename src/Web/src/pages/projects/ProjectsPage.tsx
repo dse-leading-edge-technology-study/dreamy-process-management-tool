@@ -1,0 +1,331 @@
+import { useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import {
+  useApi,
+  useCollection,
+  usePreferences,
+  useSavePreferences,
+  type Project,
+} from '../../shared/api'
+import { useTranslation } from '../../shared/i18n'
+import { useDisplayPreferences } from '../../shared/hooks'
+import {
+  Button,
+  CheckboxField,
+  DataTable,
+  EmptyState,
+  ErrorState,
+  Field,
+  PageHeader,
+  SelectField,
+  StatusBadge,
+  Toolbar,
+  type Column,
+} from '../../shared/ui'
+import { filterProjects, retainAuthorizedSelection } from './model'
+import { namespace } from './messages'
+import ProjectEditor from './ProjectEditor'
+
+export default function ProjectsPage() {
+  const { t, i18n } = useTranslation(namespace)
+  const navigate = useNavigate()
+  const api = useApi()
+  const [searchParams] = useSearchParams()
+  const target = searchParams.get('target')
+  const projectPath = (project: Project) => {
+    const base = `/projects/${encodeURIComponent(project.id)}`
+    return target === 'wbs' || target === 'processes' || target === 'capacity'
+      ? `${base}/${target}`
+      : base
+  }
+  const projects = useCollection('projects', { limit: 10000 })
+  const metadata = useQuery({
+    queryKey: ['workspace', 'project-metadata'],
+    queryFn: () => api.getProjectMetadata(),
+  })
+  const preferences = usePreferences()
+  const display = useDisplayPreferences()
+  const savePreferences = useSavePreferences()
+  const [search, setSearch] = useState('')
+  const [status, setStatus] = useState('')
+  const [applied, setApplied] = useState({ search: '', status: '' })
+  const [selected, setSelected] = useState<string[]>([])
+  const [showColumns, setShowColumns] = useState(false)
+  const [opening, setOpening] = useState(false)
+  const [denied, setDenied] = useState(false)
+  const [editor, setEditor] = useState<{ project?: Project } | null>(null)
+  const locale = i18n.resolvedLanguage === 'en' ? 'en' : 'ja'
+  const items = projects.data?.items ?? []
+  const selectedIds = retainAuthorizedSelection(selected, items)
+  const visible = filterProjects(items, applied.search, applied.status)
+  const optional = ['customer', 'status', 'startDate', 'endDate', 'progress']
+  const columnLabels: Record<string, string> = {
+    customer: t('customer'),
+    status: t('status'),
+    startDate: t('start'),
+    endDate: t('end'),
+    progress: t('progress'),
+  }
+  const shown = preferences.data?.columns.projects ?? optional
+  const columns: Column<Project>[] = [
+    {
+      key: 'name',
+      label: t('name'),
+      sortable: true,
+      sortValue: (project) => project.names[locale],
+      render: (project) => (
+        <Link
+          to={projectPath(project)}
+          onClick={(event) => {
+            const modified =
+              event.button !== 0 ||
+              event.metaKey ||
+              event.ctrlKey ||
+              event.altKey ||
+              event.shiftKey
+            if (!modified) event.preventDefault()
+            if (!opening || modified) void openProject(project, !modified)
+          }}
+        >
+          {project.names[locale] || project.names.ja}
+        </Link>
+      ),
+    },
+    { key: 'code', label: t('code'), sortable: true },
+    ...optional
+      .filter((key) => shown.includes(key))
+      .map((key) => ({
+        key,
+        label: columnLabels[key],
+        sortable: true,
+        render: (project: Project) =>
+          key === 'status' ? (
+            <StatusBadge
+              status={project.status}
+              label={t(`statuses.${project.status}`)}
+            />
+          ) : key === 'progress' ? (
+            display.formatNumber(project.progress / 100, {
+              style: 'percent',
+              maximumFractionDigits: 1,
+            })
+          ) : key === 'startDate' || key === 'endDate' ? (
+            project[key] ? (
+              display.formatDate(project[key])
+            ) : (
+              '—'
+            )
+          ) : (
+            project.customer
+          ),
+      })),
+    {
+      key: 'actions',
+      label: t('basics'),
+      render: (project: Project) => (
+        <Button
+          size="sm"
+          disabled={!metadata.data?.canEdit || opening}
+          aria-label={t('editProject', {
+            name: project.names[locale] || project.names.ja,
+          })}
+          onClick={async () => {
+            setOpening(true)
+            try {
+              setEditor({ project: await api.get('projects', project.id) })
+            } catch {
+              setDenied(true)
+            } finally {
+              setOpening(false)
+            }
+          }}
+        >
+          {t('editBasics')}
+        </Button>
+      ),
+    },
+  ]
+  const openProject = async (project: Project, navigateInPlace = true) => {
+    setDenied(false)
+    setOpening(true)
+    try {
+      await api.get('projects', project.id)
+      const session = await api.getSession()
+      if (session.user)
+        await api.create('activities', {
+          userId: session.user.id,
+          projectId: project.id,
+          entityId: project.id,
+          resource: 'projects',
+          kind: 'viewed',
+          title: project.names[locale] || project.names.ja,
+          draft: null,
+        })
+      if (navigateInPlace) navigate(projectPath(project))
+    } catch {
+      setDenied(true)
+    } finally {
+      setOpening(false)
+    }
+  }
+  const openCross = async () => {
+    setOpening(true)
+    setDenied(false)
+    try {
+      const authorized = await Promise.all(
+        selectedIds.map((id) => api.get('projects', id)),
+      )
+      if (authorized.length >= 2)
+        navigate(
+          `/cross-projects/gantt?projects=${authorized.map((project) => encodeURIComponent(project.id)).join(',')}`,
+        )
+    } catch {
+      setDenied(true)
+      void projects.refetch()
+    } finally {
+      setOpening(false)
+    }
+  }
+  return (
+    <>
+      <PageHeader
+        title={t('title')}
+        actions={
+          <>
+            <Link to="/my-work">{t('myWork')}</Link>
+            <Button
+              disabled={!metadata.data?.canCreate}
+              onClick={() => setEditor({})}
+            >
+              {t('addProject')}
+            </Button>
+            <Button
+              variant="primary"
+              pending={opening}
+              disabled={selectedIds.length < 2}
+              onClick={() => void openCross()}
+            >
+              {t('crossGantt')}
+            </Button>
+          </>
+        }
+      >
+        <form
+          onSubmit={(event) => {
+            event.preventDefault()
+            setApplied({ search, status })
+            void projects.refetch()
+          }}
+        >
+          <Toolbar>
+            <Field
+              label={t('searchName')}
+              value={search}
+              onChange={setSearch}
+              type="search"
+            />
+            <SelectField
+              native
+              label={t('status')}
+              value={status}
+              onChange={setStatus}
+              options={[
+                { value: '', label: t('all') },
+                ...['inquiry', 'ordered', 'active', 'completed'].map(
+                  (value) => ({ value, label: t(`statuses.${value}`) }),
+                ),
+              ]}
+            />
+            <Button type="submit">{t('search')}</Button>
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setSearch('')
+                setStatus('')
+                setApplied({ search: '', status: '' })
+              }}
+            >
+              {t('reset')}
+            </Button>
+            <Button
+              aria-expanded={showColumns}
+              onClick={() => setShowColumns(!showColumns)}
+            >
+              {t('columns')}
+            </Button>
+            <span aria-live="polite">
+              {t('selection', { count: selectedIds.length })}
+            </span>
+          </Toolbar>
+        </form>
+        {showColumns && (
+          <Toolbar aria-label={t('columns')}>
+            {optional.map((key) => (
+              <CheckboxField
+                key={key}
+                label={columnLabels[key]}
+                checked={shown.includes(key)}
+                disabled={!preferences.data || savePreferences.isPending}
+                onChange={(checked) => {
+                  if (preferences.data)
+                    savePreferences.mutate({
+                      ...preferences.data,
+                      columns: {
+                        ...preferences.data.columns,
+                        projects: checked
+                          ? [...shown, key]
+                          : shown.filter((value) => value !== key),
+                      },
+                    })
+                }}
+              />
+            ))}
+          </Toolbar>
+        )}
+      </PageHeader>
+      {denied && (
+        <ErrorState
+          title={t('denied')}
+          onRetry={() => {
+            setDenied(false)
+            void projects.refetch()
+          }}
+        />
+      )}
+      {savePreferences.isError && (
+        <ErrorState
+          onRetry={() => {
+            if (savePreferences.variables)
+              savePreferences.mutate(savePreferences.variables)
+          }}
+        />
+      )}
+      {metadata.isError && (
+        <ErrorState onRetry={() => void metadata.refetch()} />
+      )}
+      {projects.isPending ? (
+        <EmptyState title={t('loading')} />
+      ) : projects.isError ? (
+        <ErrorState onRetry={() => void projects.refetch()} />
+      ) : visible.length === 0 ? (
+        <EmptyState title={t('empty')} />
+      ) : (
+        <DataTable
+          columns={columns}
+          rows={visible}
+          rowKey={(project) => project.id}
+          rowLabel={(project) => project.names[locale] || project.names.ja}
+          selectedIds={selectedIds}
+          onSelectionChange={(ids) => setSelected(ids.map(String))}
+        />
+      )}
+      {editor && (
+        <ProjectEditor
+          project={editor.project}
+          onClose={() => setEditor(null)}
+        />
+      )}
+    </>
+  )
+}

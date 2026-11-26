@@ -1,0 +1,152 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it } from 'vitest'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { ApiProvider } from '../../shared/api'
+import { createStubApi } from '../../shared/api/stub'
+import { ThemeProvider } from '../../shared/hooks/useTheme'
+import { i18n, registerNamespace } from '../../shared/i18n'
+import SettingsPage from './SettingsPage'
+import { namespace, ja, en } from './messages'
+
+const clients: ReturnType<typeof createStubApi>[] = []
+function SettingsRoute() {
+  return (
+    <MemoryRouter initialEntries={['/settings']}>
+      <Routes>
+        <Route path="/settings" element={<SettingsPage />} />
+        <Route path="/projects" element={<h1>Projects destination</h1>} />
+      </Routes>
+    </MemoryRouter>
+  )
+}
+afterEach(async () => {
+  await i18n.changeLanguage('ja')
+  for (const client of clients.splice(0)) await client.dispose()
+})
+describe('settings persistence', () => {
+  it('saves language and theme, applies both, persists reload and cancel leaves stored preferences intact', async () => {
+    registerNamespace(namespace, { ja, en })
+    const name = crypto.randomUUID()
+    const api = createStubApi({ databaseName: name })
+    clients.push(api)
+    const originalDate = (await api.get('processes', 'process-1-3')).startDate
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(
+      <QueryClientProvider client={client}>
+        <ApiProvider api={api}>
+          <ThemeProvider>
+            <SettingsRoute />
+          </ThemeProvider>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    await screen.findByLabelText('言語')
+    await userEvent.selectOptions(screen.getByLabelText('言語'), 'en')
+    await userEvent.selectOptions(screen.getByLabelText('テーマ'), 'dark')
+    await userEvent.selectOptions(
+      screen.getByLabelText('タイムゾーン'),
+      'Europe/London',
+    )
+    await userEvent.selectOptions(
+      screen.getByLabelText('日付形式'),
+      'dd/MM/yyyy',
+    )
+    await userEvent.selectOptions(screen.getByLabelText('時刻形式'), 'h:mm a')
+    await userEvent.selectOptions(screen.getByLabelText('数値形式'), 'en')
+    await userEvent.selectOptions(screen.getByLabelText('週開始'), '0')
+    await userEvent.click(screen.getByRole('button', { name: '保存' }))
+    expect(
+      await screen.findByRole('heading', { name: 'Settings' }),
+    ).toBeVisible()
+    await waitFor(() =>
+      expect(document.documentElement.dataset.theme).toBe('dark'),
+    )
+    const reopened = createStubApi({ databaseName: name })
+    clients.push(reopened)
+    expect(await reopened.getPreferences()).toMatchObject({
+      locale: 'en',
+      theme: 'dark',
+      timeZone: 'Europe/London',
+      dateFormat: 'dd/MM/yyyy',
+      timeFormat: 'h:mm a',
+      numberFormat: 'en',
+      weekStartsOn: 0,
+    })
+    expect((await reopened.get('processes', 'process-1-3')).startDate).toBe(
+      originalDate,
+    )
+    await userEvent.selectOptions(screen.getByLabelText('Language'), 'ja')
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await screen.findByRole('dialog', { name: 'Discard changes?' })
+    await userEvent.click(screen.getByRole('button', { name: 'Discard' }))
+    expect(
+      await screen.findByRole('heading', { name: 'Projects destination' }),
+    ).toBeVisible()
+    expect(await reopened.getPreferences()).toMatchObject({
+      locale: 'en',
+      theme: 'dark',
+    })
+  })
+  it('retains unsaved input on a rejected save and cancel restores without applying it', async () => {
+    registerNamespace(namespace, { ja, en })
+    await i18n.changeLanguage('ja')
+    const api = createStubApi({ databaseName: crypto.randomUUID() })
+    clients.push(api)
+    render(
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <ApiProvider api={api}>
+          <ThemeProvider>
+            <SettingsRoute />
+          </ThemeProvider>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    await screen.findByLabelText('言語')
+    await userEvent.selectOptions(screen.getByLabelText('言語'), 'en')
+    api.setScenario({ failure: 'validation' })
+    await userEvent.click(screen.getByRole('button', { name: '保存' }))
+    expect(
+      await screen.findByRole('heading', { name: '保存できませんでした' }),
+    ).toBeVisible()
+    expect(screen.getByLabelText('言語')).toHaveValue('en')
+    expect(screen.getByRole('heading', { name: '個人設定' })).toBeVisible()
+    api.setScenario({})
+    await userEvent.click(screen.getByRole('button', { name: '取消' }))
+    await screen.findByRole('dialog', { name: '変更を破棄しますか？' })
+    await userEvent.click(screen.getByRole('button', { name: '編集を続ける' }))
+    expect(screen.getByLabelText('言語')).toHaveValue('en')
+    await userEvent.click(screen.getByRole('button', { name: '取消' }))
+    await userEvent.click(screen.getByRole('button', { name: '破棄' }))
+    expect(
+      await screen.findByRole('heading', { name: 'Projects destination' }),
+    ).toBeVisible()
+    expect(await api.getPreferences()).toMatchObject({ locale: 'ja' })
+  })
+  it('returns to projects without confirmation when no preferences were changed', async () => {
+    const api = createStubApi({ databaseName: crypto.randomUUID() })
+    clients.push(api)
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ApiProvider api={api}>
+          <ThemeProvider>
+            <SettingsRoute />
+          </ThemeProvider>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    await screen.findByLabelText('言語')
+    await userEvent.click(screen.getByRole('button', { name: '取消' }))
+    expect(
+      await screen.findByRole('heading', { name: 'Projects destination' }),
+    ).toBeVisible()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+})

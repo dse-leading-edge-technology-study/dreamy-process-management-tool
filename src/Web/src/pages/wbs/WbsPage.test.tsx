@@ -1,0 +1,321 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { describe, expect, it, vi } from 'vitest'
+import { ApiProvider, type WorkspaceApi } from '../../shared/api'
+import { registerNamespace } from '../../shared/i18n'
+import * as messages from '../../features/wbs/messages'
+import WbsPage from './WbsPage'
+import 'fake-indexeddb/auto'
+import { createStubApi } from '../../shared/api/stub'
+
+registerNamespace(messages.namespace, messages)
+describe('WbsPage', () => {
+  it('does not open writable issue deep links for a guest with read-only task access', async () => {
+    const api = {
+      list: async (resource: string) => ({
+        items:
+          resource === 'wbs'
+            ? [
+                {
+                  id: 'w',
+                  name: 'Read only task',
+                  names: { ja: 'Read only task', en: 'Read only task' },
+                  code: '1',
+                  parentId: null,
+                  order: 0,
+                  startDate: null,
+                  endDate: null,
+                  progress: null,
+                  kind: 'task',
+                  status: 'open',
+                  assigneeIds: [],
+                  processIds: [],
+                },
+              ]
+            : [],
+      }),
+      get: async () => ({
+        id: 'project',
+        startDate: '2026-11-01',
+        endDate: '2026-11-30',
+      }),
+      getWbsMetadata: async () => ({
+        defaults: {
+          kind: 'task',
+          status: 'open',
+          progress: null,
+          numberingPolicy: 'preserve',
+          progressPolicy: 'manual',
+        },
+        kinds: [],
+        assignees: [],
+      }),
+      getSession: async () => ({ user: { id: 'guest', roles: ['guest'] } }),
+      getPreferences: async () => ({}),
+    } as unknown as WorkspaceApi
+    render(
+      <MemoryRouter
+        initialEntries={['/projects/project/wbs?selected=w&action=issue']}
+      >
+        <QueryClientProvider
+          client={
+            new QueryClient({ defaultOptions: { queries: { retry: false } } })
+          }
+        >
+          <ApiProvider api={api}>
+            <Routes>
+              <Route path="/projects/:id/wbs" element={<WbsPage />} />
+            </Routes>
+          </ApiProvider>
+        </QueryClientProvider>
+      </MemoryRouter>,
+    )
+    await screen.findAllByText('Read only task')
+    expect(
+      screen.queryByRole('textbox', { name: /課題名/ }),
+    ).not.toBeInTheDocument()
+  })
+  it('uses persisted date display preferences in the table without changing canonical dates', async () => {
+    const api = createStubApi({
+      databaseName: `wbs-display-${crypto.randomUUID()}`,
+    })
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    const preferences = await api.getPreferences()
+    await api.savePreferences({
+      ...preferences,
+      dateFormat: 'dd/MM/yyyy',
+      timeZone: 'America/New_York',
+    })
+    const metadata = await api.getWbsMetadata('project-1')
+    const task = await api.create('wbs', {
+      ...metadata.defaults,
+      projectId: 'project-1',
+      name: 'Display',
+      names: { ja: '表示形式', en: 'Display' },
+      description: '',
+      code: '',
+      parentId: null,
+      order: 100,
+      startDate: '2026-11-03',
+      endDate: '2026-11-04',
+      assigneeIds: [],
+      processIds: [],
+      comments: [],
+      progressBasis: '',
+    })
+    try {
+      render(
+        <MemoryRouter initialEntries={['/projects/project-1/wbs']}>
+          <QueryClientProvider client={client}>
+            <ApiProvider api={api}>
+              <Routes>
+                <Route path="/projects/:id/wbs" element={<WbsPage />} />
+              </Routes>
+            </ApiProvider>
+          </QueryClientProvider>
+        </MemoryRouter>,
+      )
+      expect(await screen.findByText('03/11/2026')).toBeInTheDocument()
+      expect((await api.get('wbs', task.id)).startDate).toBe('2026-11-03')
+    } finally {
+      client.clear()
+      await api.dispose()
+    }
+  })
+  it.each(['issue', 'edit'])(
+    'opens summary action=%s on the selected authorized WBS and persists the risk',
+    async (action) => {
+      const api = createStubApi({
+        databaseName: `wbs-summary-${crypto.randomUUID()}`,
+      })
+      const task = (await api.list('wbs', { projectId: 'project-1' })).items[0]
+      if (action === 'edit')
+        await api.update('wbs', task.id, {
+          version: task.version,
+          issueRecords: [
+            {
+              id: 'existing',
+              title: 'Original risk',
+              kind: 'risk',
+              status: 'open',
+              responsibleId: null,
+              dueDate: null,
+              response: '',
+              documentIds: [],
+              relatedProcessIds: [],
+            },
+          ],
+        })
+      const client = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      })
+      try {
+        render(
+          <MemoryRouter
+            initialEntries={[
+              `/projects/project-1/wbs?selected=${task.id}&action=${action}`,
+            ]}
+          >
+            <QueryClientProvider client={client}>
+              <ApiProvider api={api}>
+                <Routes>
+                  <Route path="/projects/:id/wbs" element={<WbsPage />} />
+                </Routes>
+              </ApiProvider>
+            </QueryClientProvider>
+          </MemoryRouter>,
+        )
+        fireEvent.change(
+          await screen.findByRole('textbox', { name: /課題名/ }),
+          { target: { value: 'Summary risk' } },
+        )
+        fireEvent.change(screen.getByRole('combobox', { name: /課題の種別/ }), {
+          target: { value: 'risk' },
+        })
+        fireEvent.change(screen.getByRole('combobox', { name: /課題の状態/ }), {
+          target: { value: 'open' },
+        })
+        fireEvent.change(screen.getByLabelText('課題の期限'), {
+          target: { value: '2026-12-01' },
+        })
+        fireEvent.change(screen.getByRole('textbox', { name: '対応内容' }), {
+          target: { value: 'Check drawing' },
+        })
+        fireEvent.click(screen.getByRole('button', { name: 'タスクを保存' }))
+        await waitFor(async () =>
+          expect((await api.get('wbs', task.id)).issueRecords).toContainEqual(
+            expect.objectContaining({
+              title: 'Summary risk',
+              kind: 'risk',
+              dueDate: '2026-12-01',
+              response: 'Check drawing',
+            }),
+          ),
+        )
+      } finally {
+        client.clear()
+        await api.dispose()
+      }
+    },
+  )
+  it('keeps unscheduled tasks and saves a zero progress value with evidence', async () => {
+    const task = {
+      id: 'w1',
+      version: 1,
+      projectId: 'project',
+      name: 'Unscheduled',
+      names: { ja: '日程未設定のタスク', en: 'Unscheduled' },
+      code: '1',
+      parentId: null,
+      order: 0,
+      kind: 'task',
+      status: 'open',
+      startDate: null,
+      endDate: null,
+      progress: null,
+      processIds: [],
+      assigneeIds: [],
+      comments: [],
+      progressBasis: '',
+      numberingPolicy: 'preserve',
+      warnings: [
+        {
+          code: 'milestone-delay',
+          names: { ja: '承認日が未設定です', en: 'Approval date missing' },
+        },
+      ],
+    }
+    const update = vi
+      .fn()
+      .mockResolvedValue({ ...task, version: 2, progress: 0 })
+    const api = {
+      list: vi.fn(async (resource: string) => ({
+        items: resource === 'wbs' ? [task] : [],
+      })),
+      get: vi.fn().mockResolvedValue({
+        id: 'project',
+        startDate: '2026-11-01',
+        endDate: '2026-11-30',
+      }),
+      getWbsMetadata: vi.fn().mockResolvedValue({
+        canCreate: true,
+        canEdit: true,
+        mode: 'separate',
+        numberingPolicy: 'preserve',
+        progressPolicy: 'manual',
+        defaults: {
+          kind: 'task',
+          status: 'open',
+          progress: null,
+          effort: null,
+          numberingPolicy: 'preserve',
+          progressPolicy: 'manual',
+        },
+        assignees: [],
+        kinds: [],
+        issueStatuses: [
+          { code: 'open', names: { ja: '未対応', en: 'Open' } },
+          { code: 'resolved', names: { ja: '解決済み', en: 'Resolved' } },
+        ],
+      }),
+      getSession: vi.fn().mockResolvedValue({
+        user: { id: 'user', name: 'User', roles: ['employee'] },
+      }),
+      getPreferences: vi.fn().mockResolvedValue({ timeZone: 'Asia/Tokyo' }),
+      update,
+    } as unknown as WorkspaceApi
+    render(
+      <MemoryRouter initialEntries={['/projects/project/wbs']}>
+        <QueryClientProvider
+          client={
+            new QueryClient({ defaultOptions: { queries: { retry: false } } })
+          }
+        >
+          <ApiProvider api={api}>
+            <Routes>
+              <Route path="/projects/:id/wbs" element={<WbsPage />} />
+            </Routes>
+          </ApiProvider>
+        </QueryClientProvider>
+      </MemoryRouter>,
+    )
+    expect(
+      await screen.findByRole('checkbox', {
+        name: '1 日程未設定のタスクを選択',
+      }),
+    ).toBeInTheDocument()
+    expect(screen.getByText('承認日が未設定です')).toBeInTheDocument()
+    fireEvent.click(await screen.findByRole('button', { name: '1' }))
+    fireEvent.click(screen.getByRole('button', { name: '進捗根拠' }))
+    fireEvent.change(screen.getByLabelText('進捗率（%）'), {
+      target: { value: '0' },
+    })
+    fireEvent.change(screen.getByRole('textbox', { name: '進捗根拠' }), {
+      target: { value: 'No work yet' },
+    })
+    fireEvent.change(screen.getByLabelText('実績値'), {
+      target: { value: '0' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '課題を追加' }))
+    fireEvent.change(screen.getByRole('textbox', { name: '課題名' }), {
+      target: { value: 'Review evidence' },
+    })
+    fireEvent.change(screen.getByRole('combobox', { name: /課題の状態/ }), {
+      target: { value: 'open' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'タスクを保存' }))
+    await waitFor(() => expect(update).toHaveBeenCalled())
+    expect(update.mock.calls[0][2]).toMatchObject({
+      progress: 0,
+      progressBasis: 'No work yet',
+      actualValue: 0,
+      version: 1,
+      issueRecords: [
+        { title: 'Review evidence', status: 'open', responsibleId: null },
+      ],
+    })
+  })
+})

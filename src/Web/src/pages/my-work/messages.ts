@@ -1,0 +1,31 @@
+export const namespace = 'myWork'
+export const ja = {
+  title: '自分の作業',
+  assigned: '担当案件',
+  draft: '編集中',
+  edited: '最近編集',
+  viewed: '最近閲覧',
+  name: '対象',
+  project: '案件',
+  updated: '更新日時',
+  loading: '読み込み中',
+  empty: '該当なし',
+  denied: 'この対象を開けません',
+  retry: '再試行',
+  open: '開く',
+}
+export const en = {
+  title: 'My work',
+  assigned: 'Assigned projects',
+  draft: 'Drafts',
+  edited: 'Recently edited',
+  viewed: 'Recently viewed',
+  name: 'Item',
+  project: 'Project',
+  updated: 'Updated',
+  loading: 'Loading',
+  empty: 'No matches',
+  denied: 'This item cannot be opened',
+  retry: 'Retry',
+  open: 'Open',
+}

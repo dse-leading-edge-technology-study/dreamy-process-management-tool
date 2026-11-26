@@ -1,0 +1,62 @@
+.panel {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.inputGroup {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.form {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+}
+.file {
+  display: grid;
+  gap: 6px;
+  color: var(--text);
+  font-size: 0.875rem;
+}
+.file input {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px;
+  max-width: 100%;
+  background: var(--surface);
+  color: var(--text);
+}
+.file input::file-selector-button {
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 6px 12px;
+  margin-inline-end: 10px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+.file input:focus-visible {
+  outline: 3px solid var(--primary);
+  outline-offset: 2px;
+}
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.link {
+  color: var(--primary);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.error {
+  color: var(--color-danger-text, var(--text));
+}
+.note {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
