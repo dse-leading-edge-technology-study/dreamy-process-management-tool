@@ -5,6 +5,7 @@ import {
   isRouteErrorResponse,
   useRouteError,
 } from 'react-router-dom'
+import type { ContextType } from 'react'
 import { AppLayout } from './AppLayout'
 import { registerNamespace, useTranslation } from '../shared/i18n'
 import { Button, ErrorState } from '../shared/ui'
@@ -69,6 +70,30 @@ function RouteFailure() {
   )
 }
 
+async function loadProcessRoute(detail = false) {
+  const [page, { ProcessDocumentsContext }, { DocumentsPanel }] =
+    await Promise.all([
+      detail
+        ? import('../pages/process-detail/ProcessDetailPage')
+        : import('../pages/processes/ProcessesPage'),
+      import('../features/processes/ProcessDetail'),
+      import('../features/documents/DocumentsPanel'),
+    ])
+  const Page = page.default
+  const renderDocuments: NonNullable<
+    ContextType<typeof ProcessDocumentsContext>
+  > = (props) => <DocumentsPanel {...props} />
+  return {
+    Component: function ProcessRoute() {
+      return (
+        <ProcessDocumentsContext.Provider value={renderDocuments}>
+          <Page />
+        </ProcessDocumentsContext.Provider>
+      )
+    },
+  }
+}
+
 export const router = createBrowserRouter([
   {
     path: '/sign-in',
@@ -111,28 +136,19 @@ export const router = createBrowserRouter([
       },
       {
         path: 'projects/:id/processes',
-        lazy: async () => ({
-          Component: (await import('../pages/processes/ProcessesPage')).default,
-        }),
+        lazy: () => loadProcessRoute(),
       },
       {
         path: 'projects/:id/gantt',
-        lazy: async () => ({
-          Component: (await import('../pages/processes/ProcessesPage')).default,
-        }),
+        lazy: () => loadProcessRoute(),
       },
       {
         path: 'projects/:id/processes/:processId',
-        lazy: async () => ({
-          Component: (await import('../pages/process-detail/ProcessDetailPage'))
-            .default,
-        }),
+        lazy: () => loadProcessRoute(true),
       },
       {
         path: 'cross-projects/gantt',
-        lazy: async () => ({
-          Component: (await import('../pages/processes/ProcessesPage')).default,
-        }),
+        lazy: () => loadProcessRoute(),
       },
       {
         path: 'projects/:id/generation',
