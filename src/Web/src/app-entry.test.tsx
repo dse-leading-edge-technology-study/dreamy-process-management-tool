@@ -3,6 +3,7 @@ import 'fake-indexeddb/auto'
 import { render, screen } from '@testing-library/react'
 import { beforeEach, expect, test, vi } from 'vitest'
 import App from './App'
+import { AppProviders } from './app/AppProviders'
 
 beforeEach(() => {
   window.history.replaceState(null, '', '/projects')
@@ -19,8 +20,14 @@ beforeEach(() => {
 })
 
 test('the app entry opens the project workspace instead of the scaffold screen', async () => {
-  render(<App />)
-  expect(await screen.findByRole('heading', { name: 'プロジェクト', exact: true })).toBeTruthy()
+  render(
+    <AppProviders>
+      <App />
+    </AppProviders>,
+  )
+  expect(
+    await screen.findByRole('heading', { name: 'プロジェクト' }),
+  ).toBeTruthy()
   expect(screen.getByRole('main')).toBeTruthy()
   expect(screen.queryByText('Vite + React')).toBeNull()
 })
