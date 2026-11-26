@@ -15,14 +15,35 @@ registerNamespace('routing', {
     unavailable: 'ページを開けませんでした',
     projects: 'プロジェクト一覧へ',
     retry: '再読み込み',
+    loading: '読み込み中',
   },
   en: {
     notFound: 'Page not found',
     unavailable: 'Unable to open this page',
     projects: 'Go to projects',
     retry: 'Reload',
+    loading: 'Loading',
   },
 })
+
+function RoutePending() {
+  const { t } = useTranslation('routing')
+  return (
+    <main>
+      <p role="status">{t('loading')}</p>
+    </main>
+  )
+}
+
+function ProjectsRedirect() {
+  const { t } = useTranslation('routing')
+  return (
+    <>
+      <Navigate to="/projects" replace />
+      <p role="status">{t('loading')}</p>
+    </>
+  )
+}
 
 function RouteFailure() {
   const error = useRouteError()
@@ -55,13 +76,15 @@ export const router = createBrowserRouter([
       Component: (await import('../pages/sign-in/SignInPage')).default,
     }),
     errorElement: <RouteFailure />,
+    HydrateFallback: RoutePending,
   },
   {
     path: '/',
     element: <AppLayout />,
     errorElement: <RouteFailure />,
+    HydrateFallback: RoutePending,
     children: [
-      { index: true, element: <Navigate to="/projects" replace /> },
+      { index: true, element: <ProjectsRedirect /> },
       {
         path: 'projects',
         lazy: async () => ({
