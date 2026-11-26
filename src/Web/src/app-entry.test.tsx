@@ -25,6 +25,7 @@ test('the app entry opens the project workspace instead of the scaffold screen',
       <App />
     </AppProviders>,
   )
+  expect(screen.getByRole('status').textContent).toBe('読み込み中')
   expect(
     await screen.findByRole('heading', { name: 'プロジェクト' }),
   ).toBeTruthy()
