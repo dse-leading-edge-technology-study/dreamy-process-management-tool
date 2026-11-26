@@ -1,0 +1,172 @@
+.viewport {
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  position: relative;
+  font-variant-numeric: tabular-nums;
+}
+.axis {
+  height: 40px;
+  display: flex;
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  background: var(--surface-subtle);
+  border-bottom: 1px solid var(--border);
+}
+.corner {
+  width: 240px;
+  flex-shrink: 0;
+  position: sticky;
+  left: 0;
+  z-index: 6;
+  padding: 10px 14px;
+  border-right: 1px solid var(--border);
+  background: var(--surface-subtle);
+  font-weight: 650;
+}
+.axisDays {
+  position: relative;
+}
+.axisDay {
+  position: absolute;
+  top: 0;
+  height: 40px;
+  border-right: 1px solid var(--border);
+  padding: 10px 3px;
+  white-space: nowrap;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+.axisDay[data-holiday='true'] {
+  background: var(--surface-subtle);
+}
+.body {
+  position: relative;
+}
+.featureOverlay {
+  position: absolute;
+  inset-block: 0;
+  pointer-events: none;
+  z-index: 4;
+}
+.row {
+  position: absolute;
+  display: flex;
+  border-bottom: 1px solid var(--border);
+}
+.row:nth-child(even) {
+  background: var(--surface-subtle);
+}
+.row[data-selected='true'] {
+  background: var(--selected);
+}
+.row[data-group='true'],
+.row[data-group='true'] .label {
+  background: var(--surface-subtle);
+}
+.label strong {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 0.85rem;
+}
+.progressFill {
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  background: currentColor;
+  opacity: 0.2;
+  pointer-events: none;
+}
+.label {
+  position: sticky;
+  left: 0;
+  width: 240px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+  z-index: 3;
+}
+.row[data-selected='true'] .label {
+  background: var(--selected);
+}
+.label button {
+  color: var(--text);
+  background: none;
+  border: 0;
+  padding: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+.label button:disabled {
+  opacity: 1;
+}
+.track {
+  position: relative;
+  overflow: hidden;
+}
+.holiday {
+  position: absolute;
+  inset-block: 0;
+  background: var(--surface-subtle);
+  opacity: 0.75;
+  pointer-events: none;
+}
+.bar {
+  display: flex;
+  position: absolute;
+  top: 8px;
+  height: 24px;
+  border-radius: 4px;
+  background: var(--bar-color, var(--primary));
+  color: var(--primary-text);
+  box-shadow: 0 1px 2px #0002;
+  min-width: 4px;
+}
+.bar[data-status='completed'] {
+  background: var(--success);
+  color: var(--surface);
+}
+.barLabel {
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 1px 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  font-size: 0.8rem;
+  cursor: grab;
+  touch-action: pan-y;
+}
+.handle {
+  width: 8px;
+  flex-shrink: 0;
+  border: 0;
+  background: #ffffff33;
+  cursor: ew-resize;
+  touch-action: pan-y;
+  border-radius: inherit;
+}
+.handle:focus-visible {
+  width: 16px;
+}
+.milestone {
+  position: absolute;
+  top: 6px;
+  color: var(--warning);
+  font-size: 20px;
+  transform: translateX(-50%);
+  text-shadow: 0 1px var(--surface);
+}

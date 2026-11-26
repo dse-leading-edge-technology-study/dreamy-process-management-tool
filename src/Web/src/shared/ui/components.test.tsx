@@ -1,0 +1,325 @@
+import { fireEvent, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it, vi } from 'vitest'
+import {
+  Button,
+  Card,
+  CheckboxField,
+  ConfirmDialog,
+  DataTable,
+  Drawer,
+  EmptyState,
+  ErrorState,
+  Field,
+  IconButton,
+  PageHeader,
+  SelectField,
+  StatusBadge,
+  TextAreaField,
+  Toolbar,
+} from './index'
+
+describe('controlled foundation components', () => {
+  it('supports native selects and labelled text/checkbox values', async () => {
+    const select = vi.fn(),
+      text = vi.fn(),
+      check = vi.fn()
+    render(
+      <>
+        <SelectField
+          native
+          label="Language"
+          name="locale"
+          value="ja"
+          onChange={select}
+          options={[
+            { value: 'ja', label: '日本語' },
+            { value: 'en', label: 'English' },
+          ]}
+        />
+        <TextAreaField
+          label="Notes"
+          value=""
+          onChange={text}
+          error="Missing"
+          required
+        />
+        <CheckboxField label="Enabled" checked={false} onChange={check} />
+      </>,
+    )
+    await userEvent.selectOptions(screen.getByLabelText('Language'), 'en')
+    await userEvent.type(screen.getByRole('textbox', { name: 'Notes' }), 'x')
+    await userEvent.click(screen.getByLabelText('Enabled'))
+    expect(select).toHaveBeenCalledWith('en')
+    expect(text).toHaveBeenCalledWith('x')
+    expect(check).toHaveBeenCalledWith(true)
+    expect(
+      screen.getByRole('textbox', { name: 'Notes' }),
+    ).toHaveAccessibleDescription('Missing')
+  })
+  it('sorts numerically, toggles visible selection, and invokes a semantic row action', async () => {
+    const select = vi.fn(),
+      click = vi.fn()
+    const rows = [
+      { id: 'a', name: 'A', amount: 10 },
+      { id: 'b', name: 'B', amount: 2 },
+    ]
+    render(
+      <DataTable
+        rows={rows}
+        rowKey={(row) => row.id}
+        columns={[
+          { key: 'name', label: 'Name', render: (row) => row.name },
+          { key: 'amount', label: 'Amount', sortable: true },
+        ]}
+        selectedIds={['a', 'hidden']}
+        onSelectionChange={select}
+        onRowClick={click}
+        caption="Records"
+      />,
+    )
+    await userEvent.click(screen.getByRole('button', { name: /Amount/ }))
+    expect(
+      within(screen.getAllByRole('row')[1]).getByRole('button', { name: 'B' }),
+    ).toBeVisible()
+    await userEvent.click(screen.getByRole('checkbox', { name: 'すべて選択' }))
+    expect(select).toHaveBeenLastCalledWith(['a', 'hidden', 'b'])
+    await userEvent.click(screen.getByRole('checkbox', { name: 'aを選択' }))
+    expect(select).toHaveBeenLastCalledWith(['hidden'])
+    await userEvent.click(screen.getByRole('button', { name: 'A' }))
+    expect(click).toHaveBeenCalledWith(rows[0])
+    await userEvent.click(screen.getByRole('button', { name: /Amount/ }))
+    expect(
+      within(screen.getAllByRole('row')[1]).getByRole('button', { name: 'A' }),
+    ).toBeVisible()
+  })
+  it('deselects all while preserving offscreen selections and renders empty tables', async () => {
+    const change = vi.fn()
+    const { rerender } = render(
+      <DataTable
+        rows={[{ id: 'a' }]}
+        rowKey={(row) => row.id}
+        columns={[{ key: 'id', label: 'ID' }]}
+        selectedIds={['a', 'hidden']}
+        onSelectionChange={change}
+      />,
+    )
+    await userEvent.click(screen.getByRole('checkbox', { name: 'すべて選択' }))
+    expect(change).toHaveBeenCalledWith(['hidden'])
+    rerender(
+      <DataTable
+        rows={[]}
+        rowKey={(row: { id: string }) => row.id}
+        columns={[{ key: 'id', label: 'ID' }]}
+      />,
+    )
+    expect(screen.getByRole('status')).toHaveTextContent(
+      '該当するデータがありません',
+    )
+  })
+  it('uses supplied row labels for accessible selection without changing selected IDs', async () => {
+    const change = vi.fn()
+    const rows = [{ id: 'opaque-1', name: 'Readable name' }]
+    render(
+      <DataTable
+        rows={rows}
+        rowKey={(row) => row.id}
+        rowLabel={(row) => row.name}
+        columns={[{ key: 'name', label: 'Name' }]}
+        onSelectionChange={change}
+      />,
+    )
+    await userEvent.click(
+      screen.getByRole('checkbox', { name: 'Readable nameを選択' }),
+    )
+    expect(change).toHaveBeenCalledWith(['opaque-1'])
+    expect(
+      screen.queryByRole('checkbox', { name: 'opaque-1を選択' }),
+    ).not.toBeInTheDocument()
+  })
+  it('dismisses a clean drawer and prevents dismissing a pending confirmation', async () => {
+    const close = vi.fn(),
+      confirm = vi.fn()
+    const { rerender } = render(
+      <Drawer
+        title="Details"
+        open
+        onClose={close}
+        footer={<Button>Save</Button>}
+      >
+        Content
+      </Drawer>,
+    )
+    await userEvent.click(screen.getByRole('button', { name: '閉じる' }))
+    expect(close).toHaveBeenCalledOnce()
+    rerender(
+      <ConfirmDialog
+        title="Delete"
+        open
+        onClose={close}
+        onConfirm={confirm}
+        pending
+      >
+        Record
+      </ConfirmDialog>,
+    )
+    await userEvent.keyboard('{Escape}')
+    expect(close).toHaveBeenCalledOnce()
+    expect(screen.getByRole('button', { name: '確認' })).toBeDisabled()
+    rerender(
+      <ConfirmDialog title="Delete" open onClose={close} onConfirm={confirm}>
+        Record
+      </ConfirmDialog>,
+    )
+    await userEvent.click(screen.getByRole('button', { name: '確認' }))
+    expect(confirm).toHaveBeenCalledOnce()
+  })
+  it('provides states, badges, names, and composed page regions without product copy', async () => {
+    const retry = vi.fn()
+    render(
+      <>
+        <PageHeader
+          title="Work"
+          subtitle="Project"
+          actions={<IconButton label="Add">+</IconButton>}
+        >
+          <Toolbar>
+            <Button size="compact">Filter</Button>
+          </Toolbar>
+        </PageHeader>
+        <Card
+          title="Summary"
+          actions={<Button size="standard">Refresh</Button>}
+        >
+          <StatusBadge status="completed" />
+          <StatusBadge status="warning" />
+          <StatusBadge status="failed" />
+          <StatusBadge status="custom" label="Custom" />
+        </Card>
+        <EmptyState description="Nothing" action={<Button>Create</Button>} />
+        <ErrorState onRetry={retry} />
+      </>,
+    )
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Work')
+    expect(screen.getByRole('button', { name: 'Add' })).toBeVisible()
+    await userEvent.click(screen.getByRole('button', { name: '再試行' }))
+    expect(retry).toHaveBeenCalledOnce()
+    expect(screen.getByText('完了')).toBeVisible()
+    expect(screen.getByText('Custom')).toBeVisible()
+  })
+  it('respects disabled options and preserves labels/errors in native and Aria selectors', async () => {
+    const change = vi.fn()
+    render(
+      <>
+        <SelectField
+          native
+          id="native"
+          required
+          label="Type"
+          error="Choose a type"
+          value=""
+          onChange={change}
+          placeholder="Choose"
+          options={[{ value: 'a', label: 'A', disabled: true }]}
+        />
+        <SelectField
+          label="Kind"
+          value="b"
+          onChange={change}
+          error="Invalid kind"
+          options={[
+            { value: 'a', label: 'A', disabled: true },
+            { value: 'b', label: 'B' },
+          ]}
+        />
+        <Field
+          id="fixed"
+          label="Date"
+          type="date"
+          value="2026-11-03"
+          onChange={change}
+          required
+          disabled
+        />
+        <TextAreaField
+          id="notes"
+          label="Read only"
+          value="Note"
+          onChange={change}
+          readOnly
+        />
+      </>,
+    )
+    expect(
+      screen.getByRole('combobox', { name: 'Type' }),
+    ).toHaveAccessibleDescription('Choose a type')
+    expect(screen.getByRole('option', { name: 'A' })).toBeDisabled()
+    expect(screen.getByLabelText(/Date/)).toBeDisabled()
+    await userEvent.click(screen.getByRole('button', { name: /Kind/ }))
+    expect(
+      within(screen.getByRole('listbox')).getByRole('option', { name: 'A' }),
+    ).toHaveAttribute('aria-disabled', 'true')
+    await userEvent.keyboard('{Escape}')
+    expect(
+      screen.getByRole('button', { name: /Kind/ }),
+    ).toHaveAccessibleDescription('Invalid kind')
+  })
+  it('synchronizes pane scroll and sorts nullable derived values without losing table semantics', async () => {
+    const scroll = vi.fn()
+    const { container } = render(
+      <DataTable
+        scrollTop={50}
+        scrollLeft={30}
+        onScrollChange={scroll}
+        rows={[
+          { id: 'a', value: null },
+          { id: 'b', value: '10' },
+          { id: 'c', value: '2' },
+        ]}
+        rowKey={(row) => row.id}
+        columns={[
+          {
+            key: 'value',
+            label: 'Value',
+            sortable: true,
+            sortValue: (row) => row.value,
+          },
+          { key: 'id', label: 'ID' },
+        ]}
+      />,
+    )
+    const viewport = container.firstElementChild as HTMLElement
+    expect(viewport.scrollTop).toBe(50)
+    expect(viewport.scrollLeft).toBe(30)
+    fireEvent.scroll(viewport, { target: { scrollTop: 100, scrollLeft: 60 } })
+    expect(scroll).toHaveBeenCalledWith({ scrollTop: 100, scrollLeft: 60 })
+    await userEvent.click(screen.getByRole('button', { name: /Value/ }))
+    expect(screen.getAllByRole('row')[1]).toHaveTextContent('a')
+    await userEvent.click(screen.getByRole('button', { name: /Value/ }))
+    expect(screen.getAllByRole('row')[1]).toHaveTextContent('10')
+  })
+  it('handles escape dismissal and custom state recovery slots', async () => {
+    const close = vi.fn()
+    const { rerender } = render(
+      <ConfirmDialog title="Confirm" open onClose={close} onConfirm={() => {}}>
+        Question
+      </ConfirmDialog>,
+    )
+    await userEvent.keyboard('{Escape}')
+    expect(close).toHaveBeenCalledOnce()
+    rerender(
+      <>
+        <EmptyState title="Empty" />
+        <ErrorState
+          title="Failure"
+          description="Unavailable"
+          action={<Button>Restore</Button>}
+        />
+        <Card>Content</Card>
+        <PageHeader title="Title" />
+      </>,
+    )
+    expect(screen.getByRole('alert')).toHaveTextContent('Unavailable')
+    expect(screen.getByRole('button', { name: 'Restore' })).toBeVisible()
+  })
+})
