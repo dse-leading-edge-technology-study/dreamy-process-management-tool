@@ -1,9 +1,26 @@
 // @vitest-environment jsdom
 import 'fake-indexeddb/auto'
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import { beforeEach, expect, test, vi } from 'vitest'
 import App from './App'
 import { AppProviders } from './app/AppProviders'
+import { router } from './app/router'
+
+interface DocumentProps {
+  projectId: string
+  processId?: string
+  readOnly?: boolean
+}
+
+const documentRender = vi.hoisted(() => vi.fn<(props: DocumentProps) => void>())
+
+vi.mock('./features/documents/DocumentsPanel', () => {
+  function DocumentsPanel(props: DocumentProps) {
+    documentRender(props)
+    return <p>Connected process documents</p>
+  }
+  return { DocumentsPanel, default: DocumentsPanel }
+})
 
 beforeEach(() => {
   window.history.replaceState(null, '', '/projects')
@@ -31,4 +48,21 @@ test('the app entry opens the project workspace instead of the scaffold screen',
   ).toBeTruthy()
   expect(screen.getByRole('main')).toBeTruthy()
   expect(screen.queryByText('Vite + React')).toBeNull()
+})
+
+test('the process route connects the shared documents panel with its scope and permissions', async () => {
+  render(
+    <AppProviders>
+      <App />
+    </AppProviders>,
+  )
+  await act(() => router.navigate('/projects/project-1/processes/process-1-5'))
+  expect(await screen.findByRole('heading', { name: '工程詳細' })).toBeTruthy()
+  expect(await screen.findByText('PJ-2026-001-5 引渡し')).toBeTruthy()
+  expect(await screen.findByText('Connected process documents')).toBeTruthy()
+  expect(documentRender).toHaveBeenCalledWith({
+    projectId: 'project-1',
+    processId: 'process-1-5',
+    readOnly: false,
+  })
 })
