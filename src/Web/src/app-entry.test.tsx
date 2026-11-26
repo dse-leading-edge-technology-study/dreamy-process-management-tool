@@ -68,3 +68,35 @@ test('the process route connects the shared documents panel with its scope and p
     onBack: expect.any(Function),
   })
 })
+
+test.each([
+  '/cross-projects/gantt',
+  '/cross-projects/gantt?projects=project-1',
+  '/cross-projects/gantt?projects=project-1,project-1',
+])('cross-project selection returns to projects for %s', async (target) => {
+  render(
+    <AppProviders>
+      <App />
+    </AppProviders>,
+  )
+  await act(() => router.navigate(target))
+  expect(
+    await screen.findByRole('heading', { name: 'プロジェクト' }),
+  ).toBeTruthy()
+  expect(router.state.location.pathname).toBe('/projects')
+})
+
+test('two distinct project selections open the cross-project workspace', async () => {
+  render(
+    <AppProviders>
+      <App />
+    </AppProviders>,
+  )
+  await act(() =>
+    router.navigate('/cross-projects/gantt?projects=project-1,project-2'),
+  )
+  expect(
+    await screen.findByRole('heading', { name: '工程一覧・ガント' }),
+  ).toBeTruthy()
+  expect(router.state.location.pathname).toBe('/cross-projects/gantt')
+})
