@@ -47,8 +47,8 @@ Web の URL は Aspire の出力またはダッシュボードで確認してく
 Web の型検査、lint、テスト、ビルドと、.NET ソリューションのビルド・テストを実行します。主要なページ間操作は Playwright でも確認します。テスト用データの初期化や失敗シナリオは、製品画面の操作として公開しません。
 
 ```powershell
-dotnet build ProcessManagement.slnx
-dotnet test ProcessManagement.slnx
+dotnet build ProcessManagement.slnx --configuration Release
+dotnet test ProcessManagement.slnx --configuration Release
 Set-Location src\Web
 npm run typecheck
 npm run format
