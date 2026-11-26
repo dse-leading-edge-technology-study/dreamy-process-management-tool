@@ -73,6 +73,14 @@ test('a schedule proposal changes canonical dates only after approval and surviv
     .toBe(true)
   await shot('approved-with-focus')
 
+  await page.goto('/projects/project-1/versions')
+  const approvedVersion = page.getByRole('row').filter({
+    has: page.getByRole('link', { name: 'Workspace User', exact: true }),
+  })
+  await expect(approvedVersion).toBeVisible()
+  await expect(approvedVersion.getByRole('cell').nth(5)).not.toHaveText('—')
+  await shot('approved-version-metadata')
+
   await page.goto('/projects/project-1/processes')
   await page.reload()
   await expect(deliveryRow(page).getByRole('cell').nth(5)).toHaveText(
