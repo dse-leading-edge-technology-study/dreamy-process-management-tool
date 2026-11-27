@@ -1,0 +1,513 @@
+import { useEffect, useRef, useState } from 'react'
+import { useMutation, useQuery } from '@tanstack/react-query'
+import { Link, useParams } from 'react-router-dom'
+import {
+  useApi,
+  useCollection,
+  usePreferences,
+  useSavePreferences,
+  useSession,
+  type Preferences,
+  type Wbs,
+} from '../../shared/api'
+import { useTranslation } from '../../shared/i18n'
+import { useDisplayPreferences } from '../../shared/hooks'
+import {
+  Button,
+  Card,
+  CheckboxField,
+  DataTable,
+  Dialog,
+  EmptyState,
+  ErrorState,
+  PageHeader,
+  StatusBadge,
+  Toolbar,
+} from '../../shared/ui'
+import { namespace } from './messages'
+import styles from './summary.module.css'
+
+type SummaryIssueRow = {
+  id: string
+  task: Wbs
+  record?: NonNullable<Wbs['issueRecords']>[number]
+}
+
+export default function SummaryPage() {
+  const { id } = useParams()
+  const api = useApi()
+  const { t, i18n } = useTranslation(namespace)
+  const locale = i18n.resolvedLanguage === 'en' ? 'en' : 'ja'
+  const preferences = usePreferences()
+  const display = useDisplayPreferences()
+  const session = useSession()
+  const savePreferences = useSavePreferences()
+  const summary = useQuery({
+    queryKey: ['workspace', 'project-summary', id],
+    queryFn: ({ signal }) => api.getProjectSummary(id!, signal),
+    enabled: Boolean(id),
+  })
+  const processes = useCollection('processes', { projectId: id, limit: 10000 })
+  const wbs = useCollection('wbs', { projectId: id, limit: 10000 })
+  const alerts = useCollection('alerts', { projectId: id, limit: 10000 })
+  const [configuration, setConfiguration] = useState<Preferences | null>(null)
+  const [collapsed, setCollapsed] = useState(false)
+  const [warningsCollapsed, setWarningsCollapsed] = useState(false)
+  const exportController = useRef<AbortController | null>(null)
+  useEffect(() => () => exportController.current?.abort(), [])
+  const exportFile = useMutation({
+    mutationFn: async ({
+      format,
+      idempotencyKey,
+    }: {
+      format: 'pdf' | 'xlsx'
+      idempotencyKey: string
+    }) => {
+      if (!summary.data || !processes.data || !wbs.data || !alerts.data)
+        throw new Error('Summary unavailable')
+      const { exportSummary, decodeDownload, downloadFile } =
+        await import('../../features/documents/exports')
+      const { waitForJob } = await import('../../features/jobs/waitForJob')
+      const { collectAll } = await import('../../features/jobs/collectAll')
+      const controller = new AbortController()
+      exportController.current = controller
+      const complete = async (jobId: string) => {
+        const currentJob = await api.get('jobs', jobId, controller.signal)
+        if (currentJob.status === 'failed' || currentJob.status === 'unknown')
+          await api.retryJob(
+            currentJob.id,
+            currentJob.version,
+            crypto.randomUUID(),
+          )
+        await waitForJob(api, jobId, { signal: controller.signal })
+        controller.signal.throwIfAborted()
+        downloadFile(decodeDownload(await api.downloadJob(jobId)))
+      }
+      const receipt = await api.getOperationReceipt(idempotencyKey)
+      if (
+        receipt.status === 'accepted' &&
+        receipt.result &&
+        'format' in receipt.result
+      ) {
+        await complete(receipt.result.id)
+        return
+      }
+      if (receipt.status === 'unknown')
+        throw new Error('Export result is not yet available')
+      const current = await api.getProjectSummary(id!)
+      const [currentProcesses, currentWbs, currentAlerts] = await Promise.all([
+        collectAll(api, 'processes', { projectId: id }, controller.signal),
+        collectAll(api, 'wbs', { projectId: id }, controller.signal),
+        collectAll(api, 'alerts', { projectId: id }, controller.signal),
+      ])
+      const effort = (id: string) =>
+        current.metrics.find((metric) => metric.id === id)?.value ?? null
+      const file = await exportSummary(
+        current.project,
+        {
+          processes: currentProcesses.items,
+          wbs: currentWbs.items,
+          alerts: currentAlerts.items,
+          plannedEffort: effort('planned-effort'),
+          actualEffort: effort('actual-effort'),
+          remainingEffort: effort('remaining-effort'),
+        },
+        { locale, format, calculatedAt: current.calculatedAt },
+      )
+      const job = await api.createExport({
+        projectId: current.project.id,
+        name: `${current.project.code} ${t('title')}`,
+        format,
+        content: file.content,
+        contentEncoding: 'base64',
+        fileName: file.fileName,
+        mediaType: file.mediaType,
+        idempotencyKey,
+        locale,
+        calculatedAt: current.calculatedAt,
+        rowCount: currentProcesses.total,
+      })
+      await complete(job.id)
+    },
+    retry: false,
+  })
+  const pending =
+    summary.isPending ||
+    preferences.isPending ||
+    processes.isPending ||
+    wbs.isPending ||
+    alerts.isPending
+  const error =
+    summary.isError ||
+    preferences.isError ||
+    processes.isError ||
+    wbs.isError ||
+    alerts.isError
+  if (pending) return <EmptyState title={t('loading')} />
+  if (error || !summary.data || !preferences.data)
+    return (
+      <ErrorState
+        onRetry={() => {
+          void summary.refetch()
+          void preferences.refetch()
+          void processes.refetch()
+          void wbs.refetch()
+          void alerts.refetch()
+        }}
+      />
+    )
+  const project = summary.data.project
+  const base = `/projects/${encodeURIComponent(project.id)}`
+  const visibleWarnings = (alerts.data?.items ?? []).filter(
+    (alert) =>
+      alert.status !== 'resolved' &&
+      preferences.data!.summaryAlerts.includes(alert.type),
+  )
+  const metricOptions = summary.data.metrics.filter(
+    (metric) =>
+      metric.id !== 'remaining-effort' ||
+      alerts.data?.items.some(
+        (alert) => alert.type === 'missing-data' && alert.status !== 'resolved',
+      ),
+  )
+  const metricVisible = metricOptions.filter((metric) =>
+    preferences.data!.summaryMetrics.includes(metric.id),
+  )
+  const columns = [
+    {
+      key: 'name',
+      label: t('name'),
+      render: (item: Wbs) => (
+        <Link to={`${base}/wbs?selected=${encodeURIComponent(item.id)}`}>
+          {item.names[locale] || item.names.ja}
+        </Link>
+      ),
+    },
+    {
+      key: 'endDate',
+      label: t('date'),
+      render: (item: Wbs) =>
+        item.endDate ? display.formatDate(item.endDate) : '—',
+    },
+    {
+      key: 'status',
+      label: t('status'),
+      render: (item: Wbs) => (
+        <StatusBadge
+          status={item.status}
+          label={t(`wbsStatuses.${item.status}`)}
+        />
+      ),
+    },
+  ]
+  const issueRows = (wbs.data?.items ?? []).flatMap<SummaryIssueRow>((task) =>
+    task.issueRecords?.length
+      ? task.issueRecords.map((record) => ({
+          id: `${task.id}:${record.id}`,
+          task,
+          record,
+        }))
+      : task.kind === 'issue'
+        ? [{ id: task.id, task }]
+        : [],
+  )
+  const configurationDirty =
+    configuration !== null &&
+    (JSON.stringify(configuration.summaryMetrics) !==
+      JSON.stringify(preferences.data.summaryMetrics) ||
+      JSON.stringify(configuration.summaryAlerts) !==
+        JSON.stringify(preferences.data.summaryAlerts))
+  return (
+    <>
+      <PageHeader
+        title={project.names[locale] || project.names.ja}
+        subtitle={project.code}
+        actions={
+          <>
+            <Button
+              onClick={() => {
+                savePreferences.reset()
+                setConfiguration(preferences.data!)
+              }}
+            >
+              {t('configure')}
+            </Button>
+            <Button
+              disabled={exportFile.isPending}
+              pending={
+                exportFile.isPending && exportFile.variables?.format === 'pdf'
+              }
+              onClick={() =>
+                exportFile.mutate({
+                  format: 'pdf',
+                  idempotencyKey: crypto.randomUUID(),
+                })
+              }
+            >
+              {t('pdf')}
+            </Button>
+            <Button
+              disabled={exportFile.isPending}
+              pending={
+                exportFile.isPending && exportFile.variables?.format === 'xlsx'
+              }
+              onClick={() =>
+                exportFile.mutate({
+                  format: 'xlsx',
+                  idempotencyKey: crypto.randomUUID(),
+                })
+              }
+            >
+              {t('excel')}
+            </Button>
+          </>
+        }
+      >
+        <Toolbar>
+          {(['wbs', 'processes', 'gantt', 'capacity', 'versions'] as const).map(
+            (path) => (
+              <Link key={path} to={`${base}/${path}`}>
+                {t(path)}
+              </Link>
+            ),
+          )}
+        </Toolbar>
+      </PageHeader>
+      {exportFile.isError && (
+        <ErrorState
+          title={t('error')}
+          action={
+            <Button onClick={() => exportFile.mutate(exportFile.variables!)}>
+              {t('retry')}
+            </Button>
+          }
+        />
+      )}
+      <Card
+        title={t('indicators')}
+        actions={
+          <Button
+            variant="ghost"
+            aria-expanded={!collapsed}
+            onClick={() => setCollapsed(!collapsed)}
+          >
+            {t(collapsed ? 'indicators' : 'close')}
+          </Button>
+        }
+      >
+        {!collapsed && (
+          <dl className={styles.metrics}>
+            {metricVisible.map((metric) => (
+              <div key={metric.id}>
+                <dt>{metric.names[locale] || metric.names.ja}</dt>
+                <dd>
+                  {metric.value === null
+                    ? '—'
+                    : display.formatNumber(metric.value)}
+                  {metric.unit && <small> {metric.unit}</small>}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        )}
+      </Card>
+      <Card
+        title={t('warnings')}
+        actions={
+          <Button
+            variant="ghost"
+            aria-expanded={!warningsCollapsed}
+            onClick={() => setWarningsCollapsed(!warningsCollapsed)}
+          >
+            {t(warningsCollapsed ? 'warnings' : 'close')}
+          </Button>
+        }
+      >
+        {!warningsCollapsed &&
+          (visibleWarnings.length ? (
+            <ul className={styles.warnings}>
+              {visibleWarnings.map((alert) => (
+                <li key={alert.id}>
+                  <StatusBadge
+                    status={alert.severity}
+                    label={t(`alertTypes.${alert.type}`)}
+                  />
+                  <Link
+                    to={
+                      alert.processId
+                        ? `${base}/processes/${encodeURIComponent(alert.processId)}`
+                        : `/alerts?projectId=${encodeURIComponent(project.id)}&selected=${encodeURIComponent(alert.id)}`
+                    }
+                  >
+                    {alert.names[locale] || alert.names.ja || alert.message}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <EmptyState title={t('none')} />
+          ))}
+      </Card>
+      <div className={styles.sections}>
+        {(['milestone', 'issue'] as const).map((kind) => (
+          <Card
+            key={kind}
+            title={t(kind === 'milestone' ? 'milestones' : 'issues')}
+            actions={
+              kind === 'issue' &&
+              session.data?.user &&
+              !session.data.user.roles.includes('guest') ? (
+                <Link to={`${base}/wbs?action=issue`}>{t('addIssue')}</Link>
+              ) : undefined
+            }
+          >
+            {kind === 'milestone' ? (
+              <DataTable
+                columns={columns}
+                rows={(wbs.data?.items ?? []).filter(
+                  (item) => item.kind === 'milestone',
+                )}
+                rowKey={(item) => item.id}
+              />
+            ) : (
+              <DataTable
+                rows={issueRows}
+                rowKey={(item) => item.id}
+                columns={[
+                  {
+                    key: 'name',
+                    label: t('name'),
+                    render: (item) => (
+                      <Link
+                        to={`${base}/wbs?selected=${encodeURIComponent(item.task.id)}&action=edit`}
+                      >
+                        {item.record?.title ||
+                          item.task.names[locale] ||
+                          item.task.names.ja}
+                      </Link>
+                    ),
+                  },
+                  {
+                    key: 'kind',
+                    label: t('category'),
+                    render: (item) =>
+                      item.record?.kind
+                        ? t(`issueKind.${item.record.kind}`)
+                        : t('issueKind.issue'),
+                  },
+                  {
+                    key: 'dueDate',
+                    label: t('end'),
+                    render: (item) => {
+                      const date = item.record
+                        ? item.record.dueDate
+                        : item.task.endDate
+                      return date ? display.formatDate(date) : '—'
+                    },
+                  },
+                  {
+                    key: 'status',
+                    label: t('status'),
+                    render: (item) =>
+                      item.record ? (
+                        t(`issueStatus.${item.record.status}`)
+                      ) : (
+                        <StatusBadge status={item.task.status} />
+                      ),
+                  },
+                  {
+                    key: 'response',
+                    label: t('response'),
+                    render: (item) => item.record?.response || '—',
+                  },
+                ]}
+              />
+            )}
+          </Card>
+        ))}
+      </div>
+      <Dialog
+        title={t('configure')}
+        open={configuration !== null}
+        onClose={() => setConfiguration(null)}
+        dirty={configurationDirty}
+        footer={
+          <>
+            <Button
+              disabled={savePreferences.isPending}
+              onClick={() => setConfiguration(null)}
+            >
+              {t('cancel')}
+            </Button>
+            <Button
+              variant="primary"
+              pending={savePreferences.isPending}
+              disabled={!configurationDirty}
+              onClick={async () => {
+                if (!configuration) return
+                try {
+                  await savePreferences.mutateAsync({
+                    ...preferences.data!,
+                    summaryMetrics: configuration.summaryMetrics,
+                    summaryAlerts: configuration.summaryAlerts,
+                  })
+                  setConfiguration(null)
+                } catch {
+                  /* Keep the selected settings available for retry. */
+                }
+              }}
+            >
+              {t('save')}
+            </Button>
+          </>
+        }
+      >
+        {configuration && (
+          <>
+            <Card title={t('indicators')}>
+              {metricOptions.map((metric) => (
+                <CheckboxField
+                  key={metric.id}
+                  label={metric.names[locale] || metric.names.ja}
+                  checked={configuration.summaryMetrics.includes(metric.id)}
+                  onChange={(checked) =>
+                    setConfiguration({
+                      ...configuration,
+                      summaryMetrics: checked
+                        ? [...configuration.summaryMetrics, metric.id]
+                        : configuration.summaryMetrics.filter(
+                            (value) => value !== metric.id,
+                          ),
+                    })
+                  }
+                />
+              ))}
+            </Card>
+            <Card title={t('warnings')}>
+              {(
+                ['delay', 'overload', 'dependency', 'missing-data'] as const
+              ).map((type) => (
+                <CheckboxField
+                  key={type}
+                  label={t(`alertTypes.${type}`)}
+                  checked={configuration.summaryAlerts.includes(type)}
+                  onChange={(checked) =>
+                    setConfiguration({
+                      ...configuration,
+                      summaryAlerts: checked
+                        ? [...configuration.summaryAlerts, type]
+                        : configuration.summaryAlerts.filter(
+                            (value) => value !== type,
+                          ),
+                    })
+                  }
+                />
+              ))}
+            </Card>
+            {savePreferences.isError && <ErrorState />}
+          </>
+        )}
+      </Dialog>
+    </>
+  )
+}

@@ -1,0 +1,41 @@
+.metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4) var(--space-8);
+  margin: 0;
+}
+.metrics div {
+  min-width: 7rem;
+}
+.metrics dt {
+  color: var(--color-text-muted);
+  font-size: 0.8rem;
+}
+.metrics dd {
+  margin: 0.25rem 0 0;
+  font-size: 1.4rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.metrics small {
+  color: var(--color-text-muted);
+  font-size: 0.8rem;
+  font-weight: 400;
+}
+.warnings {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.warnings li {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+.sections {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
+  gap: 0.75rem;
+}

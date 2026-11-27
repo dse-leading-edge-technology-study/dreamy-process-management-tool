@@ -1,0 +1,28 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  gap: var(--space-3, 12px);
+}
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4, 16px);
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: var(--space-4, 16px);
+}
+.mapping {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md, 8px);
+  padding: var(--space-3, 12px);
+  margin-block: var(--space-3, 12px);
+}
+.form pre {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  max-height: 240px;
+  overflow: auto;
+}

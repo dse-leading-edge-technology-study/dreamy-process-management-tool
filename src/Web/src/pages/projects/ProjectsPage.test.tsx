@@ -1,0 +1,357 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ApiProvider } from '../../shared/api'
+import { createStubApi } from '../../shared/api/stub'
+import ProjectsPage from './ProjectsPage'
+import { i18n, registerNamespace } from '../../shared/i18n'
+import { namespace, ja, en } from './messages'
+
+const clients: ReturnType<typeof createStubApi>[] = []
+beforeEach(async () => {
+  registerNamespace(namespace, { ja, en })
+  await i18n.changeLanguage('ja')
+})
+afterEach(async () => {
+  for (const api of clients.splice(0)) await api.dispose()
+})
+function Destination() {
+  const location = useLocation()
+  return (
+    <p>
+      {location.pathname}
+      {location.search}
+    </p>
+  )
+}
+function setup(
+  entry = '/projects',
+  api = createStubApi({
+    databaseName: crypto.randomUUID(),
+    scenario: { projectIds: ['project-1', 'project-2'] },
+  }),
+) {
+  clients.push(api)
+  const list = vi.spyOn(api, 'list')
+  const query = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  render(
+    <QueryClientProvider client={query}>
+      <ApiProvider api={api}>
+        <MemoryRouter initialEntries={[entry]}>
+          <Routes>
+            <Route path="/projects" element={<ProjectsPage />} />
+            <Route path="*" element={<Destination />} />
+          </Routes>
+        </MemoryRouter>
+      </ApiProvider>
+    </QueryClientProvider>,
+  )
+  return { api, list, query }
+}
+describe('project list controls', () => {
+  it('creates and reloads a project using API defaults and multiple related numbers', async () => {
+    const { api } = setup()
+    api.setScenario({})
+    const project = await api.get('projects', 'project-1')
+    await screen.findByRole('link', { name: project.names.ja })
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'プロジェクトを追加' }),
+    )
+    const name = await screen.findByRole('textbox', { name: '案件名' })
+    expect(screen.getByLabelText('プロジェクト ID')).toHaveAttribute('readonly')
+    await userEvent.type(name, '新しい計画')
+    await userEvent.type(
+      screen.getByRole('textbox', { name: '案件番号' }),
+      'NEW-001',
+    )
+    fireEvent.change(screen.getByLabelText(/^開始日/), {
+      target: { value: project.startDate },
+    })
+    fireEvent.change(screen.getByLabelText(/^完了日/), {
+      target: { value: project.endDate },
+    })
+    await userEvent.type(screen.getByLabelText('関連受注番号'), '0007\n0008')
+    await userEvent.type(screen.getByLabelText('関連生産番号'), '0009\n0010')
+    await userEvent.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument(),
+    )
+    const created = (await api.list('projects')).items.find(
+      (item) => item.code === 'NEW-001',
+    )!
+    expect(await api.get('projects', created.id)).toMatchObject({
+      name: '新しい計画',
+      progress: 0,
+      status: (await api.getProjectMetadata()).defaults.status,
+      orderNumbers: ['0007', '0008'],
+      productionNumbers: ['0009', '0010'],
+    })
+    expect(
+      await screen.findByRole('link', { name: '新しい計画' }),
+    ).toHaveAttribute('href', `/projects/${created.id}`)
+  })
+  it('retains a rejected project edit, confirms dirty dismissal, and retries without losing inputs', async () => {
+    const { api } = setup()
+    const project = await api.get('projects', 'project-1')
+    await screen.findByRole('link', { name: project.names.ja })
+    await userEvent.click(
+      await screen.findByRole('button', {
+        name: `${project.names.ja}の基本情報を編集`,
+      }),
+    )
+    const name = await screen.findByRole('textbox', { name: '案件名' })
+    await userEvent.clear(name)
+    await userEvent.type(name, '保持する案件名')
+    api.setScenario({ failure: 'validation' })
+    await userEvent.click(screen.getByRole('button', { name: '保存' }))
+    expect(
+      await screen.findByRole('heading', { name: '保存できませんでした' }),
+    ).toBeVisible()
+    expect(name).toHaveValue('保持する案件名')
+    await userEvent.click(screen.getByRole('button', { name: '取消' }))
+    await userEvent.click(screen.getByRole('button', { name: '編集を続ける' }))
+    expect(name).toHaveValue('保持する案件名')
+    api.setScenario({})
+    await userEvent.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument(),
+    )
+    expect((await api.get('projects', project.id)).name).toBe('保持する案件名')
+  })
+  it('disables basic-information writes when API metadata denies them', async () => {
+    const api = createStubApi({ databaseName: crypto.randomUUID() })
+    vi.spyOn(api, 'getProjectMetadata').mockImplementation(async () => ({
+      fields: [],
+      statuses: [],
+      assignees: [],
+      calendars: [],
+      defaults: {},
+      canCreate: false,
+      canEdit: false,
+    }))
+    setup('/projects', api)
+    const project = await api.get('projects', 'project-1')
+    await screen.findByRole('link', { name: project.names.ja })
+    expect(
+      screen.getByRole('button', { name: 'プロジェクトを追加' }),
+    ).toBeDisabled()
+    expect(
+      screen.getByRole('button', {
+        name: `${project.names.ja}の基本情報を編集`,
+      }),
+    ).toBeDisabled()
+    await userEvent.click(
+      screen.getByRole('button', { name: 'プロジェクトを追加' }),
+    )
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+  it('edits documented project basics and preserves related order and production numbers', async () => {
+    const { api } = setup()
+    const project = await api.get('projects', 'project-1')
+    await screen.findByRole('link', { name: project.names.ja })
+    await userEvent.click(
+      await screen.findByRole('button', {
+        name: `${project.names.ja}の基本情報を編集`,
+      }),
+    )
+    await screen.findByRole('dialog', { name: '基本情報を編集' })
+    expect(
+      await screen.findByRole('textbox', { name: 'プロジェクト ID' }),
+    ).toHaveValue(project.id)
+    expect(screen.getByLabelText('プロジェクト ID')).toHaveAttribute('readonly')
+    await userEvent.clear(screen.getByRole('textbox', { name: '案件名' }))
+    await userEvent.type(
+      screen.getByRole('textbox', { name: '案件名' }),
+      '入力した案件名',
+    )
+    await userEvent.clear(screen.getByLabelText('概要'))
+    await userEvent.type(screen.getByLabelText('概要'), '更新した概要')
+    await userEvent.clear(screen.getByLabelText('担当部門'))
+    await userEvent.type(screen.getByLabelText('担当部門'), '計画部門')
+    await userEvent.clear(screen.getByLabelText('関連受注番号'))
+    await userEvent.type(screen.getByLabelText('関連受注番号'), '0001\n0002')
+    await userEvent.clear(screen.getByLabelText('関連生産番号'))
+    await userEvent.type(screen.getByLabelText('関連生産番号'), '0010\n0011')
+    await userEvent.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument(),
+    )
+    expect(await api.get('projects', project.id)).toMatchObject({
+      name: '入力した案件名',
+      description: '更新した概要',
+      department: '計画部門',
+      orderNumbers: ['0001', '0002'],
+      productionNumbers: ['0010', '0011'],
+    })
+    expect(
+      await screen.findByRole('link', { name: '入力した案件名' }),
+    ).toBeVisible()
+  })
+  it.each(['wbs', 'processes', 'capacity'] as const)(
+    'honors a whitelisted %s destination when choosing a project',
+    async (target) => {
+      const { api } = setup(`/projects?target=${target}`)
+      const project = await api.get('projects', 'project-1')
+      const link = await screen.findByRole('link', { name: project.names.ja })
+      expect(link).toHaveAttribute('href', `/projects/${project.id}/${target}`)
+      await userEvent.click(link)
+      expect(
+        await screen.findByText(`/projects/${project.id}/${target}`),
+      ).toBeVisible()
+    },
+  )
+  it('does not use an untrusted project navigation destination', async () => {
+    const { api } = setup('/projects?target=https://outside.invalid')
+    const project = await api.get('projects', 'project-1')
+    expect(
+      await screen.findByRole('link', { name: project.names.ja }),
+    ).toHaveAttribute('href', `/projects/${project.id}`)
+  })
+  it('exposes a real project link and named selection while recording views on activation', async () => {
+    const { api } = setup()
+    const project = await api.get('projects', 'project-1')
+    const create = vi.spyOn(api, 'create')
+    const link = await screen.findByRole('link', { name: project.names.ja })
+    expect(link).toHaveAttribute('href', `/projects/${project.id}`)
+    expect(
+      screen.getByRole('checkbox', { name: `${project.names.ja}を選択` }),
+    ).toBeVisible()
+    expect(
+      screen.queryByRole('button', { name: project.names.ja }),
+    ).not.toBeInTheDocument()
+    link.focus()
+    await userEvent.keyboard('{Enter}')
+    expect(await screen.findByText('/projects/project-1')).toBeVisible()
+    expect(create).toHaveBeenCalledWith(
+      'activities',
+      expect.objectContaining({
+        projectId: project.id,
+        entityId: project.id,
+        resource: 'projects',
+        kind: 'viewed',
+        title: project.names.ja,
+      }),
+    )
+  })
+  it('preserves native modified-click behavior and localized labels without changing selection identity', async () => {
+    const { api } = setup()
+    const project = await api.get('projects', 'project-1')
+    const create = vi.spyOn(api, 'create')
+    await screen.findByRole('link', { name: project.names.ja })
+    await userEvent.click(
+      screen.getByRole('checkbox', { name: `${project.names.ja}を選択` }),
+    )
+    await act(() => i18n.changeLanguage('en'))
+    expect(
+      screen.getByRole('checkbox', { name: `Select ${project.names.en}` }),
+    ).toBeChecked()
+    const link = screen.getByRole('link', { name: project.names.en })
+    expect(link).toHaveAttribute('href', `/projects/${project.id}`)
+    expect(fireEvent.click(link, { ctrlKey: true })).toBe(true)
+    await waitFor(() =>
+      expect(create).toHaveBeenCalledWith(
+        'activities',
+        expect.objectContaining({ entityId: project.id, kind: 'viewed' }),
+      ),
+    )
+    expect(screen.getByRole('heading', { name: 'Projects' })).toBeVisible()
+    expect(screen.queryByText('/projects/project-1')).not.toBeInTheDocument()
+  })
+  it('retries a rejected column save using the retained preference update', async () => {
+    const { api } = setup()
+    const save = vi.spyOn(api, 'savePreferences')
+    const project = await api.get('projects', 'project-1')
+    await screen.findByRole('checkbox', { name: `${project.names.ja}を選択` })
+    await userEvent.click(screen.getByRole('button', { name: '表示列' }))
+    await waitFor(() =>
+      expect(screen.getByRole('checkbox', { name: '顧客' })).toBeEnabled(),
+    )
+    api.setScenario({ failure: 'validation' })
+    await userEvent.click(screen.getByRole('checkbox', { name: '顧客' }))
+    await screen.findByRole('heading', { name: 'データを取得できませんでした' })
+    api.setScenario({})
+    await userEvent.click(screen.getByRole('button', { name: '再試行' }))
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(2))
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('columnheader', { name: '顧客' }),
+      ).not.toBeInTheDocument(),
+    )
+  })
+  it('re-fetches search, retains selection across filtering and opens authorized cross-project ids', async () => {
+    const { api, list } = setup()
+    const project = await api.get('projects', 'project-1')
+    const second = await api.get('projects', 'project-2')
+    await screen.findByRole('checkbox', { name: `${project.names.ja}を選択` })
+    await userEvent.click(
+      screen.getByRole('checkbox', { name: `${project.names.ja}を選択` }),
+    )
+    await userEvent.click(
+      screen.getByRole('checkbox', { name: `${second.names.ja}を選択` }),
+    )
+    const initial = list.mock.calls.length
+    await userEvent.type(
+      screen.getByLabelText('案件名・案件番号'),
+      project.code,
+    )
+    await userEvent.click(screen.getByRole('button', { name: '検索' }))
+    await waitFor(() => expect(list.mock.calls.length).toBeGreaterThan(initial))
+    expect(
+      screen.queryByRole('checkbox', { name: `${second.names.ja}を選択` }),
+    ).not.toBeInTheDocument()
+    expect(screen.getByText('2件選択')).toBeVisible()
+    await userEvent.click(
+      screen.getByRole('button', { name: '選択案件のガント' }),
+    )
+    expect(
+      await screen.findByText(
+        '/cross-projects/gantt?projects=project-1,project-2',
+      ),
+    ).toBeVisible()
+  })
+  it('does not open a project after authorization is revoked', async () => {
+    const { api } = setup()
+    const project = await api.get('projects', 'project-1')
+    await screen.findByRole('link', { name: project.names.ja })
+    api.setScenario({ projectIds: ['project-2'] })
+    await userEvent.click(screen.getByRole('link', { name: project.names.ja }))
+    expect(
+      await screen.findByRole('heading', { name: 'この案件を開けません' }),
+    ).toBeVisible()
+    expect(screen.queryByText('/projects/project-1')).not.toBeInTheDocument()
+  })
+  it('persists direct column choices and shows a filtered empty state', async () => {
+    const { api } = setup()
+    const project = await api.get('projects', 'project-1')
+    await screen.findByRole('checkbox', { name: `${project.names.ja}を選択` })
+    await userEvent.click(screen.getByRole('button', { name: '表示列' }))
+    await waitFor(() =>
+      expect(screen.getByRole('checkbox', { name: '顧客' })).toBeEnabled(),
+    )
+    await userEvent.click(screen.getByRole('checkbox', { name: '顧客' }))
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('columnheader', { name: '顧客' }),
+      ).not.toBeInTheDocument(),
+    )
+    expect((await api.getPreferences()).columns.projects).not.toContain(
+      'customer',
+    )
+    expect(screen.getByRole('columnheader', { name: /案件番号/ })).toBeVisible()
+    await userEvent.type(screen.getByLabelText('案件名・案件番号'), 'no-match')
+    await userEvent.click(screen.getByRole('button', { name: '検索' }))
+    expect(
+      await screen.findByRole('heading', { name: '該当なし' }),
+    ).toBeVisible()
+    await userEvent.click(screen.getByRole('button', { name: 'リセット' }))
+    expect(
+      await screen.findByRole('checkbox', {
+        name: `${project.names.ja}を選択`,
+      }),
+    ).toBeVisible()
+  })
+})

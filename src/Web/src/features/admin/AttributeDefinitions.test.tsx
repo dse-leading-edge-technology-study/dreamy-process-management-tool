@@ -1,0 +1,145 @@
+import { useState } from 'react'
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from '@testing-library/react'
+import { afterEach, expect, it } from 'vitest'
+import type { FieldDefinition } from '../../shared/api'
+import { i18n, registerNamespace } from '../../shared/i18n'
+import { AttributeDefinitions } from './AttributeDefinitions'
+import * as messages from './messages'
+
+afterEach(cleanup)
+registerNamespace(messages.namespace, messages)
+function Harness() {
+  const [definitions, setDefinitions] = useState<FieldDefinition[]>([])
+  return (
+    <>
+      <AttributeDefinitions
+        definitions={definitions}
+        onChange={setDefinitions}
+        disabled={false}
+      />
+      <output data-testid="definitions">{JSON.stringify(definitions)}</output>
+    </>
+  )
+}
+
+it('edits common attribute identity, constraints, localized options, and order without losing values', async () => {
+  await i18n.changeLanguage('en')
+  render(<Harness />)
+  fireEvent.click(screen.getByRole('button', { name: 'Add attribute' }))
+  fireEvent.change(screen.getByLabelText(/Attribute ID/), {
+    target: { value: 'length' },
+  })
+  fireEvent.change(screen.getByLabelText(/Japanese name/), {
+    target: { value: '長さ' },
+  })
+  fireEvent.change(screen.getByLabelText('English name'), {
+    target: { value: 'Length' },
+  })
+  fireEvent.change(screen.getByLabelText(/Type/), {
+    target: { value: 'number' },
+  })
+  fireEvent.change(screen.getByLabelText('Decimal precision'), {
+    target: { value: '2' },
+  })
+  fireEvent.change(screen.getByLabelText('Maximum length'), {
+    target: { value: '20' },
+  })
+  fireEvent.change(screen.getByLabelText('Unit'), { target: { value: 'm' } })
+  fireEvent.change(screen.getByLabelText('Minimum'), {
+    target: { value: '-100' },
+  })
+  fireEvent.change(screen.getByLabelText('Maximum'), {
+    target: { value: '1000' },
+  })
+  fireEvent.change(screen.getByLabelText('Default value'), {
+    target: { value: '-2.5' },
+  })
+  fireEvent.change(screen.getByLabelText('Validation expression'), {
+    target: { value: 'value < limit' },
+  })
+  fireEvent.change(screen.getByLabelText('Reference master'), {
+    target: { value: 'units' },
+  })
+  fireEvent.change(screen.getByLabelText('Valid from'), {
+    target: { value: '2026-11-26' },
+  })
+  fireEvent.change(screen.getByLabelText('Valid to'), {
+    target: { value: '2027-11-26' },
+  })
+  fireEvent.click(screen.getByLabelText('Required'))
+  fireEvent.click(screen.getByLabelText('Editable'))
+  fireEvent.click(screen.getByLabelText('Searchable'))
+  fireEvent.change(screen.getByLabelText('Active'), {
+    target: { value: 'false' },
+  })
+  fireEvent.change(screen.getByLabelText('Excel importable'), {
+    target: { value: 'true' },
+  })
+  fireEvent.change(screen.getByLabelText('Excel exportable'), {
+    target: { value: 'false' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Add attribute' }))
+  const second = screen.getAllByRole('group')[1]
+  fireEvent.change(within(second).getByLabelText(/Attribute ID/), {
+    target: { value: 'kind' },
+  })
+  fireEvent.change(within(second).getByLabelText(/Japanese name/), {
+    target: { value: '種類' },
+  })
+  fireEvent.change(within(second).getByLabelText(/Type/), {
+    target: { value: 'select' },
+  })
+  fireEvent.click(within(second).getByRole('button', { name: 'Add attribute' }))
+  const options = within(second).getByRole('group', { name: 'Options' })
+  fireEvent.change(within(options).getByLabelText(/Common code/), {
+    target: { value: 'a' },
+  })
+  fireEvent.change(within(options).getByLabelText(/Japanese name/), {
+    target: { value: '種別 A' },
+  })
+  fireEvent.change(within(options).getByLabelText('English name'), {
+    target: { value: 'Type A' },
+  })
+  fireEvent.change(within(second).getByLabelText('Default value'), {
+    target: { value: 'a' },
+  })
+  fireEvent.click(within(second).getByRole('button', { name: 'Move up' }))
+  let values = JSON.parse(screen.getByTestId('definitions').textContent!)
+  expect(values[0]).toMatchObject({
+    id: 'kind',
+    defaultValue: 'a',
+    options: [{ code: 'a', names: { ja: '種別 A', en: 'Type A' } }],
+  })
+  expect(values[1]).toMatchObject({
+    id: 'length',
+    precision: 2,
+    minimum: -100,
+    maximum: 1000,
+    defaultValue: '-2.5',
+    required: true,
+    editable: false,
+    searchable: false,
+    active: false,
+    excelImportable: true,
+    excelExportable: false,
+  })
+  const first = screen.getAllByRole('group')[0]
+  fireEvent.click(within(first).getByRole('button', { name: 'Move down' }))
+  fireEvent.click(
+    screen.getAllByRole('button', { name: 'Remove attribute' }).at(-1)!,
+  )
+  values = JSON.parse(screen.getByTestId('definitions').textContent!)
+  expect(values[1].options).toEqual([])
+  fireEvent.click(
+    screen.getAllByRole('button', { name: 'Remove attribute' }).at(-1)!,
+  )
+  expect(
+    JSON.parse(screen.getByTestId('definitions').textContent!),
+  ).toHaveLength(1)
+})

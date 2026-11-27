@@ -1,0 +1,5533 @@
+import type {
+  AttachmentInput,
+  AttributeValue,
+  CapacityResult,
+  Change,
+  ChangeDiff,
+  Collection,
+  CreateInput,
+  DecideChangeInput,
+  DuplicateProcessInput,
+  Entity,
+  ExportInput,
+  GenerationInput,
+  ImportInput,
+  Job,
+  JobRow,
+  ListFilters,
+  Preferences,
+  Process,
+  ResourceMap,
+  IntegrationDefinition,
+  MasterDefinition,
+  MasterPublicationInput,
+  MasterTrial,
+  OperationReceipt,
+  ProcessMetadata,
+  ProjectSummary,
+  ProjectMetadata,
+  ResourceName,
+  RestoreInput,
+  SchedulePreviewInput,
+  Session,
+  SubmitChangeInput,
+  UpdateInput,
+  User,
+  WbsMetadata,
+  WorkspaceApi,
+  BasicRole,
+  MasterKind,
+  MasterCapabilities,
+  ProcessHistory,
+  PlanDraft,
+  PlanDraftPolicy,
+  ConfiguredException,
+  FieldDefinition,
+  ProcessRelationKind,
+  Version,
+  Master,
+  Resource,
+} from './types'
+import { ApiError, problem } from './errors'
+import { WorkspaceDatabase, touch } from './database'
+import { syntheticUser } from './seed'
+import { basicRoleDefinitions, masterDefinitions } from './catalog'
+import {
+  validateMasterCollections,
+  validateProcessCollections,
+} from './integrity'
+import { evaluateArithmetic } from './expression'
+import { validateEntityShape } from './validation'
+import { allocateEffort, aggregateProgress } from './planning'
+import { expandTemplate } from './template'
+
+export interface StubScenario {
+  attachmentScan?: 'clean' | 'pending' | 'rejected' | 'failed'
+  masterCapabilities?: Partial<Record<MasterKind, Partial<MasterCapabilities>>>
+  basicRoles?: BasicRole[]
+  delayMs?: number
+  failure?: 'network' | 'validation' | 'unknown'
+  empty?: boolean
+  roles?: User['roles']
+  projectIds?: string[]
+  expired?: boolean
+}
+export interface StubOptions {
+  databaseName?: string
+  scenario?: StubScenario
+}
+export interface StubApi extends WorkspaceApi {
+  setScenario(scenario: StubScenario): void
+  dispose(): Promise<void>
+}
+const now = () => new Date().toISOString()
+function stableJson(value: unknown): string {
+  const normalize = (input: unknown): unknown => {
+    if (Array.isArray(input)) return input.map(normalize)
+    if (input && typeof input === 'object')
+      return Object.fromEntries(
+        Object.entries(input)
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([key, item]) => [key, normalize(item)]),
+      )
+    return input
+  }
+  return JSON.stringify(normalize(value))
+}
+const entityBase = (id: string = crypto.randomUUID()): Entity => ({
+  id,
+  version: 1,
+  updatedAt: now(),
+  deletedAt: null,
+})
+function field(entity: object, key: string): unknown {
+  if (key.startsWith('attributes.'))
+    return (entity as { attributes?: Record<string, AttributeValue> })
+      .attributes?.[key.slice(11)]
+  return (entity as unknown as Record<string, unknown>)[key]
+}
+function dateValid(value: unknown): value is string {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value))
+    return false
+  const date = new Date(`${value}T00:00:00Z`)
+  return (
+    Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value
+  )
+}
+function validateDates(start: unknown, end: unknown) {
+  const errors: Record<string, string[]> = {}
+  if (!dateValid(start)) errors.startDate = ['invalid-date']
+  if (!dateValid(end)) errors.endDate = ['invalid-date']
+  if (dateValid(start) && dateValid(end) && start > end)
+    errors.endDate = ['reversed-period']
+  if (Object.keys(errors).length)
+    throw problem(422, 'validation-failed', errors)
+}
+function shift(date: string, days: number) {
+  const value = new Date(`${date}T00:00:00Z`)
+  value.setUTCDate(value.getUTCDate() + days)
+  return value.toISOString().slice(0, 10)
+}
+function daysBetween(a: string, b: string) {
+  return (
+    (Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400000
+  )
+}
+function requireVersion(current: Entity, version: number) {
+  if (version === undefined || version === null)
+    throw problem(428, 'version-required')
+  if (current.version !== version) throw problem(412, 'version-conflict')
+}
+
+class PersistentWorkspaceApi implements StubApi {
+  private readonly db: WorkspaceDatabase
+  private readonly ready: Promise<void>
+  private scenario: StubScenario
+  private discoveredProjectIds = syntheticUser.projectIds
+  private masterPermissionRules: ResourceMap['masters'][] = []
+  constructor(options: StubOptions) {
+    this.db = new WorkspaceDatabase(
+      options.databaseName ?? 'process-workspace-v1',
+    )
+    this.ready = this.db.initialize()
+    // Initialization remains rejected for every caller, without an unhandled rejection before the first query.
+    void this.ready.catch(() => undefined)
+    this.scenario = options.scenario ?? {}
+  }
+  setScenario(scenario: StubScenario) {
+    this.scenario = { ...scenario }
+  }
+  async dispose() {
+    await this.ready.catch(() => undefined)
+    this.db.close()
+  }
+  private user(): User {
+    return {
+      ...syntheticUser,
+      roles: this.scenario.roles ?? syntheticUser.roles,
+      projectIds: this.scenario.projectIds ?? this.discoveredProjectIds,
+      basicRoles:
+        this.scenario.basicRoles ??
+        (this.scenario.roles?.includes('admin') || !this.scenario.roles
+          ? ['system-admin']
+          : ['contributor']),
+    }
+  }
+  private async gate(signal?: AbortSignal, mutation = false) {
+    await this.ready
+    this.masterPermissionRules = (await this.db.all('masters')).filter(
+      (master) =>
+        master.kind === 'master-permissions' &&
+        master.status === 'published' &&
+        !master.deletedAt,
+    )
+    this.discoveredProjectIds = (await this.db.all('projects'))
+      .filter(
+        (project) =>
+          project.ownerId === syntheticUser.id ||
+          project.memberIds.includes(syntheticUser.id),
+      )
+      .map((project) => project.id)
+    signal?.throwIfAborted()
+    if (this.scenario.delayMs) {
+      await new Promise<void>((resolve, reject) => {
+        const abort = () => {
+          clearTimeout(timer)
+          reject(signal?.reason ?? new DOMException('Aborted', 'AbortError'))
+        }
+        const timer = setTimeout(() => {
+          signal?.removeEventListener('abort', abort)
+          resolve()
+        }, this.scenario.delayMs)
+        signal?.addEventListener('abort', abort, { once: true })
+      })
+    }
+    signal?.throwIfAborted()
+    if (
+      this.scenario.expired ||
+      !(await this.db.metadata.get('session'))?.value
+    )
+      throw problem(401, 'unauthenticated')
+    if (this.scenario.failure === 'network')
+      throw problem(503, 'service-unavailable')
+    if (mutation && this.scenario.failure === 'validation')
+      throw problem(422, 'validation-failed', { name: ['invalid-value'] })
+    if (mutation && this.scenario.failure === 'unknown')
+      throw problem(503, 'result-unknown')
+  }
+  private visible(resource: ResourceName, entity: ResourceMap[ResourceName]) {
+    const user = this.user()
+    if (!user.roles.length) return false
+    if (resource === 'masters')
+      return this.masterCapabilities((entity as ResourceMap['masters']).kind)
+        .canRead
+    if (resource === 'integrations') return !user.roles.includes('guest')
+    if (resource === 'changes' && (entity as Change).kind === 'master')
+      return (
+        !user.roles.includes('guest') &&
+        (user.roles.includes('admin') || user.roles.includes('approver'))
+      )
+    if (resource === 'activities' && field(entity, 'userId') !== user.id)
+      return false
+    const projectId =
+      resource === 'projects' ? entity.id : field(entity, 'projectId')
+    if (
+      resource === 'projects' &&
+      !this.scenario.projectIds &&
+      !user.roles.includes('guest')
+    ) {
+      const project = entity as ResourceMap['projects']
+      if (project.ownerId === user.id || project.memberIds.includes(user.id))
+        return true
+    }
+    return !projectId || user.projectIds.includes(String(projectId))
+  }
+  private writable(resource: ResourceName) {
+    const roles = this.user().roles
+    if (roles.includes('guest')) throw problem(403, 'forbidden')
+    if (!roles.includes('employee') && !roles.includes('admin'))
+      throw problem(403, 'forbidden')
+    if (
+      ['masters', 'integrations', 'resources'].includes(resource) &&
+      !roles.includes('admin') &&
+      !(
+        resource === 'masters' &&
+        masterDefinitions().some((definition) => {
+          const capabilities = this.masterCapabilities(definition.kind)
+          return (
+            capabilities.canCreate ||
+            capabilities.canEdit ||
+            capabilities.canPublish
+          )
+        })
+      )
+    )
+      throw problem(403, 'admin-required')
+  }
+  private masterCapabilities(kind: MasterKind): MasterCapabilities {
+    const basic = this.scenario.basicRoles
+    const canManage = basic
+      ? basic.includes('system-admin') ||
+        (basic.includes('master-manager') &&
+          ['template', 'attribute'].includes(kind))
+      : this.user().roles.includes('admin')
+    const capabilities: MasterCapabilities = {
+      canRead: !this.user().roles.includes('guest'),
+      canCreate: canManage,
+      canEdit: canManage,
+      canPublish: canManage,
+    }
+    const roles = new Set<string>([
+      ...this.user().roles,
+      ...(this.user().basicRoles ?? []),
+    ])
+    const rules = this.masterPermissionRules.filter(
+      (rule) =>
+        rule.values.kind === kind && roles.has(String(rule.values.roleId)),
+    )
+    for (const key of [
+      'canRead',
+      'canCreate',
+      'canEdit',
+      'canPublish',
+    ] as const) {
+      const configured = rules.filter(
+        (rule) => typeof rule.values[key] === 'boolean',
+      )
+      if (configured.length)
+        capabilities[key] = configured.every(
+          (rule) => rule.values[key] === true,
+        )
+    }
+    return { ...capabilities, ...this.scenario.masterCapabilities?.[kind] }
+  }
+  private checkMaster(kind: MasterKind, capability: keyof MasterCapabilities) {
+    if (!this.masterCapabilities(kind)[capability])
+      throw problem(403, 'master-permission-denied')
+  }
+  private async require<K extends ResourceName>(
+    resource: K,
+    id: string,
+    deleted = false,
+  ): Promise<ResourceMap[K]> {
+    if (resource === 'jobs') await this.advanceJobs(id)
+    const entity = await this.db.read(resource, id)
+    if (
+      !entity ||
+      !this.visible(resource, entity) ||
+      (!deleted && entity.deletedAt)
+    )
+      throw problem(404, 'not-found')
+    const projectId = field(entity, 'projectId')
+    if (projectId) {
+      const project = await this.db.read('projects', String(projectId))
+      if (!project || project.deletedAt) throw problem(404, 'not-found')
+    }
+    return this.decorate(resource, await this.prepare(resource, entity))
+  }
+  private async prepare<K extends ResourceName>(
+    resource: K,
+    entity: ResourceMap[K],
+  ): Promise<ResourceMap[K]> {
+    if (resource === 'processes') {
+      const process = entity as Process
+      const keyPlans: NonNullable<Process['keyPlans']> = []
+      for (const relation of process.relationships ?? []) {
+        if (!relation.targetVersionId) continue
+        const version = await this.db.read('versions', relation.targetVersionId)
+        if (!version || version.deletedAt || !this.visible('versions', version))
+          continue
+        const target = version.snapshot.processes.find(
+          (row) => row.id === relation.targetProcessId,
+        )
+        if (target)
+          keyPlans.push({
+            id: relation.id,
+            names: target.names,
+            source: relation.source ?? 'manual',
+            processId: target.id,
+            versionId: version.id,
+            startDate: target.startDate,
+            endDate: target.endDate,
+          })
+      }
+      const allocations = process.resourceAllocations ?? []
+      return {
+        ...process,
+        keyPlans,
+        plannedApportionedEffort:
+          !allocations.length ||
+          allocations.some(
+            (allocation) =>
+              allocation.plannedEffort === null || allocation.unit === null,
+          )
+            ? null
+            : allocations.reduce(
+                (sum, allocation) => sum + allocation.plannedEffort!,
+                0,
+              ),
+      } as ResourceMap[K]
+    }
+    if (resource === 'wbs')
+      return (await this.projectWbs(
+        entity as ResourceMap['wbs'],
+      )) as ResourceMap[K]
+    if (resource === 'versions') {
+      const version = entity as Version
+      const linked = version.changeId
+        ? await this.db.read('changes', version.changeId)
+        : undefined
+      const approved =
+        linked &&
+        linked.status === 'approved' &&
+        linked.projectId === version.projectId &&
+        this.visible('changes', linked)
+          ? linked
+          : undefined
+      const policy = (await this.db.all('masters')).find(
+        (master) =>
+          master.kind === 'version-policy' &&
+          master.status === 'published' &&
+          !master.deletedAt,
+      )
+      if (
+        !policy ||
+        !['project', 'process', 'order'].includes(String(policy.values.unit))
+      )
+        throw problem(422, 'invalid-version-policy')
+      return {
+        ...entity,
+        approvedAt: version.approvedAt ?? approved?.decidedAt ?? null,
+        approvedByName:
+          version.approvedByName ??
+          approved?.decidedByName ??
+          (version.approvedBy === this.user().id
+            ? this.user().name
+            : undefined),
+        policy: {
+          ...(entity as ResourceMap['versions']).policy,
+          finalizationUnit: policy.values.unit,
+        },
+      } as ResourceMap[K]
+    }
+    if (
+      resource === 'masters' &&
+      (entity as ResourceMap['masters']).kind === 'template'
+    ) {
+      const master = entity as ResourceMap['masters']
+      return {
+        ...master,
+        generationRules: {
+          baseDateRequired: master.values.baseDateRequired === true,
+          overwritePolicyRequired:
+            master.values.overwritePolicyRequired === true,
+        },
+      } as ResourceMap[K]
+    }
+    if (resource === 'changes') {
+      const change = entity as Change
+      const subjectEntity = change.diffs.find(
+        (diff) => diff.after && 'names' in diff.after,
+      )?.after
+      const project = change.projectId
+        ? await this.db.read('projects', change.projectId)
+        : null
+      return {
+        ...change,
+        requestedByName:
+          change.requestedBy === this.user().id
+            ? this.user().name
+            : change.requestedByName,
+        decidedByName:
+          change.decidedByName ??
+          (change.decidedBy === this.user().id ? this.user().name : undefined),
+        subject:
+          change.subject ??
+          (subjectEntity && 'names' in subjectEntity
+            ? subjectEntity.names
+            : (project?.names ?? change.reason)),
+      } as ResourceMap[K]
+    }
+    return entity
+  }
+  async getProjectMetadata(projectId?: string): Promise<ProjectMetadata> {
+    await this.gate()
+    if (projectId) await this.require('projects', projectId)
+    const canEdit =
+      !this.user().roles.includes('guest') &&
+      (this.user().roles.includes('employee') ||
+        this.user().roles.includes('admin'))
+    const calendars = (await this.db.all('masters'))
+      .filter(
+        (master) =>
+          master.kind === 'calendar' &&
+          master.status === 'published' &&
+          !master.deletedAt &&
+          this.visible('masters', master),
+      )
+      .map((master) => ({ id: master.id, names: master.names }))
+    const statuses: ProjectMetadata['statuses'] = [
+      { code: 'inquiry', names: { ja: '引合', en: 'Inquiry' } },
+      { code: 'ordered', names: { ja: '受注', en: 'Ordered' } },
+      { code: 'active', names: { ja: '進行中', en: 'Active' } },
+      { code: 'completed', names: { ja: '完了', en: 'Completed' } },
+    ]
+    const descriptors: [
+      string,
+      string,
+      string,
+      ProjectMetadata['fields'][number]['type'],
+      boolean,
+    ][] = [
+      ['id', 'ID', 'ID', 'text', false],
+      ['code', '案件コード', 'Project code', 'text', true],
+      ['name', '案件名', 'Project name', 'text', true],
+      ['description', '説明', 'Description', 'text', false],
+      ['ownerId', '責任者', 'Owner', 'select', true],
+      ['department', '部署', 'Department', 'text', false],
+      ['customer', '顧客', 'Customer', 'text', false],
+      ['startDate', '開始日', 'Start date', 'date', true],
+      ['endDate', '終了日', 'End date', 'date', true],
+      ['status', '状態', 'Status', 'select', true],
+      ['progress', '進捗率', 'Progress', 'number', true],
+      ['calendarId', 'カレンダー', 'Calendar', 'select', true],
+      ['orderNumbers', '受注番号', 'Order numbers', 'text', false],
+      ['productionNumbers', '生産番号', 'Production numbers', 'text', false],
+    ]
+    return {
+      canCreate: canEdit,
+      canEdit,
+      calendars,
+      statuses,
+      assignees: [{ id: this.user().id, name: this.user().name }],
+      defaults: {
+        status: 'inquiry',
+        progress: 0,
+        ownerId: this.user().id,
+        memberIds: [this.user().id],
+        calendarId: calendars[0]?.id,
+        department: null,
+        orderNumbers: [],
+        productionNumbers: [],
+        tags: [],
+        attributes: {},
+      },
+      fields: descriptors.map(([id, ja, en, type, required]) => ({
+        id,
+        names: { ja, en },
+        type,
+        required,
+        editable: canEdit && id !== 'id',
+        searchable: true,
+        defaultValue:
+          id === 'progress'
+            ? 0
+            : id === 'status'
+              ? 'inquiry'
+              : id === 'ownerId'
+                ? this.user().id
+                : null,
+        ...(id === 'progress' ? { minimum: 0, maximum: 100 } : {}),
+        ...(id === 'status'
+          ? { options: statuses }
+          : id === 'ownerId'
+            ? {
+                options: [
+                  {
+                    code: this.user().id,
+                    names: { ja: this.user().name, en: this.user().name },
+                  },
+                ],
+              }
+            : id === 'calendarId'
+              ? {
+                  options: calendars.map((calendar) => ({
+                    code: calendar.id,
+                    names: calendar.names,
+                  })),
+                }
+              : {}),
+      })),
+    }
+  }
+  private async effectiveGenerationRules(
+    projectId: string,
+    template: ResourceMap['masters'],
+  ) {
+    if (
+      template.kind !== 'template' ||
+      template.status !== 'published' ||
+      typeof template.values.baseDateRequired !== 'boolean' ||
+      typeof template.values.overwritePolicyRequired !== 'boolean'
+    )
+      throw problem(422, 'invalid-generation-rules')
+    const generated = (await this.db.all('processes')).some(
+      (process) =>
+        process.projectId === projectId &&
+        !process.deletedAt &&
+        process.generationKey?.startsWith(`${template.id}:`),
+    )
+    return {
+      baseDateRequired: template.values.baseDateRequired,
+      overwritePolicyRequired:
+        template.values.overwritePolicyRequired && generated,
+    }
+  }
+  async getGenerationRules(projectId: string, templateId: string) {
+    await this.gate()
+    await this.require('projects', projectId)
+    return this.effectiveGenerationRules(
+      projectId,
+      await this.require('masters', templateId),
+    )
+  }
+  async finalizeVersion(
+    input: Parameters<WorkspaceApi['finalizeVersion']>[0],
+  ): Promise<ResourceMap['versions']> {
+    await this.gate(undefined, true)
+    this.writable('versions')
+    return this.write(() =>
+      this.idempotent(
+        input.idempotencyKey,
+        { operation: 'finalize-version', ...input },
+        async () => {
+          const project = await this.baseProject(
+            input.projectId,
+            input.baseVersion,
+          )
+          const source = await this.require('versions', input.sourceVersionId)
+          requireVersion(source, input.version)
+          if (source.projectId !== project.id) throw problem(404, 'not-found')
+          if (
+            !input.name.trim() ||
+            !Array.isArray(input.tags) ||
+            input.tags.some((tag) => typeof tag !== 'string') ||
+            typeof input.description !== 'string' ||
+            typeof input.baseline !== 'boolean'
+          )
+            throw problem(422, 'validation-failed', { name: ['required'] })
+          const unit = source.policy!.finalizationUnit!
+          let entityIds = [project.id]
+          if (unit === 'process') {
+            if (
+              !input.processIds?.length ||
+              input.processIds.some(
+                (id) =>
+                  !source.snapshot.processes.some(
+                    (process) => process.id === id,
+                  ),
+              )
+            )
+              throw problem(422, 'validation-failed', {
+                processIds: ['required-or-invalid'],
+              })
+            entityIds = [...new Set(input.processIds)]
+          } else if (unit === 'order') {
+            if (!input.orderNumber?.trim())
+              throw problem(422, 'validation-failed', {
+                orderNumber: ['required'],
+              })
+            entityIds = source.snapshot.processes
+              .filter(
+                (process) =>
+                  process.attributes.orderNumber === input.orderNumber,
+              )
+              .map((process) => process.id)
+            if (!entityIds.length) throw problem(422, 'order-not-found')
+          }
+          const versions = (await this.db.all('versions')).filter(
+            (version) => version.projectId === project.id,
+          )
+          const version: ResourceMap['versions'] = {
+            ...entityBase(),
+            name: input.name.trim(),
+            names: { ja: input.name.trim(), en: input.name.trim() },
+            description: input.description,
+            projectId: project.id,
+            number:
+              Math.max(0, ...versions.map((version) => version.number)) + 1,
+            baseline: input.baseline,
+            tags: input.tags,
+            changeId: source.changeId,
+            snapshot: structuredClone(source.snapshot),
+            approvedBy: source.approvedBy,
+            approvedAt: source.approvedAt,
+            finalization: {
+              unit,
+              entityIds,
+              sourceVersionId: source.id,
+              finalizedBy: this.user().id,
+              finalizedAt: now(),
+            },
+          }
+          await this.db.put('versions', version)
+          await this.db.put('activities', {
+            ...entityBase(),
+            userId: this.user().id,
+            projectId: project.id,
+            entityId: version.id,
+            resource: 'versions',
+            kind: 'edited',
+            title: version.name,
+            draft: null,
+          })
+          return this.require('versions', version.id)
+        },
+      ),
+    )
+  }
+  private decorate<K extends ResourceName>(
+    resource: K,
+    entity: ResourceMap[K],
+  ): ResourceMap[K] {
+    const roles = this.user().roles,
+      canEdit =
+        !roles.includes('guest') &&
+        (roles.includes('employee') || roles.includes('admin'))
+    if (resource === 'processes')
+      return {
+        ...entity,
+        permissions: {
+          canEdit,
+          canDelete: canEdit,
+          canSchedule: canEdit,
+          editableFields: canEdit
+            ? [
+                'name',
+                'code',
+                'status',
+                'typeCode',
+                'typeId',
+                'barColor',
+                'responsibleId',
+                'milestone',
+                'parentId',
+                'description',
+                'progress',
+                'effort',
+                'assigneeIds',
+                'resourceIds',
+                'attributes',
+                'dueDate',
+                'actualStartDate',
+                'actualEndDate',
+                'relationships',
+                'resourceAllocations',
+              ]
+            : [],
+        },
+      }
+    if (resource === 'changes')
+      return {
+        ...entity,
+        policy: {
+          approveReasonRequired: true,
+          returnReasonRequired: true,
+          canApprove: roles.includes('approver'),
+          canReturn: roles.includes('approver'),
+        },
+        conflicts: [],
+        externalImpact: [],
+      }
+    if (resource === 'versions')
+      return {
+        ...entity,
+        policy: {
+          canSetBaseline: canEdit,
+          canRename: canEdit,
+          canTag: canEdit,
+          canRestore: canEdit,
+          restoreReasonRequired: true,
+          restoreScopes: ['all', 'processes', 'wbs'],
+          baselineNameRequired: true,
+          finalizationUnit: (entity as ResourceMap['versions']).policy
+            ?.finalizationUnit,
+        },
+      }
+    if (resource === 'jobs') {
+      const job = entity as Job
+      return {
+        ...entity,
+        counts: {
+          succeeded: job.rows.filter((row) => row.status === 'applied').length,
+          warning: 0,
+          failed: job.rows.filter((row) => row.status === 'failed').length,
+          skipped: 0,
+          held: job.rows.filter((row) => row.status === 'held').length,
+        },
+      }
+    }
+    return entity
+  }
+  private async write<T>(operation: () => Promise<T>): Promise<T> {
+    try {
+      return await this.db.transaction(
+        'rw',
+        this.db.entities,
+        this.db.metadata,
+        async () => {
+          return await operation()
+        },
+      )
+    } catch (error) {
+      if (error instanceof ApiError) throw error
+      const failure = problem(503, 'indexeddb-write-failed')
+      failure.cause = error
+      throw failure
+    }
+  }
+  async list<K extends ResourceName>(
+    resource: K,
+    filters: ListFilters = {},
+    signal?: AbortSignal,
+  ): Promise<Collection<ResourceMap[K]>> {
+    await this.gate(signal)
+    if (
+      (filters.startDate && !dateValid(filters.startDate)) ||
+      (filters.endDate && !dateValid(filters.endDate))
+    )
+      throw problem(400, 'invalid-query-date')
+    if (resource === 'jobs') await this.advanceJobs()
+    let items = this.scenario.empty
+      ? []
+      : (await this.db.all(resource)).filter((entity) =>
+          this.visible(resource, entity),
+        )
+    const liveProjectIds = new Set(
+      (await this.db.all('projects'))
+        .filter((row) => !row.deletedAt && this.visible('projects', row))
+        .map((row) => row.id),
+    )
+    if (resource !== 'projects')
+      items = items.filter(
+        (entity) =>
+          !field(entity, 'projectId') ||
+          liveProjectIds.has(String(field(entity, 'projectId'))),
+      )
+    const activeAlertProcessIds = new Set(
+      (await this.db.all('alerts'))
+        .filter(
+          (alert) =>
+            alert.status !== 'resolved' && this.visible('alerts', alert),
+        )
+        .map((alert) => alert.processId),
+    )
+    const searchableAttributes = (await this.db.all('masters'))
+      .filter(
+        (master) =>
+          master.kind === 'attribute' && master.status === 'published',
+      )
+      .flatMap((master) => master.definitions ?? [])
+      .filter((definition) => definition.searchable)
+      .map((definition) => definition.id)
+    const baseline = filters.baselineId
+      ? await this.require('versions', filters.baselineId)
+      : null
+    if (
+      baseline &&
+      filters.projectId &&
+      baseline.projectId !== filters.projectId
+    )
+      throw problem(404, 'not-found')
+    items = items.filter((entity) => {
+      if (
+        filters.processId &&
+        (resource === 'processes' ? entity.id : field(entity, 'processId')) !==
+          filters.processId
+      )
+        return false
+      if (
+        filters.integrationId &&
+        (resource !== 'jobs' ||
+          (entity as Job).provenance?.sourceId !== filters.integrationId)
+      )
+        return false
+      if (!filters.includeDeleted && entity.deletedAt) return false
+      if (
+        filters.projectId &&
+        (resource === 'projects' ? entity.id : field(entity, 'projectId')) !==
+          filters.projectId
+      )
+        return false
+      if (
+        filters.projectIds &&
+        !filters.projectIds.includes(
+          String(
+            resource === 'projects' ? entity.id : field(entity, 'projectId'),
+          ),
+        )
+      )
+        return false
+      if (
+        filters.parentId !== undefined &&
+        field(entity, 'parentId') !== filters.parentId
+      )
+        return false
+      if (filters.status && field(entity, 'status') !== filters.status)
+        return false
+      if (
+        filters.assigneeId &&
+        !(field(entity, 'assigneeIds') as string[] | undefined)?.includes(
+          filters.assigneeId,
+        )
+      )
+        return false
+      if (
+        filters.startDate &&
+        String(field(entity, 'endDate') ?? '') < filters.startDate
+      )
+        return false
+      if (
+        filters.endDate &&
+        String(field(entity, 'startDate') ?? '') > filters.endDate
+      )
+        return false
+      if (
+        filters.search &&
+        !JSON.stringify({
+          name: field(entity, 'name'),
+          names: field(entity, 'names'),
+          code: field(entity, 'code'),
+          description: field(entity, 'description'),
+          customer: field(entity, 'customer'),
+          title: field(entity, 'title'),
+          message: field(entity, 'message'),
+          attributes: Object.fromEntries(
+            searchableAttributes.map((id) => [
+              id,
+              field(entity, `attributes.${id}`),
+            ]),
+          ),
+        })
+          .toLowerCase()
+          .includes(filters.search.toLowerCase())
+      )
+        return false
+      const matches = filters.conditions?.map((condition) => {
+        const baselineRow = baseline?.snapshot.processes.find(
+          (row) => row.id === entity.id,
+        )
+        const value =
+          condition.field === 'hasWarning' && resource === 'processes'
+            ? activeAlertProcessIds.has(entity.id)
+            : baselineRow && condition.field === 'baselineStartDelta'
+              ? daysBetween(
+                  baselineRow.startDate,
+                  String(field(entity, 'startDate')),
+                )
+              : baselineRow && condition.field === 'baselineEndDelta'
+                ? daysBetween(
+                    baselineRow.endDate,
+                    String(field(entity, 'endDate')),
+                  )
+                : field(entity, condition.field)
+        if (condition.operator === 'eq') return value === condition.value
+        if (condition.operator === 'empty')
+          return value === null || value === undefined || value === ''
+        if (condition.operator === 'notEmpty')
+          return value !== null && value !== undefined && value !== ''
+        if (condition.operator === 'contains')
+          return String(value ?? '')
+            .toLowerCase()
+            .includes(String(condition.value ?? '').toLowerCase())
+        if (condition.operator === 'startsWith')
+          return String(value ?? '')
+            .toLowerCase()
+            .startsWith(String(condition.value ?? '').toLowerCase())
+        if (value === null || value === undefined || condition.value === null)
+          return false
+        if (condition.operator === 'gte')
+          return typeof value === 'number' &&
+            typeof condition.value === 'number'
+            ? value >= condition.value
+            : String(value) >= String(condition.value)
+        return typeof value === 'number' && typeof condition.value === 'number'
+          ? value <= condition.value
+          : String(value) <= String(condition.value)
+      })
+      return (
+        !matches?.length ||
+        (filters.conjunction === 'or'
+          ? matches.some(Boolean)
+          : matches.every(Boolean))
+      )
+    })
+    const sort =
+      filters.sort ?? (['processes', 'wbs'].includes(resource) ? 'order' : 'id')
+    items.sort((a, b) => {
+      for (const specification of filters.sorts ?? [
+        { field: sort, direction: filters.direction ?? 'asc' },
+      ]) {
+        const left = field(a, specification.field),
+          right = field(b, specification.field)
+        const comparison =
+          typeof left === 'number' && typeof right === 'number'
+            ? left - right
+            : String(left ?? '').localeCompare(String(right ?? ''))
+        if (comparison)
+          return comparison * (specification.direction === 'desc' ? -1 : 1)
+      }
+      return a.id.localeCompare(b.id)
+    })
+    const fingerprint = stableJson({
+      resource,
+      ...filters,
+      cursor: undefined,
+    })
+    let offset = 0
+    if (filters.cursor) {
+      try {
+        const decoded = JSON.parse(
+          decodeURIComponent(escape(atob(filters.cursor))),
+        ) as { fingerprint: string; offset: number }
+        if (
+          decoded.fingerprint !== fingerprint ||
+          !Number.isInteger(decoded.offset) ||
+          decoded.offset < 0
+        )
+          throw new Error()
+        offset = decoded.offset
+      } catch {
+        throw problem(400, 'invalid-cursor')
+      }
+    }
+    const limit = filters.limit ?? 100
+    if (!Number.isInteger(limit) || limit < 1)
+      throw problem(400, 'invalid-limit')
+    const next = offset + limit
+    signal?.throwIfAborted()
+    return {
+      items: await Promise.all(
+        items
+          .slice(offset, next)
+          .map(async (entity) =>
+            this.decorate(resource, await this.prepare(resource, entity)),
+          ),
+      ),
+      total: items.length,
+      calculatedAt: now(),
+      nextCursor:
+        next < items.length
+          ? btoa(
+              unescape(
+                encodeURIComponent(
+                  JSON.stringify({ fingerprint, offset: next }),
+                ),
+              ),
+            )
+          : null,
+    }
+  }
+  async get<K extends ResourceName>(
+    resource: K,
+    id: string,
+    signal?: AbortSignal,
+  ) {
+    await this.gate(signal)
+    return this.require(resource, id)
+  }
+  private async validate<K extends ResourceName>(
+    resource: K,
+    entity: ResourceMap[K],
+    proposedProcesses?: Process[],
+  ) {
+    validateEntityShape(resource, entity)
+    const processLookup = async (id: string): Promise<Process> => {
+      if (!proposedProcesses) return this.require('processes', id)
+      const process = proposedProcesses.find(
+        (process) => process.id === id && !process.deletedAt,
+      )
+      if (!process) throw problem(404, 'not-found')
+      return process
+    }
+    const parentLookup = (id: string) =>
+      resource === 'processes' && proposedProcesses
+        ? (processLookup(id) as unknown as Promise<ResourceMap[K]>)
+        : this.require(resource, id)
+    if (resource === 'masters') {
+      const master = entity as Master
+      validateMasterCollections(
+        { ...master, ...master.draft },
+        (await this.db.all('masters')).filter(
+          (master) => !master.deletedAt && this.visible('masters', master),
+        ),
+        (await this.db.all('resources')).filter(
+          (row) => !row.deletedAt && this.visible('resources', row),
+        ),
+        [this.user().id],
+        this.user().projectIds,
+      )
+    }
+    if (resource === 'processes')
+      validateProcessCollections(
+        entity as Process,
+        proposedProcesses ??
+          (await this.db.all('processes')).filter(
+            (row) => !row.deletedAt && this.visible('processes', row),
+          ),
+        (await this.db.all('versions')).filter(
+          (row) => !row.deletedAt && this.visible('versions', row),
+        ),
+        (await this.db.all('resources')).filter(
+          (row) => !row.deletedAt && this.visible('resources', row),
+        ),
+        [this.user().id],
+      )
+    if (
+      resource === 'processes' &&
+      (entity as Process).dueDate !== undefined &&
+      (entity as Process).dueDate !== null &&
+      !dateValid((entity as Process).dueDate)
+    )
+      throw problem(422, 'validation-failed', { dueDate: ['invalid-date'] })
+    if (resource === 'processes') {
+      const process = entity as Process
+      for (const key of ['actualStartDate', 'actualEndDate'] as const)
+        if (process[key] !== null && !dateValid(process[key]))
+          throw problem(422, 'validation-failed', { [key]: ['invalid-date'] })
+      if (
+        process.actualStartDate &&
+        process.actualEndDate &&
+        process.actualStartDate > process.actualEndDate
+      )
+        throw problem(422, 'validation-failed', {
+          actualEndDate: ['invalid-date-order'],
+        })
+    }
+    if (['processes', 'wbs', 'projects'].includes(resource)) {
+      const start = field(entity, 'startDate'),
+        end = field(entity, 'endDate')
+      if (resource !== 'wbs' || (start !== null && end !== null))
+        validateDates(start, end)
+      else if (
+        (start !== null && !dateValid(start)) ||
+        (end !== null && !dateValid(end))
+      )
+        throw problem(422, 'invalid-date')
+    }
+    const projectId = field(entity, 'projectId')
+    if (projectId) await this.require('projects', String(projectId))
+    const parentId = field(entity, 'parentId')
+    if (parentId && ['processes', 'wbs', 'resources'].includes(resource)) {
+      const masters = await this.db.all('masters')
+      const type = masters.find(
+        (master) =>
+          master.kind === 'process-type' &&
+          master.code === field(entity, 'typeCode') &&
+          master.status === 'published',
+      )
+      const maxDepth =
+        resource === 'processes'
+          ? Number(type?.values.maxDepth ?? 10)
+          : Number.POSITIVE_INFINITY
+      let parent = await parentLookup(String(parentId)),
+        depth = 1
+      const seen = new Set<string>()
+      while (parent) {
+        if (
+          parent.id === entity.id ||
+          seen.has(parent.id) ||
+          ++depth > maxDepth
+        )
+          throw problem(422, 'invalid-hierarchy')
+        seen.add(parent.id)
+        if (field(parent, 'projectId') !== projectId)
+          throw problem(422, 'cross-project-reference')
+        const next = field(parent, 'parentId')
+        if (!next) break
+        parent = await parentLookup(String(next))
+      }
+    }
+    if (resource === 'wbs') {
+      const row = entity as ResourceMap['wbs']
+      if (row.progressAggregation) {
+        const policy = row.progressAggregation
+        if (
+          !['unset', 'simple-average', 'manual'].includes(policy.zeroWeight) ||
+          !['unset', 'exclude', 'zero'].includes(policy.missingWeight) ||
+          !policy.rounding ||
+          !['round', 'floor', 'ceil'].includes(policy.rounding.mode) ||
+          (policy.rounding.precision !== null &&
+            (!Number.isInteger(policy.rounding.precision) ||
+              policy.rounding.precision < 0 ||
+              policy.rounding.precision > 10))
+        )
+          throw problem(422, 'invalid-progress-policy')
+      }
+      const checkProcess = async (id: string) => {
+        if ((await this.require('processes', id)).projectId !== row.projectId)
+          throw problem(422, 'cross-project-reference')
+      }
+      for (const id of row.processIds) await checkProcess(id)
+      for (const id of row.dependencies ?? []) {
+        if (
+          id === row.id ||
+          (await this.require('wbs', id)).projectId !== row.projectId
+        )
+          throw problem(422, 'invalid-dependency')
+      }
+      const ids = new Set<string>()
+      for (const issue of row.issueRecords ?? []) {
+        if (
+          !issue.id ||
+          ids.has(issue.id) ||
+          !issue.title.trim() ||
+          !['open', 'resolved'].includes(issue.status) ||
+          (issue.kind !== undefined &&
+            !['issue', 'risk', 'decision'].includes(issue.kind)) ||
+          (issue.dueDate !== null &&
+            issue.dueDate !== undefined &&
+            !dateValid(issue.dueDate))
+        )
+          throw problem(422, 'invalid-issue')
+        ids.add(issue.id)
+        if (issue.responsibleId && issue.responsibleId !== this.user().id)
+          throw problem(422, 'invalid-assignee')
+        for (const id of issue.relatedProcessIds ?? []) await checkProcess(id)
+        for (const id of issue.documentIds ?? []) {
+          const document = (await this.db.all('jobs')).find(
+            (job) => job.id === id || job.documentId === id,
+          )
+          if (
+            !document ||
+            document.deletedAt ||
+            document.kind !== 'attachment' ||
+            !this.visible('jobs', document)
+          )
+            throw problem(404, 'not-found')
+          if (document.projectId !== row.projectId)
+            throw problem(422, 'cross-project-reference')
+        }
+      }
+    }
+    if (resource === 'processes') {
+      const process = entity as Process
+      const definitions = (await this.db.all('masters'))
+        .filter(
+          (master) =>
+            master.kind === 'attribute' && master.status === 'published',
+        )
+        .flatMap((master) => master.definitions ?? [])
+      const errors: Record<string, string[]> = {}
+      for (const definition of definitions) {
+        if (definition.active === false) continue
+        const value = process.attributes[definition.id],
+          key = `attributes.${definition.id}`
+        if (value === null || value === undefined || value === '') {
+          if (definition.required) errors[key] = ['required']
+          continue
+        }
+        if (
+          (definition.type === 'number' && typeof value !== 'number') ||
+          (definition.type === 'boolean' && typeof value !== 'boolean') ||
+          (['text', 'select', 'date'].includes(definition.type) &&
+            typeof value !== 'string')
+        )
+          errors[key] = ['invalid-type']
+        else if (definition.type === 'date' && !dateValid(value))
+          errors[key] = ['invalid-date']
+        else if (typeof value === 'number') {
+          if (definition.minimum !== undefined && value < definition.minimum)
+            errors[key] = ['below-minimum']
+          if (definition.maximum !== undefined && value > definition.maximum)
+            errors[key] = ['above-maximum']
+          if (
+            definition.precision !== undefined &&
+            Math.abs(
+              value * 10 ** definition.precision -
+                Math.round(value * 10 ** definition.precision),
+            ) > 1e-7
+          )
+            errors[key] = ['invalid-precision']
+        } else if (typeof value === 'string') {
+          if (
+            definition.maxLength !== undefined &&
+            [...value].length > definition.maxLength
+          )
+            errors[key] = ['too-long']
+          if (
+            definition.type === 'select' &&
+            !definition.options?.some((option) => option.code === value)
+          )
+            errors[key] = ['invalid-option']
+        }
+      }
+      if (Object.keys(errors).length)
+        throw problem(422, 'validation-failed', errors)
+      for (const dependencyId of process.dependencies) {
+        const dependency = await processLookup(dependencyId)
+        if (
+          dependency.projectId !== process.projectId ||
+          dependencyId === process.id
+        )
+          throw problem(422, 'invalid-dependency')
+        const seen = new Set<string>()
+        const visit = async (id: string): Promise<void> => {
+          if (id === process.id) throw problem(422, 'dependency-cycle')
+          if (seen.has(id)) return
+          seen.add(id)
+          for (const next of (await processLookup(id)).dependencies)
+            await visit(next)
+        }
+        await visit(dependencyId)
+      }
+      if (
+        process.wbsId &&
+        (await this.require('wbs', process.wbsId)).projectId !==
+          process.projectId
+      )
+        throw problem(422, 'cross-project-reference')
+      for (const id of process.resourceIds) {
+        const resourceRow = await this.require('resources', id)
+        if (
+          resourceRow.projectId &&
+          resourceRow.projectId !== process.projectId
+        )
+          throw problem(422, 'cross-project-reference')
+        if (resourceRow.unit !== process.unit)
+          throw problem(422, 'unit-mismatch')
+      }
+    }
+  }
+  private async linkProcess(previous: Process | null, current: Process) {
+    if (
+      previous?.wbsId &&
+      (previous.wbsId !== current.wbsId || current.deletedAt)
+    ) {
+      const wbs = await this.db.read('wbs', previous.wbsId)
+      if (wbs)
+        await this.db.put(
+          'wbs',
+          touch({
+            ...wbs,
+            processIds: wbs.processIds.filter((id) => id !== current.id),
+          }),
+        )
+    }
+    if (current.wbsId && !current.deletedAt) {
+      const wbs = await this.require('wbs', current.wbsId)
+      if (
+        !wbs.processIds.includes(current.id) ||
+        previous?.wbsId === current.wbsId
+      )
+        await this.db.put(
+          'wbs',
+          touch({
+            ...wbs,
+            processIds: wbs.processIds.includes(current.id)
+              ? wbs.processIds
+              : [...wbs.processIds, current.id],
+          }),
+        )
+    }
+  }
+  private async syncWbsProcesses(
+    previous: ResourceMap['wbs'] | null,
+    current: ResourceMap['wbs'],
+  ) {
+    for (const id of new Set([
+      ...(previous?.processIds ?? []),
+      ...current.processIds,
+    ])) {
+      const process = await this.require('processes', id)
+      const wbsId = current.processIds.includes(id)
+        ? current.id
+        : process.wbsId === current.id
+          ? null
+          : process.wbsId
+      if (process.wbsId === wbsId) continue
+      const after = touch({ ...process, wbsId })
+      await this.db.put('processes', after)
+      await this.linkProcess(process, after)
+    }
+  }
+  private async snapshot(
+    projectId: string,
+    changeId: string | null = null,
+    approvedBy: string | null = null,
+  ) {
+    const decision = changeId
+      ? await this.db.read('changes', changeId)
+      : undefined
+    const project = touch(await this.require('projects', projectId))
+    const processes = (await this.db.all('processes')).filter(
+      (row) => row.projectId === projectId && !row.deletedAt,
+    )
+    const wbs = (await this.db.all('wbs')).filter(
+      (row) => row.projectId === projectId && !row.deletedAt,
+    )
+    await this.db.put('projects', project)
+    const versions = (await this.db.all('versions')).filter(
+      (row) => row.projectId === projectId,
+    )
+    const number = Math.max(0, ...versions.map((v) => v.number)) + 1
+    await this.db.put('versions', {
+      ...entityBase(),
+      name: `Version ${number}`,
+      names: { ja: `版 ${number}`, en: `Version ${number}` },
+      description: '',
+      projectId,
+      number,
+      baseline: false,
+      tags: [],
+      changeId,
+      approvedBy,
+      approvedByName:
+        decision?.decidedByName ??
+        (approvedBy === this.user().id ? this.user().name : undefined),
+      approvedAt:
+        decision?.status === 'approved' ? (decision.decidedAt ?? null) : null,
+      snapshot: { project, processes, wbs },
+    })
+  }
+  private async record(resource: ResourceName, entity: Entity) {
+    const projectId =
+      resource === 'projects' ? entity.id : field(entity, 'projectId')
+    if (projectId) {
+      await this.snapshot(String(projectId))
+      await this.db.put('activities', {
+        ...entityBase(),
+        userId: this.user().id,
+        projectId: String(projectId),
+        entityId: entity.id,
+        resource,
+        kind: 'edited',
+        title: String(field(entity, 'name') ?? entity.id),
+        draft: null,
+      })
+    }
+  }
+  private async recordProcessHistory(
+    before: Process | null,
+    after: Process | null,
+    action: ProcessHistory['action'],
+    reason = '',
+  ) {
+    const process = after ?? before!
+    const history: ProcessHistory = {
+      id: crypto.randomUUID(),
+      processId: process.id,
+      projectId: process.projectId,
+      actorId: this.user().id,
+      actorName: this.user().name,
+      occurredAt: now(),
+      reason,
+      action,
+      version: process.version,
+      before: before ? structuredClone(before) : null,
+      after: after ? structuredClone(after) : null,
+    }
+    await this.db.metadata.put({
+      key: `history:${process.id}:${history.id}`,
+      value: history,
+    })
+  }
+  async getProcessHistory(processId: string): Promise<ProcessHistory[]> {
+    await this.gate()
+    const process = await this.require('processes', processId, true)
+    return (await this.db.metadata.toArray())
+      .filter((row) => row.key.startsWith('history:'))
+      .map((row) => row.value as ProcessHistory)
+      .filter(
+        (history) =>
+          history.processId === process.id &&
+          history.projectId === process.projectId,
+      )
+      .sort(
+        (a, b) =>
+          a.version - b.version || a.occurredAt.localeCompare(b.occurredAt),
+      )
+  }
+  private async applicableExceptions(
+    projectId: string,
+    process?: Process,
+  ): Promise<ConfiguredException[]> {
+    return (await this.db.all('masters'))
+      .filter(
+        (master) =>
+          master.kind === 'approval' &&
+          master.status === 'published' &&
+          !master.deletedAt,
+      )
+      .flatMap((master) => master.exceptions ?? [])
+      .filter(
+        (exception) =>
+          exception.enabled &&
+          (!exception.projectIds.length ||
+            exception.projectIds.includes(projectId)) &&
+          (!process ||
+            !exception.processTypeIds.length ||
+            exception.processTypeIds.includes(
+              process.typeId ?? process.typeCode ?? '',
+            )),
+      )
+  }
+  async previewActualRelease(
+    input: Parameters<WorkspaceApi['previewActualRelease']>[0],
+  ): Promise<Change> {
+    await this.gate(undefined, true)
+    this.writable('processes')
+    return this.write(async () => {
+      const project = await this.baseProject(
+          input.projectId,
+          input.baseVersion,
+        ),
+        process = await this.require('processes', input.processId)
+      requireVersion(process, input.version)
+      if (process.projectId !== project.id) throw problem(404, 'not-found')
+      const exception = (
+        await this.applicableExceptions(project.id, process)
+      ).find((exception) =>
+        input.exceptionCode
+          ? exception.code === input.exceptionCode
+          : exception.operation === 'actual-release',
+      )
+      if (
+        !exception ||
+        (exception.roleIds.length &&
+          !exception.roleIds.some((role) =>
+            [...this.user().roles, ...(this.user().basicRoles ?? [])].includes(
+              role as BasicRole,
+            ),
+          ))
+      )
+        throw problem(403, 'exception-not-permitted')
+      if (exception.reasonRequired && !input.reason.trim())
+        throw problem(422, 'validation-failed', { reason: ['required'] })
+      const after =
+        exception.operation === 'fixed-release'
+          ? { ...process, fixed: false }
+          : { ...process, actualStartDate: null, actualEndDate: null }
+      if (exception.operation === 'draft-promotion')
+        throw problem(422, 'invalid-exception')
+      if (
+        exception.operation === 'actual-release' &&
+        !process.actualStartDate &&
+        !process.actualEndDate
+      )
+        throw problem(422, 'nothing-to-release')
+      if (exception.operation === 'fixed-release' && !process.fixed)
+        throw problem(422, 'nothing-to-release')
+      const change = await this.storePreview(
+        project.id,
+        project.version,
+        'actual-release',
+        input.reason,
+        [
+          {
+            resource: 'processes',
+            entityId: process.id,
+            before: process,
+            after,
+          },
+        ],
+        [],
+      )
+      change.exceptionCode = exception.code
+      change.approvalRequired = exception.approvalRequired
+      await this.db.put('changes', change)
+      return change
+    })
+  }
+  private async planPolicy(): Promise<PlanDraftPolicy> {
+    const source = (await this.db.all('masters')).find(
+      (master) =>
+        master.kind === 'version-policy' &&
+        master.status === 'published' &&
+        !master.deletedAt,
+    )
+    const values = source?.values
+    if (
+      !values ||
+      typeof values.allowDraftSharing !== 'boolean' ||
+      typeof values.allowDraftPromotion !== 'boolean' ||
+      typeof values.draftReasonRequired !== 'boolean' ||
+      !['approval', 'direct'].includes(String(values.draftPromotion))
+    )
+      throw problem(422, 'invalid-draft-policy')
+    const canEdit =
+      !this.user().roles.includes('guest') &&
+      (this.user().roles.includes('employee') ||
+        this.user().roles.includes('admin'))
+    return {
+      canCreate: canEdit,
+      canShare: canEdit && values.allowDraftSharing,
+      canPromote: canEdit && values.allowDraftPromotion,
+      promotion: values.draftPromotion as 'approval' | 'direct',
+      reasonRequired: values.draftReasonRequired,
+      assignees: [{ id: this.user().id, name: this.user().name }],
+    }
+  }
+  async getPlanDraftPolicy(projectId: string): Promise<PlanDraftPolicy> {
+    await this.gate()
+    await this.require('projects', projectId)
+    return this.planPolicy()
+  }
+  private async requireDraft(id: string, owner = false): Promise<PlanDraft> {
+    const draft = (await this.db.metadata.get(`draft:${id}`))?.value as
+      PlanDraft | undefined
+    if (
+      !draft ||
+      draft.deletedAt ||
+      (draft.ownerId !== this.user().id &&
+        (owner || !draft.sharedWith.includes(this.user().id)))
+    )
+      throw problem(404, 'not-found')
+    await this.require('projects', draft.projectId)
+    if (
+      owner &&
+      draft.promotionChangeId &&
+      (await this.require('changes', draft.promotionChangeId)).status ===
+        'pending'
+    )
+      throw problem(409, 'draft-approval-pending')
+    return draft
+  }
+  async listPlanDrafts(projectId: string): Promise<PlanDraft[]> {
+    await this.gate()
+    await this.require('projects', projectId)
+    return (await this.db.metadata.toArray())
+      .filter((row) => row.key.startsWith('draft:'))
+      .map((row) => row.value as PlanDraft)
+      .filter(
+        (draft) =>
+          draft.projectId === projectId &&
+          !draft.deletedAt &&
+          (draft.ownerId === this.user().id ||
+            draft.sharedWith.includes(this.user().id)),
+      )
+  }
+  async createPlanDraft(
+    input: Parameters<WorkspaceApi['createPlanDraft']>[0],
+  ): Promise<PlanDraft> {
+    await this.gate(undefined, true)
+    return this.write(async () => {
+      if (!(await this.planPolicy()).canCreate)
+        throw problem(403, 'draft-not-permitted')
+      await this.baseProject(input.projectId, input.baseVersion)
+      if (!input.name.trim())
+        throw problem(422, 'validation-failed', { name: ['required'] })
+      const draft: PlanDraft = {
+        ...entityBase(),
+        projectId: input.projectId,
+        ownerId: this.user().id,
+        name: input.name,
+        description: input.description,
+        baseVersion: input.baseVersion,
+        sharedWith: [],
+        status: 'draft',
+        promotionChangeId: null,
+        processes: (await this.db.all('processes')).filter(
+          (process) =>
+            process.projectId === input.projectId &&
+            !process.deletedAt &&
+            this.visible('processes', process),
+        ),
+      }
+      await this.db.metadata.put({ key: `draft:${draft.id}`, value: draft })
+      return draft
+    })
+  }
+  async updatePlanDraft(
+    input: Parameters<WorkspaceApi['updatePlanDraft']>[0],
+  ): Promise<PlanDraft> {
+    await this.gate(undefined, true)
+    return this.write(async () => {
+      if (!(await this.planPolicy()).canCreate)
+        throw problem(403, 'draft-not-permitted')
+      const draft = await this.requireDraft(input.draftId, true)
+      requireVersion(draft, input.version)
+      if (draft.status === 'promoted')
+        throw problem(409, 'draft-already-promoted')
+      const after = touch({
+        ...draft,
+        ...(input.name !== undefined ? { name: input.name } : {}),
+        ...(input.description !== undefined
+          ? { description: input.description }
+          : {}),
+        ...(input.processes ? { processes: input.processes } : {}),
+      })
+      if (!after.name.trim())
+        throw problem(422, 'validation-failed', { name: ['required'] })
+      const ids = new Set<string>()
+      const proposedProcesses = [
+        ...(await this.db.all('processes')).filter(
+          (process) =>
+            process.projectId !== draft.projectId &&
+            !process.deletedAt &&
+            this.visible('processes', process),
+        ),
+        ...after.processes,
+      ]
+      for (const process of after.processes) {
+        if (ids.has(process.id) || process.projectId !== draft.projectId)
+          throw problem(422, 'invalid-draft-process')
+        ids.add(process.id)
+        const before = await this.require('processes', process.id)
+        if (
+          before.actualStartDate !== process.actualStartDate ||
+          before.actualEndDate !== process.actualEndDate ||
+          before.fixed !== process.fixed
+        )
+          throw problem(422, 'exception-required')
+        await this.validate('processes', process, proposedProcesses)
+      }
+      await this.db.metadata.put({ key: `draft:${draft.id}`, value: after })
+      return after
+    })
+  }
+  async sharePlanDraft(
+    input: Parameters<WorkspaceApi['sharePlanDraft']>[0],
+  ): Promise<PlanDraft> {
+    await this.gate(undefined, true)
+    return this.write(async () => {
+      const policy = await this.planPolicy()
+      if (!policy.canShare) throw problem(403, 'draft-sharing-disabled')
+      const draft = await this.requireDraft(input.draftId, true)
+      requireVersion(draft, input.version)
+      if (draft.status === 'promoted')
+        throw problem(409, 'draft-already-promoted')
+      if (policy.reasonRequired && !input.reason.trim())
+        throw problem(422, 'validation-failed', { reason: ['required'] })
+      if (
+        input.userIds.some(
+          (id) => !policy.assignees.some((user) => user.id === id),
+        )
+      )
+        throw problem(422, 'invalid-assignee')
+      const after = touch({
+        ...draft,
+        sharedWith: [...new Set(input.userIds)],
+        status: input.userIds.length ? ('shared' as const) : ('draft' as const),
+      })
+      await this.db.metadata.put({ key: `draft:${draft.id}`, value: after })
+      return after
+    })
+  }
+  async promotePlanDraft(
+    input: Parameters<WorkspaceApi['promotePlanDraft']>[0],
+  ): Promise<Change> {
+    await this.gate(undefined, true)
+    return this.write(() =>
+      this.idempotent(
+        input.idempotencyKey,
+        { operation: 'draft-promotion', ...input },
+        async () => {
+          const policy = await this.planPolicy()
+          if (!policy.canPromote) throw problem(403, 'draft-promotion-disabled')
+          if (policy.reasonRequired && !input.reason.trim())
+            throw problem(422, 'validation-failed', { reason: ['required'] })
+          const draft = await this.requireDraft(input.draftId, true)
+          requireVersion(draft, input.version)
+          if (draft.status === 'promoted')
+            throw problem(409, 'draft-already-promoted')
+          const project = await this.baseProject(
+            draft.projectId,
+            draft.baseVersion,
+          )
+          const current = (await this.db.all('processes')).filter(
+            (process) =>
+              process.projectId === draft.projectId && !process.deletedAt,
+          )
+          const diffs: ChangeDiff[] = [],
+            exclusions: Change['exclusions'] = []
+          const comparable = (process: Process | null) =>
+            process
+              ? {
+                  ...process,
+                  permissions: undefined,
+                  keyPlans: undefined,
+                  plannedApportionedEffort: undefined,
+                }
+              : null
+          for (const id of new Set([
+            ...current.map((process) => process.id),
+            ...draft.processes.map((process) => process.id),
+          ])) {
+            const before = current.find((process) => process.id === id) ?? null,
+              after =
+                draft.processes.find((process) => process.id === id) ?? null
+            if (
+              stableJson(comparable(before)) === stableJson(comparable(after))
+            )
+              continue
+            if (
+              before?.actualStartDate ||
+              before?.actualEndDate ||
+              before?.fixed
+            ) {
+              exclusions.push({
+                entityId: id,
+                reason: before.fixed ? 'fixed' : 'actual-protected',
+              })
+              continue
+            }
+            if (after) await this.validate('processes', after, draft.processes)
+            diffs.push({ resource: 'processes', entityId: id, before, after })
+          }
+          if (!diffs.length) throw problem(422, 'empty-change-set')
+          const preview = await this.storePreview(
+            project.id,
+            project.version,
+            'draft-promotion',
+            input.reason,
+            diffs,
+            exclusions,
+          )
+          let result: Change
+          if (policy.promotion === 'approval')
+            result = touch({ ...preview, status: 'pending' })
+          else {
+            for (const diff of diffs) {
+              const after = diff.after
+                ? touch(diff.after as Process)
+                : touch({ ...(diff.before as Process), deletedAt: now() })
+              await this.db.put('processes', after)
+              await this.linkProcess(diff.before as Process | null, after)
+              await this.recordProcessHistory(
+                diff.before as Process | null,
+                after,
+                'update',
+                input.reason,
+              )
+            }
+            result = touch({
+              ...preview,
+              status: 'approved',
+              decidedBy: this.user().id,
+              decidedByName: this.user().name,
+              decisionReason: input.reason,
+              decidedAt: now(),
+            })
+          }
+          result.approvalRequired = policy.promotion === 'approval'
+          await this.db.put('changes', result)
+          if (result.status === 'approved')
+            await this.snapshot(project.id, result.id, this.user().id)
+          await this.db.metadata.put({
+            key: `draft:${draft.id}`,
+            value: touch({
+              ...draft,
+              status: result.status === 'approved' ? 'promoted' : draft.status,
+              promotionChangeId: result.id,
+            }),
+          })
+          return result
+        },
+      ),
+    )
+  }
+  async create<K extends ResourceName>(
+    resource: K,
+    input: CreateInput<K>,
+  ): Promise<ResourceMap[K]> {
+    await this.gate(undefined, true)
+    this.writable(resource)
+    if (resource === 'masters')
+      this.checkMaster(
+        (input as unknown as CreateInput<'masters'>).kind,
+        'canCreate',
+      )
+    if (['changes', 'jobs', 'versions'].includes(resource))
+      throw problem(422, 'explicit-operation-required')
+    return this.write(async () => {
+      const entity = {
+        ...input,
+        ...entityBase(input.id),
+      } as unknown as ResourceMap[K]
+      if (await this.db.read(resource, entity.id))
+        throw problem(409, 'duplicate-id')
+      await this.validate(resource, entity)
+      if (!this.visible(resource, entity)) throw problem(404, 'not-found')
+      await this.db.put(resource, entity)
+      if (resource === 'processes')
+        await this.linkProcess(null, entity as Process)
+      if (resource === 'processes')
+        await this.recordProcessHistory(null, entity as Process, 'create')
+      if (resource === 'wbs') {
+        await this.syncWbsProcesses(null, entity as ResourceMap['wbs'])
+        await this.reconcileWbs((entity as ResourceMap['wbs']).projectId)
+      }
+      await this.record(resource, entity)
+      return resource === 'projects' ||
+        resource === 'wbs' ||
+        resource === 'processes'
+        ? this.require(resource, entity.id)
+        : entity
+    })
+  }
+  async update<K extends ResourceName>(
+    resource: K,
+    id: string,
+    input: UpdateInput<K>,
+  ): Promise<ResourceMap[K]> {
+    await this.gate(undefined, true)
+    this.writable(resource)
+    return this.write(async () => {
+      const previous = await this.require(resource, id)
+      if (resource === 'masters')
+        this.checkMaster((previous as ResourceMap['masters']).kind, 'canEdit')
+      requireVersion(previous, input.version)
+      if (
+        resource === 'masters' &&
+        'kind' in input &&
+        input.kind !== (previous as ResourceMap['masters']).kind
+      )
+        throw problem(422, 'immutable-master-kind')
+      if (
+        resource === 'processes' &&
+        [
+          'startDate',
+          'endDate',
+          'fixed',
+          'dependencies',
+          'dependencyLinks',
+        ].some(
+          (key) =>
+            key in input &&
+            stableJson(field(input, key)) !== stableJson(field(previous, key)),
+        )
+      )
+        throw problem(422, 'preview-required')
+      if (
+        resource === 'processes' &&
+        (((input as UpdateInput<'processes'>).actualStartDate === null &&
+          (previous as Process).actualStartDate) ||
+          ((input as UpdateInput<'processes'>).actualEndDate === null &&
+            (previous as Process).actualEndDate))
+      )
+        throw problem(422, 'actual-release-required')
+      if (
+        resource === 'changes' ||
+        resource === 'jobs' ||
+        (resource === 'masters' && field(input, 'status') === 'published')
+      )
+        throw problem(422, 'explicit-operation-required')
+      if (
+        resource === 'versions' &&
+        Object.keys(input).some(
+          (key) =>
+            ![
+              'version',
+              'tags',
+              'baseline',
+              'name',
+              'names',
+              'description',
+            ].includes(key),
+        )
+      )
+        throw problem(422, 'immutable-version')
+      const entity = touch({
+        ...previous,
+        ...input,
+        id: previous.id,
+        version: previous.version,
+        updatedAt: previous.updatedAt,
+      } as ResourceMap[K])
+      if (resource !== 'changes')
+        delete (entity as unknown as Record<string, unknown>).reason
+      if (
+        'name' in input &&
+        !('names' in input) &&
+        'names' in entity &&
+        typeof input.name === 'string'
+      )
+        entity.names = { ja: input.name, en: input.name }
+      if (resource === 'masters' && field(previous, 'status') === 'published') {
+        const master = entity as ResourceMap['masters']
+        const before = previous as ResourceMap['masters'],
+          candidate = input as UpdateInput<'masters'>
+        master.draft = { ...before.draft }
+        for (const key of [
+          'name',
+          'names',
+          'description',
+          'values',
+          'schema',
+          'definitions',
+          'holidays',
+          'workingWeekdays',
+          'inputDefinitions',
+          'code',
+          'unit',
+          'children',
+          'resourceRelations',
+          'exceptions',
+        ] as const) {
+          if (key in candidate)
+            Object.assign(master.draft, { [key]: candidate[key] })
+          Object.assign(master, { [key]: before[key] })
+        }
+        master.draftValues = candidate.values ?? before.draftValues ?? null
+        master.status = 'published'
+      }
+      if (
+        resource === 'processes' &&
+        (previous as Process).source === 'generated'
+      )
+        (entity as Process).source = 'manual'
+      if (resource === 'processes' && 'resourceAllocations' in input) {
+        const process = entity as Process,
+          allocations = process.resourceAllocations ?? []
+        process.resourceIds = [
+          ...new Set(allocations.map((allocation) => allocation.resourceId)),
+        ]
+        process.plannedApportionedEffort =
+          !allocations.length ||
+          allocations.some((allocation) => allocation.plannedEffort === null)
+            ? null
+            : allocations.reduce(
+                (sum, allocation) => sum + allocation.plannedEffort!,
+                0,
+              )
+      }
+      if (resource === 'processes' && 'relationships' in input)
+        (entity as Process).relationships = (
+          entity as Process
+        ).relationships?.map((relation) => ({ ...relation, source: 'manual' }))
+      if (resource === 'wbs') {
+        const wbs = entity as ResourceMap['wbs']
+        const before = previous as ResourceMap['wbs']
+        if (
+          wbs.startDate !== before.startDate ||
+          wbs.endDate !== before.endDate
+        )
+          throw problem(422, 'preview-required')
+        const configuration = await this.wbsConfiguration()
+        if (configuration.mode === 'same' && wbs.processIds.length) {
+          if ('progress' in input && wbs.progress === null)
+            throw problem(422, 'unknown-process-progress')
+          const linked = await Promise.all(
+            wbs.processIds.map((id) => this.require('processes', id)),
+          )
+          const efforts =
+            'effort' in input && typeof wbs.effort === 'number'
+              ? allocateEffort(
+                  wbs.effort,
+                  linked.map(() => 1),
+                  null,
+                  'last',
+                )
+              : null
+          for (const [index, process] of linked.entries()) {
+            const after = touch({
+              ...process,
+              ...('progress' in input ? { progress: wbs.progress! } : {}),
+              ...('effort' in input
+                ? { effort: efforts ? efforts[index].effort : null }
+                : {}),
+            })
+            await this.validate('processes', after)
+            await this.db.put('processes', after)
+          }
+        }
+        wbs.remainingEffort =
+          wbs.effort === null ||
+          wbs.effort === undefined ||
+          wbs.progress === null
+            ? null
+            : wbs.effort * (1 - wbs.progress / 100)
+      }
+      await this.validate(resource, entity)
+      if (!this.visible(resource, entity)) throw problem(404, 'not-found')
+      await this.db.put(resource, entity)
+      if (resource === 'processes')
+        await this.linkProcess(previous as Process, entity as Process)
+      if (resource === 'processes')
+        await this.recordProcessHistory(
+          previous as Process,
+          entity as Process,
+          'update',
+          input.reason ?? '',
+        )
+      if (resource === 'wbs') {
+        await this.syncWbsProcesses(
+          previous as ResourceMap['wbs'],
+          entity as ResourceMap['wbs'],
+        )
+        await this.reconcileWbs((entity as ResourceMap['wbs']).projectId)
+      }
+      if (!['versions', 'activities', 'alerts'].includes(resource))
+        await this.record(resource, entity)
+      return resource === 'projects' ||
+        resource === 'wbs' ||
+        resource === 'processes'
+        ? this.require(resource, id)
+        : entity
+    })
+  }
+  async delete<K extends ResourceName>(
+    resource: K,
+    id: string,
+    version: number,
+  ): Promise<ResourceMap[K]> {
+    return this.setDeleted(resource, id, version, true)
+  }
+  async restore<K extends ResourceName>(
+    resource: K,
+    id: string,
+    version: number,
+  ): Promise<ResourceMap[K]> {
+    return this.setDeleted(resource, id, version, false)
+  }
+  private async setDeleted<K extends ResourceName>(
+    resource: K,
+    id: string,
+    version: number,
+    deleted: boolean,
+  ): Promise<ResourceMap[K]> {
+    await this.gate(undefined, true)
+    this.writable(resource)
+    if (['changes', 'versions', 'jobs'].includes(resource))
+      throw problem(422, 'immutable-history')
+    return this.write(async () => {
+      const previous = await this.require(resource, id, true)
+      requireVersion(previous, version)
+      if (
+        deleted &&
+        resource === 'processes' &&
+        ((previous as Process).actualStartDate || (previous as Process).fixed)
+      )
+        throw problem(422, 'protected-process')
+      if (
+        deleted &&
+        (await this.db.all(resource)).some(
+          (row) => !row.deletedAt && field(row, 'parentId') === id,
+        )
+      )
+        throw problem(422, 'has-children')
+      if (
+        deleted &&
+        resource === 'wbs' &&
+        (await this.db.all('processes')).some(
+          (row) => !row.deletedAt && row.wbsId === id,
+        )
+      )
+        throw problem(422, 'in-use')
+      if (
+        deleted &&
+        resource === 'resources' &&
+        (await this.db.all('processes')).some(
+          (row) => !row.deletedAt && row.resourceIds.includes(id),
+        )
+      )
+        throw problem(422, 'in-use')
+      const entity = touch({ ...previous, deletedAt: deleted ? now() : null })
+      await this.db.put(resource, entity)
+      if (resource === 'processes') {
+        await this.linkProcess(previous as Process, entity as Process)
+        await this.recordProcessHistory(
+          previous as Process,
+          entity as Process,
+          deleted ? 'delete' : 'restore',
+        )
+        if (deleted) {
+          const references: {
+            processes: Process[]
+            alerts: ResourceMap['alerts'][]
+          } = { processes: [], alerts: [] }
+          for (const process of await this.db.all('processes')) {
+            if (
+              process.dependencies.includes(id) ||
+              process.relationships?.some(
+                (relation) =>
+                  relation.targetProcessId === id && !relation.targetVersionId,
+              )
+            ) {
+              references.processes.push(process)
+              await this.db.put(
+                'processes',
+                touch({
+                  ...process,
+                  dependencies: process.dependencies.filter(
+                    (key) => key !== id,
+                  ),
+                  relationships: process.relationships?.filter(
+                    (relation) =>
+                      relation.targetProcessId !== id ||
+                      relation.targetVersionId,
+                  ),
+                }),
+              )
+            }
+          }
+          for (const alert of await this.db.all('alerts'))
+            if (alert.processId === id) {
+              references.alerts.push(alert)
+              await this.db.put(
+                'alerts',
+                touch({ ...alert, status: 'resolved' }),
+              )
+            }
+          await this.db.metadata.put({
+            key: `deletion:${id}`,
+            value: references,
+          })
+        } else {
+          const references = (await this.db.metadata.get(`deletion:${id}`))
+            ?.value as
+            | { processes: Process[]; alerts: ResourceMap['alerts'][] }
+            | undefined
+          for (const saved of references?.processes ?? []) {
+            const current = await this.db.read('processes', saved.id)
+            if (current && current.version === saved.version + 1)
+              await this.db.put(
+                'processes',
+                touch({
+                  ...current,
+                  dependencies: saved.dependencies,
+                  relationships: saved.relationships,
+                }),
+              )
+          }
+          for (const saved of references?.alerts ?? []) {
+            const current = await this.db.read('alerts', saved.id)
+            if (current && current.version === saved.version + 1)
+              await this.db.put(
+                'alerts',
+                touch({ ...current, status: saved.status }),
+              )
+          }
+          await this.db.metadata.delete(`deletion:${id}`)
+        }
+      }
+      if (resource !== 'projects') await this.record(resource, entity)
+      return entity
+    })
+  }
+  private async baseProject(projectId: string, version: number) {
+    const project = await this.require('projects', projectId)
+    if (project.version !== version) throw problem(409, 'stale-change-set')
+    return project
+  }
+  private async wbsConfiguration() {
+    const masters = (await this.db.all('masters')).filter(
+      (master) => master.status === 'published' && !master.deletedAt,
+    )
+    const values = masters.find(
+      (master) => master.kind === 'progress-policy',
+    )?.values
+    if (
+      !values ||
+      !['same', 'separate'].includes(String(values.wbsProgress)) ||
+      !['unset', 'simple-average', 'manual'].includes(
+        String(values.zeroWeight),
+      ) ||
+      !['unset', 'exclude', 'zero'].includes(String(values.missingWeight)) ||
+      !['round', 'floor', 'ceil'].includes(String(values.roundingMode)) ||
+      (values.roundingPrecision !== null &&
+        (typeof values.roundingPrecision !== 'number' ||
+          !Number.isInteger(values.roundingPrecision) ||
+          values.roundingPrecision < 0 ||
+          values.roundingPrecision > 10))
+    )
+      throw problem(422, 'invalid-progress-policy')
+    return {
+      mode: values.wbsProgress as 'same' | 'separate',
+      aggregation: {
+        zeroWeight: values.zeroWeight,
+        missingWeight: values.missingWeight,
+        rounding: {
+          precision: values.roundingPrecision,
+          mode: values.roundingMode,
+        },
+      } as NonNullable<ResourceMap['wbs']['progressAggregation']>,
+      warningRules: masters.find(
+        (master) =>
+          master.kind === 'alert-rule' && master.values.enabled !== false,
+      )?.values,
+    }
+  }
+  private async projectWbs(
+    row: ResourceMap['wbs'],
+  ): Promise<ResourceMap['wbs']> {
+    const configuration = await this.wbsConfiguration()
+    const projected = {
+      ...row,
+      progressAggregation: row.progressAggregation ?? configuration.aggregation,
+    }
+    const allProcesses = (await this.db.all('processes')).filter(
+      (process) => !process.deletedAt && this.visible('processes', process),
+    )
+    const linked = allProcesses.filter((process) =>
+      row.processIds.includes(process.id),
+    )
+    if (configuration.mode === 'same' && linked.length) {
+      projected.startDate = linked.map((process) => process.startDate).sort()[0]
+      projected.endDate = linked
+        .map((process) => process.endDate)
+        .sort()
+        .at(-1)!
+      projected.effort = linked.some((process) => process.effort === null)
+        ? null
+        : linked.reduce((sum, process) => sum + process.effort!, 0)
+      if (row.progressPolicy !== 'effort-weighted')
+        projected.progress =
+          linked.length === 1
+            ? linked[0].progress
+            : aggregateProgress(
+                linked,
+                projected.progressAggregation,
+                row.progress,
+              )
+      projected.remainingEffort =
+        projected.effort === null || projected.progress === null
+          ? null
+          : projected.effort! * (1 - projected.progress / 100)
+    }
+    const warnings: NonNullable<ResourceMap['wbs']['warnings']> = []
+    const rules = configuration.warningRules
+    const elapsed = (date: string) =>
+      Math.floor(
+        (Date.now() - Date.parse(`${date.slice(0, 10)}T00:00:00Z`)) / 86400000,
+      )
+    for (const issue of row.issueRecords ?? [])
+      if (
+        issue.status === 'open' &&
+        issue.dueDate &&
+        typeof rules?.issueThresholdDays === 'number' &&
+        elapsed(issue.dueDate) > rules.issueThresholdDays
+      )
+        warnings.push({
+          code: 'overdue-issue',
+          issueId: issue.id,
+          names: { ja: '課題の期限を超過しています', en: 'Issue is overdue' },
+        })
+    if (
+      row.kind === 'milestone' &&
+      row.status !== 'completed' &&
+      projected.endDate &&
+      typeof rules?.milestoneThresholdDays === 'number' &&
+      elapsed(projected.endDate) > rules.milestoneThresholdDays
+    )
+      warnings.push({
+        code: 'milestone-delay',
+        names: { ja: '節目が遅延しています', en: 'Milestone is delayed' },
+      })
+    if (rules?.gateWarning === true && row.gate === 'pending')
+      warnings.push({
+        code: 'gate-unapproved',
+        names: { ja: 'ゲートが未承認です', en: 'Gate is not approved' },
+      })
+    if (rules?.predecessorWarning === true)
+      for (const id of row.dependencies ?? []) {
+        const predecessor = await this.db.read('wbs', id)
+        if (
+          predecessor &&
+          !predecessor.deletedAt &&
+          this.visible('wbs', predecessor) &&
+          predecessor.status !== 'completed'
+        )
+          warnings.push({
+            code: 'predecessor-incomplete',
+            names: {
+              ja: '先行タスクが未完了です',
+              en: 'Predecessor task is incomplete',
+            },
+          })
+      }
+    if (
+      typeof rules?.staleProgressDays === 'number' &&
+      row.status !== 'completed' &&
+      elapsed(row.updatedAt) > rules.staleProgressDays
+    )
+      warnings.push({
+        code: 'stale-progress',
+        names: {
+          ja: '進捗が更新されていません',
+          en: 'Progress has not been updated',
+        },
+      })
+    return { ...projected, warnings }
+  }
+  private async reconcileWbs(projectId: string) {
+    const configuration = await this.wbsConfiguration()
+    const rows = (await this.db.all('wbs'))
+      .filter((row) => row.projectId === projectId && !row.deletedAt)
+      .sort((a, b) => a.order - b.order || a.id.localeCompare(b.id))
+    const renumber = async (
+      parentId: string | null,
+      prefix = '',
+    ): Promise<void> => {
+      let position = 0
+      for (const row of rows.filter((row) => row.parentId === parentId)) {
+        position++
+        const code = prefix ? `${prefix}.${position}` : `${position}`
+        if (row.numberingPolicy === 'renumber' && row.code !== code) {
+          row.code = code
+          await this.db.put('wbs', touch(row))
+        }
+        await renumber(row.id, row.code)
+      }
+    }
+    await renumber(null)
+    for (let depth = 0; depth < rows.length; depth++) {
+      let changed = false
+      for (const row of rows) {
+        if (row.progressPolicy !== 'effort-weighted') continue
+        const children = rows.filter((child) => child.parentId === row.id)
+        if (!children.length) continue
+        const progress = aggregateProgress(
+          children.map((child) => ({
+            progress: child.progress,
+            effort: child.effort ?? null,
+          })),
+          row.progressAggregation ?? configuration.aggregation,
+          row.progress,
+        )
+        if (row.progress !== progress) {
+          row.progress = progress
+          row.remainingEffort =
+            progress === null || row.effort === null || row.effort === undefined
+              ? null
+              : row.effort * (1 - progress / 100)
+          await this.db.put('wbs', touch(row))
+          changed = true
+        }
+      }
+      if (!changed) break
+    }
+  }
+  private async storePreview(
+    projectId: string,
+    baseVersion: number,
+    kind: Change['kind'],
+    reason: string,
+    diffs: ChangeDiff[],
+    exclusions: Change['exclusions'],
+    warnings: string[] = [],
+  ) {
+    const change: Change = {
+      ...entityBase(),
+      projectId,
+      baseVersion,
+      kind,
+      reason,
+      status: 'preview',
+      requestedBy: this.user().id,
+      decidedBy: null,
+      decisionReason: null,
+      diffs,
+      exclusions,
+      warnings,
+      expiresAt: new Date(Date.now() + 30 * 60 * 1000).toISOString(),
+    }
+    await this.db.put('changes', change)
+    return change
+  }
+  async previewChange(input: SchedulePreviewInput): Promise<Change> {
+    await this.gate(undefined, true)
+    this.writable('processes')
+    return this.write(async () => {
+      await this.baseProject(input.projectId, input.baseVersion)
+      const diffs: ChangeDiff[] = [],
+        exclusions: Change['exclusions'] = []
+      const candidates = new Map<string, Process>()
+      const calendars = await this.db.all('masters')
+      const adjust = (calendarId: string, date: string) => {
+        if (!input.skipHolidays) return date
+        const calendar = calendars.find((row) => row.id === calendarId)
+        if (!calendar?.workingWeekdays.length)
+          throw problem(422, 'calendar-no-working-days')
+        while (
+          !calendar.workingWeekdays.includes(
+            new Date(`${date}T00:00:00Z`).getUTCDay(),
+          ) ||
+          calendar.holidays.includes(date)
+        )
+          date = shift(date, 1)
+        return date
+      }
+      const apply = async (id: string, startDate: string, endDate: string) => {
+        const before = await this.require('processes', id)
+        if (before.projectId !== input.projectId)
+          throw problem(404, 'not-found')
+        validateDates(startDate, endDate)
+        if (before.actualStartDate || before.actualEndDate) {
+          exclusions.push({ entityId: id, reason: 'actual-protected' })
+          return
+        }
+        if (before.fixed) {
+          exclusions.push({ entityId: id, reason: 'fixed' })
+          return
+        }
+        candidates.set(id, {
+          ...(candidates.get(id) ?? before),
+          startDate: adjust(before.calendarId, startDate),
+          endDate: adjust(before.calendarId, endDate),
+        })
+      }
+      for (const edit of input.edits)
+        await apply(edit.processId, edit.startDate, edit.endDate)
+      for (const patch of input.patches ?? []) {
+        const before = await this.require('processes', patch.processId)
+        if (before.projectId !== input.projectId)
+          throw problem(404, 'not-found')
+        if (before.fixed || before.actualStartDate || before.actualEndDate) {
+          exclusions.push({
+            entityId: before.id,
+            reason: before.fixed ? 'fixed' : 'actual-protected',
+          })
+          continue
+        }
+        const after = {
+          ...(candidates.get(before.id) ?? before),
+          ...patch.changes,
+        }
+        await this.validate('processes', after)
+        candidates.set(before.id, after)
+      }
+      const all = (await this.db.all('processes')).filter(
+        (row) => row.projectId === input.projectId && !row.deletedAt,
+      )
+      if (input.includeChildren) {
+        const expanded = new Set<string>()
+        for (let depth = 0; depth < 10; depth++) {
+          for (const [id, candidate] of [...candidates]) {
+            if (expanded.has(id)) continue
+            expanded.add(id)
+            const before = all.find((row) => row.id === id)!
+            const displacement = daysBetween(
+              before.startDate,
+              candidate.startDate,
+            )
+            for (const child of all.filter((row) => row.parentId === id)) {
+              if (!candidates.has(child.id))
+                await apply(
+                  child.id,
+                  shift(child.startDate, displacement),
+                  shift(child.endDate, displacement),
+                )
+            }
+          }
+        }
+      }
+      for (const dependency of input.dependencies ?? []) {
+        const before = await this.require('processes', dependency.processId)
+        const predecessor = await this.require(
+          'processes',
+          dependency.predecessorId,
+        )
+        if (
+          before.projectId !== input.projectId ||
+          predecessor.projectId !== input.projectId
+        )
+          throw problem(404, 'not-found')
+        if (before.fixed || before.actualStartDate || before.actualEndDate) {
+          exclusions.push({
+            entityId: before.id,
+            reason: before.fixed ? 'fixed' : 'actual-protected',
+          })
+          continue
+        }
+        if (!Number.isInteger(dependency.lag)) throw problem(422, 'invalid-lag')
+        const links = (before.dependencyLinks ?? []).filter(
+          (link) => link.processId !== predecessor.id,
+        )
+        candidates.set(before.id, {
+          ...(candidates.get(before.id) ?? before),
+          dependencies: [...new Set([...before.dependencies, predecessor.id])],
+          dependencyLinks: [
+            ...links,
+            {
+              processId: predecessor.id,
+              type: dependency.type,
+              lag: dependency.lag,
+            },
+          ],
+        })
+      }
+      if (input.cascade) {
+        for (let iteration = 0; iteration < all.length; iteration++) {
+          let changed = false
+          for (const successor of all) {
+            if (exclusions.some((e) => e.entityId === successor.id)) continue
+            const planned = candidates.get(successor.id) ?? successor
+            let offset = 0
+            for (const predecessorId of planned.dependencies) {
+              const predecessor = candidates.get(predecessorId)
+              if (!predecessor) continue
+              const link = planned.dependencyLinks?.find(
+                (row) => row.processId === predecessorId,
+              )
+              const type = link?.type ?? 'FS',
+                lag = link?.lag ?? 0
+              const threshold = shift(
+                type === 'FS' || type === 'FF'
+                  ? predecessor.endDate
+                  : predecessor.startDate,
+                lag + (type === 'FS' ? 1 : 0),
+              )
+              offset = Math.max(
+                offset,
+                daysBetween(
+                  type === 'FS' || type === 'SS'
+                    ? planned.startDate
+                    : planned.endDate,
+                  threshold,
+                ),
+              )
+            }
+            if (offset > 0) {
+              await apply(
+                successor.id,
+                shift(planned.startDate, offset),
+                shift(planned.endDate, offset),
+              )
+              if (candidates.has(successor.id)) changed = true
+            }
+          }
+          if (!changed) break
+        }
+      }
+      const completed = new Set<string>(),
+        visiting = new Set<string>()
+      const validateGraph = (id: string) => {
+        if (visiting.has(id)) throw problem(422, 'dependency-cycle')
+        if (completed.has(id)) return
+        visiting.add(id)
+        for (const next of (
+          candidates.get(id) ?? all.find((row) => row.id === id)
+        )?.dependencies ?? [])
+          validateGraph(next)
+        visiting.delete(id)
+        completed.add(id)
+      }
+      for (const process of all) validateGraph(process.id)
+      // Aggregate parents only when they are not themselves protected.
+      for (
+        let level = 0;
+        input.aggregateParent !== false && level < 10;
+        level++
+      ) {
+        let changed = false
+        for (const parent of all) {
+          const children = all
+            .filter((row) => row.parentId === parent.id)
+            .map((row) => candidates.get(row.id) ?? row)
+          if (
+            !children.some((row) => candidates.has(row.id)) ||
+            !children.length ||
+            parent.fixed ||
+            parent.actualStartDate ||
+            parent.actualEndDate
+          )
+            continue
+          const startDate = children.map((row) => row.startDate).sort()[0],
+            endDate = children
+              .map((row) => row.endDate)
+              .sort()
+              .at(-1)!
+          const previous = candidates.get(parent.id) ?? parent
+          if (
+            previous.startDate !== startDate ||
+            previous.endDate !== endDate
+          ) {
+            candidates.set(parent.id, { ...parent, startDate, endDate })
+            changed = true
+          }
+        }
+        if (!changed) break
+      }
+      for (const [id, after] of candidates) {
+        const before = await this.require('processes', id)
+        if (JSON.stringify(before) !== JSON.stringify(after))
+          diffs.push({ resource: 'processes', entityId: id, before, after })
+      }
+      return this.storePreview(
+        input.projectId,
+        input.baseVersion,
+        'schedule',
+        input.reason,
+        diffs,
+        exclusions,
+      )
+    })
+  }
+  private async idempotent<T>(
+    key: string,
+    body: unknown,
+    operation: () => Promise<T>,
+  ): Promise<T> {
+    if (!key.trim()) throw problem(400, 'idempotency-key-required')
+    const metadataKey = `operation:${this.user().id}:${key}`
+    const fingerprint = stableJson(body)
+    const stored = (await this.db.metadata.get(metadataKey))?.value as
+      { fingerprint: string; result: T } | undefined
+    if (stored) {
+      if (stored.fingerprint !== fingerprint)
+        throw problem(409, 'idempotency-conflict')
+      return stored.result
+    }
+    const result = await operation()
+    await this.db.metadata.put({
+      key: metadataKey,
+      value: { fingerprint, result },
+    })
+    return result
+  }
+  async submitChange(input: SubmitChangeInput) {
+    await this.gate(undefined, true)
+    this.writable('processes')
+    return this.write(() =>
+      this.idempotent(
+        input.idempotencyKey,
+        { operation: 'submit', ...input },
+        async () => {
+          const preview = await this.require('changes', input.previewId)
+          if (preview.status !== 'preview')
+            throw problem(409, 'invalid-transition')
+          if (preview.expiresAt < now()) throw problem(409, 'expired-preview')
+          const release =
+            preview.kind === 'actual-release'
+              ? await this.require('processes', preview.diffs[0].entityId)
+              : undefined
+          const exception = release
+            ? (
+                await this.applicableExceptions(preview.projectId, release)
+              ).find((exception) => exception.code === preview.exceptionCode)
+            : undefined
+          if (
+            release &&
+            (!exception ||
+              (exception.roleIds.length &&
+                !exception.roleIds.some((role) =>
+                  [
+                    ...this.user().roles,
+                    ...(this.user().basicRoles ?? []),
+                  ].includes(role as BasicRole),
+                )))
+          )
+            throw problem(403, 'exception-not-permitted')
+          if (!input.reason.trim() && (!exception || exception.reasonRequired))
+            throw problem(422, 'validation-failed', { reason: ['required'] })
+          await this.baseProject(preview.projectId, preview.baseVersion)
+          if (!preview.diffs.length) throw problem(422, 'no-changes')
+          const change: Change = touch({
+            ...preview,
+            status: 'pending' as const,
+            reason: input.reason,
+          })
+          change.requestedAt = now()
+          if (release && exception && !exception.approvalRequired) {
+            const diff = preview.diffs[0]
+            if (release.version !== diff.before?.version)
+              throw problem(409, 'stale-change-set')
+            const after = touch({
+              ...(diff.after as Process),
+              version: release.version,
+            })
+            await this.validate('processes', after)
+            await this.db.put('processes', after)
+            await this.linkProcess(release, after)
+            await this.recordProcessHistory(
+              release,
+              after,
+              'approval',
+              input.reason,
+            )
+            change.status = 'approved'
+            change.approvalRequired = false
+            change.decidedBy = this.user().id
+            change.decidedByName = this.user().name
+            change.decidedAt = now()
+            change.decisionReason = input.reason
+          }
+          await this.db.put('changes', change)
+          if (change.status === 'approved')
+            await this.snapshot(change.projectId, change.id, this.user().id)
+          return change
+        },
+      ),
+    )
+  }
+  async decideChange(input: DecideChangeInput) {
+    await this.gate(undefined, true)
+    if (!this.user().roles.includes('approver'))
+      throw problem(403, 'approver-required')
+    return this.write(async () => {
+      const operation = async () => {
+        const change = await this.require('changes', input.changeId)
+        requireVersion(change, input.version)
+        if (change.status !== 'pending')
+          throw problem(409, 'invalid-transition')
+        if (!input.reason.trim())
+          throw problem(422, 'validation-failed', { reason: ['required'] })
+        if (change.kind !== 'master')
+          await this.baseProject(change.projectId, change.baseVersion)
+        if (input.decision === 'approve') {
+          if (change.kind === 'actual-release') {
+            const process = await this.require(
+              'processes',
+              change.diffs[0].entityId,
+            )
+            const exception = (
+              await this.applicableExceptions(change.projectId, process)
+            ).find((exception) => exception.code === change.exceptionCode)
+            if (!exception) throw problem(403, 'exception-not-permitted')
+          }
+          for (const diff of change.diffs) {
+            const current = await this.db.read(diff.resource, diff.entityId)
+            if (
+              diff.before &&
+              (!current || current.version !== diff.before.version)
+            )
+              throw problem(409, 'stale-change-set')
+            if (!diff.before && current && !current.deletedAt)
+              throw problem(409, 'stale-change-set')
+            if (
+              diff.resource === 'processes' &&
+              current &&
+              change.kind !== 'actual-release' &&
+              ((current as Process).actualStartDate ||
+                (current as Process).actualEndDate ||
+                (current as Process).fixed)
+            )
+              throw problem(409, 'protected-process')
+            if (diff.after) {
+              const after = touch({
+                ...diff.after,
+                version: current?.version ?? 0,
+              } as ResourceMap[ResourceName])
+              if (diff.resource === 'masters' || diff.resource === 'resources')
+                await this.validate(diff.resource, after as Master | Resource)
+              await this.db.put(diff.resource, after)
+              if (diff.resource === 'processes')
+                await this.recordProcessHistory(
+                  current as Process | null,
+                  after as Process,
+                  'approval',
+                  input.reason,
+                )
+            } else if (current) {
+              const deleted = touch({ ...current, deletedAt: now() })
+              await this.db.put(diff.resource, deleted)
+              if (diff.resource === 'processes')
+                await this.recordProcessHistory(
+                  current as Process,
+                  deleted as Process,
+                  'approval',
+                  input.reason,
+                )
+            }
+          }
+          for (const diff of change.diffs) {
+            if (diff.resource === 'processes') {
+              const after = await this.db.read('processes', diff.entityId)
+              if (after)
+                await this.linkProcess(diff.before as Process | null, after)
+            }
+            if (diff.resource === 'wbs' && diff.after)
+              await this.syncWbsProcesses(
+                diff.before as ResourceMap['wbs'] | null,
+                diff.after as ResourceMap['wbs'],
+              )
+          }
+          if (change.diffs.some((diff) => diff.resource === 'wbs'))
+            await this.reconcileWbs(change.projectId)
+        }
+        for (const job of await this.db.all('jobs')) {
+          if (!job.rows.some((row) => row.approvalId === change.id)) continue
+          const rows = job.rows.map((row) =>
+            row.approvalId === change.id
+              ? {
+                  ...row,
+                  status:
+                    input.decision === 'approve'
+                      ? ('applied' as const)
+                      : ('failed' as const),
+                  errors:
+                    input.decision === 'approve'
+                      ? {}
+                      : { approval: ['returned'] },
+                }
+              : row,
+          )
+          const status = rows.some((row) => row.status === 'pending')
+            ? ('pending' as const)
+            : rows.some((row) => row.status === 'failed')
+              ? ('failed' as const)
+              : ('completed' as const)
+          await this.db.put('jobs', touch({ ...job, rows, status }))
+        }
+        const result = touch({
+          ...change,
+          status:
+            input.decision === 'approve'
+              ? ('approved' as const)
+              : ('returned' as const),
+          decidedBy: this.user().id,
+          decidedByName: this.user().name,
+          decisionReason: input.reason,
+          decidedAt: now(),
+        })
+        await this.db.put('changes', result)
+        if (input.decision === 'approve' && change.kind !== 'master')
+          await this.snapshot(change.projectId, change.id, this.user().id)
+        if (change.kind === 'draft-promotion')
+          for (const row of await this.db.metadata.toArray()) {
+            if (!row.key.startsWith('draft:')) continue
+            const draft = row.value as PlanDraft
+            if (draft.promotionChangeId === change.id)
+              await this.db.metadata.put({
+                ...row,
+                value: touch({
+                  ...draft,
+                  status:
+                    input.decision === 'approve'
+                      ? 'promoted'
+                      : draft.sharedWith.length
+                        ? 'shared'
+                        : 'draft',
+                  promotionChangeId:
+                    input.decision === 'approve' ? change.id : null,
+                }),
+              })
+          }
+        return result
+      }
+      return input.idempotencyKey
+        ? this.idempotent(
+            input.idempotencyKey,
+            { operation: 'decision', ...input },
+            operation,
+          )
+        : operation()
+    })
+  }
+  async previewWbsChange(
+    input: Parameters<WorkspaceApi['previewWbsChange']>[0],
+  ): Promise<Change> {
+    await this.gate(undefined, true)
+    this.writable('wbs')
+    return this.write(async () => {
+      const row = await this.require('wbs', input.wbsId)
+      requireVersion(row, input.version)
+      if (row.projectId !== input.projectId) throw problem(404, 'not-found')
+      const project = await this.baseProject(input.projectId, input.baseVersion)
+      const after = {
+        ...row,
+        ...input.patches,
+        startDate: input.startDate,
+        endDate: input.endDate,
+      }
+      if (
+        input.patches?.name !== undefined &&
+        input.patches.names === undefined
+      )
+        after.names = { ja: input.patches.name, en: input.patches.name }
+      await this.validate('wbs', after)
+      if (
+        (await this.wbsConfiguration()).mode === 'same' &&
+        row.processIds.length
+      ) {
+        if (
+          !row.startDate ||
+          !row.endDate ||
+          !input.startDate ||
+          !input.endDate
+        )
+          throw problem(422, 'mapped-date-required')
+        const startDelta =
+          (Date.parse(input.startDate) - Date.parse(row.startDate)) / 86400000
+        const endDelta =
+          (Date.parse(input.endDate) - Date.parse(row.endDate)) / 86400000
+        const processes = await Promise.all(
+          row.processIds.map((id) => this.require('processes', id)),
+        )
+        const preview = await this.previewChange({
+          projectId: project.id,
+          baseVersion: project.version,
+          reason: input.reason,
+          edits: processes.map((process) => ({
+            processId: process.id,
+            startDate: shift(process.startDate, startDelta),
+            endDate: shift(process.endDate, endDelta),
+          })),
+        })
+        if (
+          input.patches &&
+          'progress' in input.patches &&
+          after.progress === null
+        )
+          throw problem(422, 'unknown-process-progress')
+        const efforts =
+          input.patches &&
+          'effort' in input.patches &&
+          typeof after.effort === 'number'
+            ? allocateEffort(
+                after.effort,
+                processes.map(() => 1),
+                null,
+                'last',
+              )
+            : null
+        for (const diff of preview.diffs) {
+          if (diff.resource !== 'processes' || !diff.after) continue
+          const index = processes.findIndex(
+            (process) => process.id === diff.entityId,
+          )
+          if (index === -1) continue
+          const candidate = diff.after as Process
+          if (input.patches && 'progress' in input.patches)
+            candidate.progress = after.progress!
+          if (input.patches && 'effort' in input.patches)
+            candidate.effort = efforts ? efforts[index].effort : null
+          await this.validate('processes', candidate)
+        }
+        if (input.patches && Object.keys(input.patches).length)
+          preview.diffs.push({
+            resource: 'wbs',
+            entityId: row.id,
+            before: row,
+            after,
+          })
+        await this.db.put('changes', preview)
+        return preview
+      }
+      const protectedRow = Boolean(row.actualStartDate || row.actualEndDate)
+      return this.storePreview(
+        project.id,
+        project.version,
+        'schedule',
+        input.reason,
+        protectedRow
+          ? []
+          : [{ resource: 'wbs', entityId: row.id, before: row, after }],
+        protectedRow ? [{ entityId: row.id, reason: 'actual-protected' }] : [],
+      )
+    })
+  }
+  async trialGeneration(input: GenerationInput) {
+    await this.gate(undefined, true)
+    this.writable('processes')
+    return this.write(async () => {
+      const project = await this.baseProject(input.projectId, input.baseVersion)
+      const template = await this.require(
+        'masters',
+        input.templateId ?? 'template-standard',
+      )
+      if (
+        !['formula', 'template'].includes(template.kind) ||
+        template.status !== 'published'
+      )
+        throw problem(422, 'unpublished-template')
+      if (
+        input.templateVersion !== undefined &&
+        input.templateVersion !== template.version
+      )
+        throw problem(409, 'template-version-conflict')
+      const multiplier = input.effortMultiplier ?? 1
+      if (!Number.isFinite(multiplier) || multiplier < 0)
+        throw problem(422, 'validation-failed', {
+          effortMultiplier: ['invalid-number'],
+        })
+      const all = (await this.db.all('processes')).filter(
+        (row) => row.projectId === project.id && !row.deletedAt,
+      )
+      const rules = await this.effectiveGenerationRules(project.id, template)
+      const startDate =
+        input.startDate ??
+        (!rules.baseDateRequired &&
+        template.values.baseDateSource === 'project-start'
+          ? project.startDate
+          : null)
+      if (!dateValid(startDate))
+        throw problem(422, 'validation-failed', {
+          startDate: [
+            rules.baseDateRequired && !input.startDate
+              ? 'required'
+              : 'invalid-date',
+          ],
+        })
+      if (rules.overwritePolicyRequired && !input.policy)
+        throw problem(422, 'validation-failed', { policy: ['required'] })
+      const policy = input.policy ?? template.values.defaultOverwritePolicy
+      if (!['preserve-manual', 'replace-generated'].includes(String(policy)))
+        throw problem(422, 'invalid-generation-policy')
+      const diffs: ChangeDiff[] = [],
+        exclusions: Change['exclusions'] = []
+      let names = [
+        ['準備', 'Preparation'],
+        ['製作', 'Manufacturing'],
+        ['検証', 'Verification'],
+      ]
+      const allocation = (await this.db.all('masters')).find(
+        (master) =>
+          master.kind === 'allocation' &&
+          master.status === 'published' &&
+          !master.deletedAt,
+      )
+      const allocationValues = allocation?.values
+      const baseEffort = template.values.baseEffort
+      const duration = template.values.duration
+      if (
+        typeof baseEffort !== 'number' ||
+        !Number.isFinite(baseEffort) ||
+        baseEffort < 0 ||
+        typeof duration !== 'number' ||
+        !Number.isInteger(duration) ||
+        duration < 1
+      )
+        throw problem(422, 'invalid-template')
+      const conditions = {
+        ...Object.fromEntries(
+          (template.inputDefinitions ?? []).map((definition) => [
+            definition.id,
+            definition.defaultValue,
+          ]),
+        ),
+        ...input.conditions,
+      }
+      for (const definition of template.inputDefinitions ?? []) {
+        const value = conditions[definition.id]
+        if (
+          definition.required &&
+          (value === null || value === undefined || value === '')
+        )
+          throw problem(422, 'validation-failed', {
+            [definition.id]: ['required'],
+          })
+        if (
+          value !== null &&
+          value !== undefined &&
+          ((definition.type === 'number' &&
+            (typeof value !== 'number' || !Number.isFinite(value))) ||
+            (['text', 'select', 'date'].includes(definition.type) &&
+              typeof value !== 'string'))
+        )
+          throw problem(422, 'validation-failed', {
+            [definition.id]: ['invalid-type'],
+          })
+      }
+      const structure = template.children?.length
+        ? expandTemplate(
+            template,
+            conditions,
+            (await this.db.all('masters')).filter((master) =>
+              this.visible('masters', master),
+            ),
+          )
+        : null
+      if (structure)
+        names = structure.map((node) => [node.names.ja, node.names.en])
+      const keyAt = (index: number) =>
+        structure
+          ? `${template.id}:node:${structure[index].path}`
+          : `${template.id}:${index}`
+      let parentEffort = baseEffort * multiplier
+      const formula =
+        typeof template.values.expression === 'string' &&
+        template.values.expression.trim()
+          ? template.values.expression
+          : 'baseEffort * multiplier'
+      if (formula !== 'baseEffort * multiplier') {
+        try {
+          parentEffort = evaluateArithmetic(
+            formula,
+            Object.fromEntries(
+              Object.entries({ ...conditions, baseEffort, multiplier }).filter(
+                (pair): pair is [string, number] => typeof pair[1] === 'number',
+              ),
+            ),
+          )
+        } catch {
+          throw problem(422, 'invalid-expression')
+        }
+      }
+      if (
+        !Number.isFinite(parentEffort) ||
+        parentEffort < 0 ||
+        !allocationValues ||
+        ![
+          'equal',
+          'ratio',
+          'fixed',
+          'manual',
+          'duration',
+          'quantity',
+          'capacity',
+        ].includes(String(allocationValues.method)) ||
+        !['first', 'last'].includes(String(allocationValues.residualTarget)) ||
+        (allocationValues.rounding !== null &&
+          (typeof allocationValues.rounding !== 'number' ||
+            !Number.isFinite(allocationValues.rounding) ||
+            allocationValues.rounding <= 0)) ||
+        typeof allocationValues.unit !== 'string' ||
+        !allocationValues.unit.trim()
+      )
+        throw problem(422, 'invalid-allocation')
+      const method = String(allocationValues.method)
+      const weights = names.map((_, index) =>
+        method === 'equal'
+          ? 1
+          : method === 'duration'
+            ? (structure?.[index].duration ?? duration)
+            : allocationValues[
+                `${method === 'ratio' ? 'weight' : ['manual', 'fixed'].includes(method) ? 'effort' : method}${index + 1}`
+              ],
+      )
+      if (
+        weights.some(
+          (weight) =>
+            typeof weight !== 'number' ||
+            !Number.isFinite(weight) ||
+            weight < 0,
+        ) ||
+        (['fixed', 'manual'].includes(method) &&
+          Math.abs(
+            (weights as number[]).reduce((sum, weight) => sum + weight, 0) -
+              parentEffort,
+          ) > 1e-7)
+      )
+        throw problem(422, 'invalid-allocation')
+      const existing = names.map((_, index) =>
+        all.find((process) => process.generationKey === keyAt(index)),
+      )
+      const editable = existing.map(
+        (process) =>
+          !(
+            process?.actualStartDate ||
+            process?.actualEndDate ||
+            process?.fixed ||
+            (process?.source === 'manual' && policy === 'preserve-manual')
+          ),
+      )
+      const candidateIds = existing.map(
+        (process, index) =>
+          process?.id ??
+          (structure
+            ? crypto.randomUUID()
+            : `generated-${project.id}-${template.id}-${index}`),
+      )
+      const retainedEffort = existing.reduce(
+        (sum, process, index) =>
+          sum + (!editable[index] ? (process?.effort ?? 0) : 0),
+        0,
+      )
+      if (
+        retainedEffort > parentEffort + 1e-7 ||
+        existing.some(
+          (process, index) => !editable[index] && process?.effort === null,
+        )
+      )
+        throw problem(422, 'protected-effort-not-allocatable')
+      let allocated: { effort: number; residual: number }[] = []
+      try {
+        if (editable.some(Boolean))
+          allocated = allocateEffort(
+            parentEffort - retainedEffort,
+            (weights as number[]).filter((_, index) => editable[index]),
+            allocationValues.rounding as number | null,
+            allocationValues.residualTarget as 'first' | 'last',
+          )
+      } catch {
+        throw problem(422, 'invalid-allocation')
+      }
+      let allocatedIndex = 0
+      const allocatedRows = existing.map((process, index) =>
+        editable[index]
+          ? allocated[allocatedIndex++]
+          : { effort: process!.effort!, residual: 0 },
+      )
+      const validFrom =
+        typeof template.values.validFrom === 'string' &&
+        template.values.validFrom
+          ? template.values.validFrom
+          : null
+      const validTo =
+        typeof template.values.validTo === 'string' && template.values.validTo
+          ? template.values.validTo
+          : null
+      if (
+        (validFrom && (!dateValid(validFrom) || startDate! < validFrom)) ||
+        (validTo && (!dateValid(validTo) || startDate! > validTo))
+      )
+        throw problem(422, 'template-outside-validity')
+      names.forEach(([ja, en], i) => {
+        const generationKey = keyAt(i),
+          before = all.find((row) => row.generationKey === generationKey)
+        if (before?.actualStartDate || before?.actualEndDate) {
+          exclusions.push({ entityId: before.id, reason: 'actual-protected' })
+          return
+        }
+        if (before?.fixed) {
+          exclusions.push({ entityId: before.id, reason: 'fixed' })
+          return
+        }
+        if (before?.source === 'manual' && policy === 'preserve-manual') {
+          exclusions.push({ entityId: before.id, reason: 'manual-protected' })
+          return
+        }
+        const after: Process = {
+          ...(before ?? entityBase(candidateIds[i])),
+          name: before?.name ?? ja,
+          names: { ja, en },
+          description: before?.description ?? '',
+          projectId: project.id,
+          code: `GEN-${i + 1}`,
+          parentId:
+            structure?.[i].parentIndex !== null &&
+            structure?.[i].parentIndex !== undefined
+              ? candidateIds[structure[i].parentIndex!]
+              : null,
+          wbsId: null,
+          order: before?.order ?? all.length + i,
+          status: 'not-started',
+          startDate: shift(startDate!, i * (duration + 1)),
+          endDate: shift(
+            startDate!,
+            i * (duration + 1) + (structure?.[i].duration ?? duration) - 1,
+          ),
+          actualStartDate: null,
+          actualEndDate: null,
+          fixed: false,
+          progress: 0,
+          effort: allocatedRows[i].effort,
+          unit: allocationValues.unit as string,
+          resourceIds: [],
+          assigneeIds: [this.user().id],
+          dependencies: [],
+          milestone: false,
+          calendarId: project.calendarId,
+          attributes: {
+            ...conditions,
+            templateId: template.id,
+            templateVersion: template.version,
+            multiplier,
+            baseEffort,
+            orderNumber: input.orderNumber ?? conditions.orderNumber ?? null,
+            productionNumber:
+              input.productionNumber ?? conditions.productionNumber ?? null,
+          },
+          source: 'generated',
+          generationKey,
+        }
+        if (structure) {
+          after.attributes = { ...after.attributes, ...structure[i].attributes }
+          after.relationships =
+            structure[i].referenceIndex !== null
+              ? [
+                  {
+                    id: `template-reference:${structure[i].path}`,
+                    kind: 'reference',
+                    source: 'generated',
+                    targetProcessId: candidateIds[structure[i].referenceIndex!],
+                    targetVersionId: null,
+                  },
+                ]
+              : []
+        }
+        diffs.push({
+          resource: 'processes',
+          entityId: after.id,
+          before: before ?? null,
+          after,
+        })
+      })
+      const preview = await this.storePreview(
+        project.id,
+        project.version,
+        'generation',
+        '',
+        diffs,
+        exclusions,
+      )
+      preview.provenance = diffs.map((diff) => ({
+        entityId: diff.entityId,
+        source: structure
+          ? `${structure[candidateIds.indexOf(diff.entityId)].templateId}@${structure[candidateIds.indexOf(diff.entityId)].templateVersion}`
+          : `${template.id}@${template.version}`,
+        field: 'effort',
+        input: baseEffort,
+        formula,
+        coefficients: { multiplier },
+        result: (diff.after as Process).effort,
+      }))
+      preview.generationDetails = {
+        templateId: template.id,
+        templateVersion: template.version,
+        validFrom,
+        validTo,
+        maxDepth:
+          typeof template.values.maxDepth === 'number'
+            ? template.values.maxDepth
+            : null,
+        allocation: {
+          method,
+          roundingUnit: allocationValues.rounding as number | null,
+          residualTarget: allocationValues.residualTarget as string,
+          unit: allocationValues.unit as string,
+          parentEffort,
+          allocatedEffort: allocatedRows.reduce(
+            (sum, row) => sum + row.effort,
+            0,
+          ),
+          rows: allocatedRows.map((row, index) => ({
+            entityId:
+              existing[index]?.id ??
+              `generated-${project.id}-${template.id}-${index}`,
+            ...row,
+          })),
+        },
+      }
+      await this.db.put('changes', preview)
+      return preview
+    })
+  }
+  async applyGeneration(input: SubmitChangeInput) {
+    const preview = await this.get('changes', input.previewId)
+    if (preview.kind !== 'generation')
+      throw problem(422, 'invalid-preview-kind')
+    return this.submitChange(input)
+  }
+  async previewRestore(input: RestoreInput) {
+    await this.gate(undefined, true)
+    this.writable('processes')
+    return this.write(async () => {
+      await this.baseProject(input.projectId, input.baseVersion)
+      const version = await this.require('versions', input.versionId)
+      if (version.projectId !== input.projectId) throw problem(404, 'not-found')
+      const diffs: ChangeDiff[] = [],
+        exclusions: Change['exclusions'] = []
+      for (const resource of ['processes', 'wbs'] as const) {
+        if (input.scope !== 'all' && input.scope !== resource) continue
+        const current = (await this.db.all(resource)).filter(
+          (row) => row.projectId === input.projectId,
+        )
+        const target = version.snapshot[resource]
+        const ids = new Set([
+          ...current.map((row) => row.id),
+          ...target.map((row) => row.id),
+        ])
+        for (const id of ids) {
+          const before = current.find((row) => row.id === id) ?? null,
+            after = target.find((row) => row.id === id) ?? null
+          if (
+            resource === 'processes' &&
+            before &&
+            ((before as Process).actualStartDate ||
+              (before as Process).actualEndDate ||
+              (before as Process).fixed)
+          ) {
+            exclusions.push({
+              entityId: id,
+              reason: (before as Process).fixed ? 'fixed' : 'actual-protected',
+            })
+            continue
+          }
+          if (!after && before?.deletedAt) continue
+          if (JSON.stringify(before) !== JSON.stringify(after))
+            diffs.push({ resource, entityId: id, before, after })
+        }
+      }
+      return this.storePreview(
+        input.projectId,
+        input.baseVersion,
+        'restore',
+        input.reason,
+        diffs,
+        exclusions,
+      )
+    })
+  }
+  async compareVersions(
+    projectId: string,
+    leftId: string,
+    rightId: string,
+  ): Promise<ChangeDiff[]> {
+    await this.gate()
+    const left = await this.require('versions', leftId),
+      right = await this.require('versions', rightId)
+    if (left.projectId !== projectId || right.projectId !== projectId)
+      throw problem(404, 'not-found')
+    const diffs: ChangeDiff[] = []
+    for (const resource of ['processes', 'wbs'] as const) {
+      const beforeRows = left.snapshot[resource],
+        afterRows = right.snapshot[resource]
+      for (const id of new Set([
+        ...beforeRows.map((row) => row.id),
+        ...afterRows.map((row) => row.id),
+      ])) {
+        const before = beforeRows.find((row) => row.id === id) ?? null,
+          after = afterRows.find((row) => row.id === id) ?? null
+        if (JSON.stringify(before) !== JSON.stringify(after))
+          diffs.push({ resource, entityId: id, before, after })
+      }
+    }
+    return diffs
+  }
+  async transitionAlert(
+    id: string,
+    version: number,
+    status: ResourceMap['alerts']['status'],
+  ) {
+    await this.gate(undefined, true)
+    this.writable('alerts')
+    return this.write(async () => {
+      const alert = await this.require('alerts', id)
+      requireVersion(alert, version)
+      const updated = touch({ ...alert, status })
+      await this.db.put('alerts', updated)
+      return updated
+    })
+  }
+  private importRows(
+    rows: Record<string, AttributeValue>[],
+    offset = 0,
+  ): JobRow[] {
+    return rows.map((values, index) => {
+      let errors: Record<string, string[]> = {}
+      try {
+        if (values.action !== 'delete') {
+          validateDates(values.startDate, values.endDate)
+          if (typeof values.name !== 'string' || !values.name.trim())
+            errors.name = ['required']
+        }
+        if (
+          (typeof values.code !== 'string' || !values.code.trim()) &&
+          typeof values.id !== 'string'
+        )
+          errors.code = ['required']
+        if (
+          values.effort !== undefined &&
+          values.effort !== null &&
+          (typeof values.effort !== 'number' ||
+            !Number.isFinite(values.effort) ||
+            values.effort < 0)
+        )
+          errors.effort = ['invalid-number']
+        for (const key of [
+          'resourceIds',
+          'assigneeIds',
+          'dependencies',
+          'attributes',
+        ]) {
+          if (values[key] === undefined) continue
+          try {
+            if (typeof values[key] !== 'string') throw new Error()
+            const parsed: unknown = JSON.parse(values[key] as string)
+            if (
+              key === 'attributes'
+                ? !parsed || Array.isArray(parsed) || typeof parsed !== 'object'
+                : !Array.isArray(parsed) ||
+                  !parsed.every((item) => typeof item === 'string')
+            )
+              throw new Error()
+          } catch {
+            errors[key] = ['invalid-json-value']
+          }
+        }
+      } catch (error) {
+        errors = (error as ApiError).problem.errors ?? { row: ['invalid-row'] }
+      }
+      return {
+        row: typeof values._row === 'number' ? values._row : index + offset + 1,
+        values,
+        errors,
+        status: Object.keys(errors).length ? 'failed' : 'valid',
+      }
+    })
+  }
+  async createImport(input: ImportInput) {
+    await this.gate(undefined, true)
+    this.writable('processes')
+    return this.write(() =>
+      this.idempotent(
+        input.idempotencyKey,
+        { operation: 'import', ...input },
+        async () => {
+          const project = await this.require('projects', input.projectId)
+          const rows = this.importRows(input.rows)
+          const job: Job = {
+            ...entityBase(),
+            projectId: project.id,
+            kind: 'import',
+            status: 'pending',
+            name: input.name,
+            format: input.format,
+            progress: 0,
+            rows,
+            errors: [],
+            content: null,
+            fileName: null,
+            mediaType: null,
+            scanStatus: 'clean',
+            createdBy: this.user().id,
+            operationId: input.idempotencyKey,
+            baseVersion: project.version,
+          }
+          await this.db.put('jobs', job)
+          return job
+        },
+      ),
+    )
+  }
+  async commitImport(id: string, version: number): Promise<Job> {
+    await this.gate(undefined, true)
+    this.writable('processes')
+    return this.write(async () => {
+      const job = await this.require('jobs', id)
+      requireVersion(job, version)
+      if (
+        job.kind !== 'import' ||
+        !job.projectId ||
+        !['pending', 'failed'].includes(job.status)
+      )
+        throw problem(409, 'invalid-transition')
+      const project = await this.require('projects', job.projectId)
+      const rows = structuredClone(job.rows)
+      let applied = false
+      const approvalDiffs: ChangeDiff[] = [],
+        pendingRows: JobRow[] = []
+      for (const row of rows) {
+        if (row.status !== 'valid') continue
+        const existing = (await this.db.all('processes')).find(
+          (p) =>
+            p.projectId === project.id &&
+            (p.code === row.values.code || p.id === row.values.id) &&
+            !p.deletedAt,
+        )
+        if (
+          existing &&
+          (row.values.version === undefined ||
+            row.values.version !== existing.version)
+        ) {
+          row.status = 'failed'
+          row.errors = { version: ['version-conflict'] }
+          continue
+        }
+        if (
+          existing &&
+          (existing.fixed || existing.actualStartDate || existing.actualEndDate)
+        ) {
+          row.status = 'failed'
+          row.errors = { startDate: ['protected-process'] }
+          continue
+        }
+        if (row.values.action === 'delete') {
+          if (!existing) {
+            row.status = 'failed'
+            row.errors = { id: ['not-found'] }
+            continue
+          }
+          approvalDiffs.push({
+            resource: 'processes',
+            entityId: existing.id,
+            before: existing,
+            after: null,
+          })
+          row.status = 'pending'
+          row.action = 'delete'
+          row.before = existing
+          row.after = null
+          pendingRows.push(row)
+          continue
+        }
+        const name = String(row.values.name)
+        const parseArray = (
+          value: AttributeValue | undefined,
+          fallback: string[],
+        ): string[] => {
+          if (value === undefined) return fallback
+          if (typeof value !== 'string') throw problem(422, 'invalid-array')
+          let parsed: unknown
+          try {
+            parsed = JSON.parse(value)
+          } catch {
+            throw problem(422, 'invalid-array')
+          }
+          if (
+            !Array.isArray(parsed) ||
+            !parsed.every((item) => typeof item === 'string')
+          )
+            throw problem(422, 'invalid-array')
+          return parsed
+        }
+        const process: Process = existing
+          ? touch({
+              ...existing,
+              name,
+              effort:
+                row.values.effort === undefined
+                  ? existing.effort
+                  : (row.values.effort as number | null),
+              startDate: String(row.values.startDate),
+              endDate: String(row.values.endDate),
+              description:
+                typeof row.values.description === 'string'
+                  ? row.values.description
+                  : existing.description,
+              assigneeIds: parseArray(
+                row.values.assigneeIds,
+                existing.assigneeIds,
+              ),
+              resourceIds: parseArray(
+                row.values.resourceIds,
+                existing.resourceIds,
+              ),
+            })
+          : {
+              ...entityBase(),
+              name,
+              names: { ja: name, en: name },
+              description: '',
+              projectId: project.id,
+              code: String(row.values.code),
+              parentId: null,
+              wbsId: null,
+              order: (await this.db.all('processes')).length,
+              status: 'not-started',
+              startDate: String(row.values.startDate),
+              endDate: String(row.values.endDate),
+              actualStartDate: null,
+              actualEndDate: null,
+              fixed: false,
+              progress: 0,
+              effort:
+                row.values.effort === undefined
+                  ? null
+                  : (row.values.effort as number | null),
+              unit: 'h',
+              resourceIds: parseArray(row.values.resourceIds, []),
+              assigneeIds: parseArray(row.values.assigneeIds, []),
+              dependencies: [],
+              milestone: false,
+              calendarId: project.calendarId,
+              attributes: {},
+              source: 'imported',
+              generationKey: null,
+            }
+        if (typeof row.values.attributes === 'string')
+          process.attributes = JSON.parse(row.values.attributes) as Record<
+            string,
+            AttributeValue
+          >
+        row.action = existing ? 'update' : 'create'
+        row.before = existing ?? null
+        row.after = process
+        if (
+          existing &&
+          (existing.startDate !== process.startDate ||
+            existing.endDate !== process.endDate)
+        ) {
+          approvalDiffs.push({
+            resource: 'processes',
+            entityId: existing.id,
+            before: existing,
+            after: { ...process, version: existing.version },
+          })
+          row.status = 'pending'
+          pendingRows.push(row)
+          continue
+        }
+        try {
+          await this.validate('processes', process)
+        } catch (error) {
+          row.status = 'failed'
+          row.errors = (error as ApiError).problem.errors ?? {
+            row: [(error as ApiError).problem.code],
+          }
+          continue
+        }
+        await this.db.put('processes', process)
+        row.status = 'applied'
+        row.errors = {}
+        applied = true
+      }
+      if (applied) await this.snapshot(project.id)
+      if (approvalDiffs.length) {
+        const currentProject = await this.require('projects', project.id)
+        const preview = await this.storePreview(
+          project.id,
+          currentProject.version,
+          'schedule',
+          job.name,
+          approvalDiffs,
+          [],
+        )
+        const pending = touch({
+          ...preview,
+          status: 'pending' as const,
+          requestedAt: now(),
+        })
+        await this.db.put('changes', pending)
+        pendingRows.forEach((row) => {
+          row.approvalId = pending.id
+        })
+      }
+      const failed = rows.some((row) => row.status === 'failed')
+      const result = touch({
+        ...job,
+        rows,
+        status: pendingRows.length
+          ? ('pending' as const)
+          : failed
+            ? ('failed' as const)
+            : ('completed' as const),
+        progress: 100,
+        errors: failed ? ['row-errors'] : [],
+        baseVersion: (await this.require('projects', project.id)).version,
+      })
+      await this.db.put('jobs', result)
+      return result
+    })
+  }
+  async createExport(input: ExportInput) {
+    await this.gate(undefined, true)
+    this.writable('jobs')
+    return this.write(() =>
+      this.idempotent(
+        input.idempotencyKey,
+        { operation: 'export', ...input },
+        async () => {
+          const project = await this.require('projects', input.projectId)
+          const job: Job = {
+            ...entityBase(),
+            projectId: project.id,
+            kind: 'export',
+            status: 'pending',
+            name: input.name,
+            format: input.format,
+            progress: 0,
+            rows: [],
+            errors: [],
+            content: input.content,
+            fileName: input.fileName,
+            mediaType: input.mediaType,
+            scanStatus: 'clean',
+            createdBy: this.user().id,
+            operationId: input.idempotencyKey,
+            baseVersion: project.version,
+            contentEncoding: input.contentEncoding ?? 'utf8',
+            createdAt: now(),
+            completedAt: null,
+            rowCount: input.rowCount,
+            conditions: input.conditions,
+            exportColumns: input.exportColumns,
+            exportScope: input.exportScope,
+            locale: input.locale,
+            calculatedAt: input.calculatedAt,
+          }
+          await this.db.put('jobs', job)
+          await this.db.metadata.put({
+            key: `job-ready:${job.id}`,
+            value: Date.now() + 300,
+          })
+          return job
+        },
+      ),
+    )
+  }
+  async retryJob(
+    id: string,
+    version: number,
+    idempotencyKey: string,
+    replacementRows?: Record<string, AttributeValue>[],
+  ) {
+    await this.gate(undefined, true)
+    this.writable('jobs')
+    return this.write(() =>
+      this.idempotent(
+        idempotencyKey,
+        { operation: 'retry', id, version, replacementRows },
+        async () => {
+          const job = await this.require('jobs', id)
+          requireVersion(job, version)
+          if (
+            job.status !== 'failed' &&
+            job.status !== 'unknown' &&
+            job.status !== 'held'
+          )
+            throw problem(409, 'invalid-transition')
+          if (job.kind === 'export') {
+            if (job.content === null) throw problem(422, 'content-unavailable')
+            const retry = touch({
+              ...job,
+              status: 'pending' as const,
+              errors: [],
+              progress: 0,
+              operationId: idempotencyKey,
+            })
+            await this.db.put('jobs', retry)
+            await this.db.metadata.put({
+              key: `job-ready:${job.id}`,
+              value: Date.now() + 300,
+            })
+            return retry
+          }
+          if (job.kind === 'integration') {
+            const integration = await this.require(
+              'integrations',
+              job.provenance?.sourceId ?? '',
+            )
+            if (integration.mappingVersion !== job.provenance?.mappingVersion)
+              throw problem(409, 'mapping-version-conflict')
+            const failed = job.rows.filter(
+              (row) => row.status === 'failed' || row.status === 'held',
+            )
+            if (
+              !failed.length ||
+              (replacementRows && replacementRows.length !== failed.length)
+            )
+              throw problem(422, 'no-retryable-rows')
+            const rows = structuredClone(job.rows)
+            for (let index = 0; index < failed.length; index++) {
+              const original = failed[index],
+                source =
+                  replacementRows?.find((row) => row._row === original.row) ??
+                  replacementRows?.[index] ??
+                  original.inputValues ??
+                  original.values
+              const mapped = await this.mapValues(integration, source)
+              const position = rows.findIndex((row) => row.row === original.row)
+              rows[position] = {
+                row: original.row,
+                values: Object.keys(mapped.errors).length
+                  ? source
+                  : mapped.values,
+                errors: mapped.errors,
+                status: Object.keys(mapped.errors).length
+                  ? 'failed'
+                  : 'applied',
+              }
+            }
+            const result = touch({
+              ...job,
+              rows,
+              status: rows.some((row) => row.status === 'failed')
+                ? ('failed' as const)
+                : ('completed' as const),
+              progress: 100,
+              errors: rows.some((row) => row.status === 'failed')
+                ? ['row-errors']
+                : [],
+              operationId: idempotencyKey,
+            })
+            await this.db.put('jobs', result)
+            return result
+          }
+          const rows = structuredClone(job.rows)
+          const failed = rows.filter(
+            (row) => row.status === 'failed' || row.status === 'held',
+          )
+          if (replacementRows && replacementRows.length !== failed.length)
+            throw problem(422, 'row-count-mismatch')
+          failed.forEach((row, index) => {
+            const replacement = replacementRows?.some(
+              (values) => typeof values._row === 'number',
+            )
+              ? replacementRows.find((values) => values._row === row.row)
+              : replacementRows?.[index]
+            if (replacementRows && !replacement)
+              throw problem(422, 'row-identity-mismatch')
+            const validated = this.importRows([replacement ?? row.values])[0]
+            row.values = validated.values
+            row.errors = validated.errors
+            row.status = validated.status
+          })
+          const retry = touch({
+            ...job,
+            rows,
+            status: 'pending' as const,
+            errors: [],
+            progress: 0,
+            operationId: idempotencyKey,
+          })
+          await this.db.put('jobs', retry)
+          return retry
+        },
+      ),
+    )
+  }
+  async downloadJob(id: string) {
+    await this.gate()
+    const job = await this.require('jobs', id)
+    if (
+      job.status !== 'completed' ||
+      job.scanStatus !== 'clean' ||
+      job.content === null ||
+      !job.fileName ||
+      !job.mediaType
+    )
+      throw problem(409, 'download-unavailable')
+    return {
+      content: job.content,
+      fileName: job.fileName,
+      mediaType: job.mediaType,
+      contentEncoding: job.contentEncoding ?? 'utf8',
+    }
+  }
+  async runIntegration(id: string, version: number, trial: boolean) {
+    await this.gate(undefined, true)
+    this.writable('integrations')
+    return this.write(async () => {
+      const integration = await this.require('integrations', id)
+      requireVersion(integration, version)
+      if (!trial && integration.status !== 'active')
+        throw problem(422, 'integration-inactive')
+      const tested = (await this.db.metadata.get(`mapping-test:${id}`))
+        ?.value as
+        { version: number; source: Record<string, AttributeValue> } | undefined
+      const mapped =
+        tested && tested.version === integration.mappingVersion
+          ? await this.mapValues(integration, tested.source)
+          : null
+      const failed = !mapped || Object.keys(mapped.errors).length > 0
+      const held = failed && integration.retryCount === 0
+      const job: Job = {
+        ...entityBase(),
+        projectId: null,
+        kind: 'integration',
+        status: held ? 'held' : failed ? 'failed' : 'completed',
+        name: integration.name,
+        format: integration.method,
+        progress: 100,
+        rows: mapped
+          ? [
+              {
+                row: 1,
+                values: failed ? tested!.source : mapped.values,
+                errors: mapped.errors,
+                status: held ? 'held' : failed ? 'failed' : 'applied',
+                inputValues: tested!.source,
+                outputValues: mapped.values,
+                provenance: {
+                  sourceSystem: integration.code,
+                  sourceLocation: String(
+                    integration.configuration?.path ??
+                      integration.configuration?.table ??
+                      integration.endpoint,
+                  ),
+                  row: 1,
+                  targetId:
+                    typeof mapped.values.id === 'string'
+                      ? mapped.values.id
+                      : null,
+                  importedAt: now(),
+                },
+              },
+            ]
+          : [],
+        errors: !mapped
+          ? ['source-unavailable']
+          : failed
+            ? ['mapping-errors']
+            : [],
+        content: null,
+        fileName: null,
+        mediaType: null,
+        scanStatus: 'clean',
+        createdBy: this.user().id,
+        operationId: crypto.randomUUID(),
+        baseVersion: integration.mappingVersion,
+        createdAt: now(),
+        completedAt: now(),
+        provenance: {
+          sourceId: id,
+          mappingVersion: integration.mappingVersion,
+          trial,
+        },
+      }
+      await this.db.put('jobs', job)
+      if (!trial)
+        await this.db.put(
+          'integrations',
+          touch({ ...integration, lastRunAt: now() }),
+        )
+      return job
+    })
+  }
+  async getCapacity(
+    projectId: string,
+    filters: ListFilters = {},
+    signal?: AbortSignal,
+  ): Promise<CapacityResult> {
+    await this.gate(signal)
+    const project = await this.require('projects', projectId)
+    const start = filters.startDate ?? project.startDate,
+      end = filters.endDate ?? project.endDate
+    validateDates(start, end)
+    const resources = (await this.db.all('resources')).filter(
+      (row) =>
+        !row.deletedAt &&
+        (!row.projectId || row.projectId === projectId) &&
+        this.visible('resources', row),
+    )
+    const processes = (await this.db.all('processes')).filter(
+      (row) =>
+        !row.deletedAt &&
+        row.projectId === projectId &&
+        this.visible('processes', row),
+    )
+    const calendars = await this.db.all('masters')
+    const working = (calendarId: string, date: string) => {
+      const calendar = calendars.find(
+        (row) => row.id === calendarId && row.kind === 'calendar',
+      )
+      return (
+        (calendar?.workingWeekdays ?? [1, 2, 3, 4, 5]).includes(
+          new Date(`${date}T00:00:00Z`).getUTCDay(),
+        ) && !calendar?.holidays.includes(date)
+      )
+    }
+    const countDays = (process: Process) => {
+      let count = 0
+      for (
+        let date = process.startDate;
+        date <= process.endDate;
+        date = shift(date, 1)
+      )
+        if (working(process.calendarId, date)) count++
+      return count
+    }
+    const counts = new Map(
+      processes.map((process) => [process.id, countDays(process)]),
+    )
+    const allocationCounts = new Map(
+      processes.map((process) => [
+        process.id,
+        new Map(
+          (process.resourceAllocations ?? []).map((allocation) => [
+            allocation.id,
+            countDays({
+              ...process,
+              startDate:
+                allocation.effectiveStartDate &&
+                allocation.effectiveStartDate > process.startDate
+                  ? allocation.effectiveStartDate
+                  : process.startDate,
+              endDate:
+                allocation.effectiveEndDate &&
+                allocation.effectiveEndDate < process.endDate
+                  ? allocation.effectiveEndDate
+                  : process.endDate,
+            }),
+          ]),
+        ),
+      ]),
+    )
+    const items: CapacityResult['items'] = []
+    for (const resource of resources) {
+      for (let date = start; date <= end; date = shift(date, 1)) {
+        signal?.throwIfAborted()
+        const contributors = processes.filter(
+          (row) =>
+            (row.resourceAllocations?.length
+              ? row.resourceAllocations.some(
+                  (allocation) =>
+                    allocation.resourceId === resource.id &&
+                    (!allocation.effectiveStartDate ||
+                      allocation.effectiveStartDate <= date) &&
+                    (!allocation.effectiveEndDate ||
+                      allocation.effectiveEndDate >= date),
+                )
+              : row.resourceIds.includes(resource.id)) &&
+            row.unit === resource.unit &&
+            row.startDate <= date &&
+            row.endDate >= date &&
+            working(row.calendarId, date),
+        )
+        const demands = contributors.flatMap((row) =>
+          row.resourceAllocations?.length
+            ? row.resourceAllocations
+                .filter(
+                  (allocation) =>
+                    allocation.resourceId === resource.id &&
+                    (!allocation.effectiveStartDate ||
+                      allocation.effectiveStartDate <= date) &&
+                    (!allocation.effectiveEndDate ||
+                      allocation.effectiveEndDate >= date),
+                )
+                .map((allocation) =>
+                  allocation.plannedEffort === null || allocation.unit === null
+                    ? null
+                    : allocation.plannedEffort /
+                      Math.max(
+                        1,
+                        allocationCounts.get(row.id)?.get(allocation.id) ?? 1,
+                      ),
+                )
+            : [
+                row.effort === null
+                  ? null
+                  : row.effort /
+                    Math.max(1, counts.get(row.id) ?? 1) /
+                    Math.max(1, row.resourceIds.length),
+              ],
+        )
+        const demand = demands.some((value) => value === null)
+          ? null
+          : demands.reduce<number>((sum, value) => sum + value!, 0)
+        const capacity =
+          resource.capacity === null
+            ? null
+            : working(resource.calendarId, date)
+              ? resource.capacity
+              : 0
+        items.push({
+          resourceId: resource.id,
+          date,
+          capacity,
+          demand,
+          remaining:
+            capacity === null || demand === null ? null : capacity - demand,
+          processIds: contributors.map((row) => row.id),
+          unit: resource.unit,
+        })
+      }
+    }
+    const policy = calendars.find(
+      (master) =>
+        master.kind === 'capacity-policy' && master.status === 'published',
+    )
+    return {
+      items,
+      calculatedAt: now(),
+      policy: {
+        warningThreshold: Number(policy?.values.warningThreshold ?? 90),
+        overloadThreshold: Number(policy?.values.overloadThreshold ?? 100),
+        weekStartsOn: 1,
+      },
+    }
+  }
+  async getPreferences(signal?: AbortSignal): Promise<Preferences> {
+    await this.gate(signal)
+    return structuredClone(
+      (await this.db.metadata.get('preferences'))!.value as Preferences,
+    )
+  }
+  async savePreferences(input: Preferences) {
+    await this.gate(undefined, true)
+    return this.write(async () => {
+      const previous = (await this.db.metadata.get('preferences'))!
+        .value as Preferences
+      if (input.version !== previous.version)
+        throw problem(412, 'version-conflict')
+      if (
+        !['ja', 'en'].includes(input.locale) ||
+        !['light', 'dark', 'system'].includes(input.theme) ||
+        !['HH:mm', 'h:mm a'].includes(input.timeFormat) ||
+        !['yyyy-MM-dd', 'dd/MM/yyyy', 'MM/dd/yyyy'].includes(
+          input.dateFormat,
+        ) ||
+        !['ja', 'en'].includes(input.numberFormat) ||
+        ![0, 1].includes(input.weekStartsOn)
+      )
+        throw problem(422, 'invalid-preferences')
+      try {
+        new Intl.DateTimeFormat('en', { timeZone: input.timeZone })
+      } catch {
+        throw problem(422, 'validation-failed', {
+          timeZone: ['invalid-time-zone'],
+        })
+      }
+      const preferences = { ...input, version: previous.version + 1 }
+      await this.db.metadata.put({ key: 'preferences', value: preferences })
+      return preferences
+    })
+  }
+  async getSession(signal?: AbortSignal): Promise<Session> {
+    await this.ready
+    signal?.throwIfAborted()
+    this.masterPermissionRules = (await this.db.all('masters')).filter(
+      (master) =>
+        master.kind === 'master-permissions' &&
+        master.status === 'published' &&
+        !master.deletedAt,
+    )
+    this.discoveredProjectIds = (await this.db.all('projects'))
+      .filter(
+        (project) =>
+          project.ownerId === syntheticUser.id ||
+          project.memberIds.includes(syntheticUser.id),
+      )
+      .map((project) => project.id)
+    const authenticated =
+      !this.scenario.expired &&
+      Boolean((await this.db.metadata.get('session'))?.value)
+    return { authenticated, user: authenticated ? this.user() : null }
+  }
+  async signIn(): Promise<Session> {
+    await this.ready
+    if (this.scenario.failure === 'network')
+      throw problem(503, 'sign-in-unavailable')
+    if (this.scenario.expired) throw problem(403, 'account-unavailable')
+    await this.write(async () => {
+      await this.db.metadata.put({ key: 'session', value: true })
+    })
+    return { authenticated: true, user: this.user() }
+  }
+  async signOut() {
+    await this.ready
+    await this.write(async () => {
+      await this.db.metadata.put({ key: 'session', value: false })
+    })
+  }
+  async getProcessMetadata(projectId: string): Promise<ProcessMetadata> {
+    await this.gate()
+    const project = await this.require('projects', projectId)
+    const canEdit =
+      !this.user().roles.includes('guest') &&
+      (this.user().roles.includes('employee') ||
+        this.user().roles.includes('admin'))
+    const masters = await this.db.all('masters')
+    const roles = [
+      ...this.user().roles,
+      ...(this.user().basicRoles ?? []),
+    ] as string[]
+    const exceptions = (await this.applicableExceptions(projectId)).filter(
+      (exception) =>
+        exception.operation !== 'draft-promotion' &&
+        (!exception.roleIds.length ||
+          exception.roleIds.some((role) => roles.includes(role))),
+    )
+    const resources = (await this.db.all('resources')).filter(
+      (resource) =>
+        !resource.deletedAt &&
+        (!resource.projectId || resource.projectId === projectId) &&
+        this.visible('resources', resource),
+    )
+    const definition = (
+      id: string,
+      ja: string,
+      en: string,
+      type: FieldDefinition['type'],
+      required = false,
+    ): FieldDefinition => ({
+      id,
+      names: { ja, en },
+      type,
+      required,
+      editable: canEdit,
+      searchable: false,
+      defaultValue: null,
+    })
+    const allocationRoles = [
+      { code: 'main' as const, names: { ja: '主', en: 'Main' } },
+      { code: 'sub' as const, names: { ja: '副', en: 'Sub' } },
+    ]
+    return {
+      canEdit,
+      canCreate: canEdit,
+      canDelete: canEdit,
+      defaults: {
+        status: 'not-started',
+        progress: 0,
+        unit: 'h',
+        calendarId: project.calendarId,
+        fixed: false,
+        milestone: false,
+        source: 'manual',
+      },
+      editableFields: canEdit
+        ? [
+            'name',
+            'code',
+            'status',
+            'typeCode',
+            'typeId',
+            'barColor',
+            'responsibleId',
+            'milestone',
+            'parentId',
+            'description',
+            'progress',
+            'effort',
+            'assigneeIds',
+            'resourceIds',
+            'attributes',
+            'dueDate',
+            'actualStartDate',
+            'actualEndDate',
+            'relationships',
+            'resourceAllocations',
+          ]
+        : [],
+      assignees: [
+        {
+          id: this.user().id,
+          names: { ja: this.user().name, en: this.user().name },
+        },
+      ],
+      fields: [
+        definition('dueDate', '期限', 'Due date', 'date'),
+        definition(
+          'actualStartDate',
+          '実績開始日',
+          'Actual start date',
+          'date',
+        ),
+        definition('actualEndDate', '実績終了日', 'Actual end date', 'date'),
+      ],
+      relations: {
+        canEdit,
+        kinds: [
+          ['baseline', '基準', 'Baseline'],
+          ['reference', '参照', 'Reference'],
+          ['derived', '派生', 'Derived'],
+          ['successor', '後続', 'Successor'],
+          ['related', '関連', 'Related'],
+          ['upper', '上位', 'Upper'],
+          ['lower', '下位', 'Lower'],
+        ].map(([code, ja, en]) => ({
+          code: code as ProcessRelationKind,
+          names: { ja, en },
+        })),
+      },
+      allocations: {
+        canEdit,
+        roles: allocationRoles,
+        fields: [
+          {
+            ...definition('resourceId', 'リソース', 'Resource', 'select', true),
+            options: resources.map((resource) => ({
+              code: resource.id,
+              names: resource.names,
+            })),
+          },
+          {
+            ...definition('role', '主・副', 'Allocation role', 'select', true),
+            options: allocationRoles,
+          },
+          definition(
+            'requiredPersons',
+            '必要人数',
+            'Required persons',
+            'number',
+          ),
+          definition(
+            'requiredMachines',
+            '必要台数',
+            'Required machines',
+            'number',
+          ),
+          definition('plannedEffort', '予定工数', 'Planned effort', 'number'),
+          definition('allocationRate', '割当率', 'Allocation rate', 'number'),
+          definition(
+            'effectiveStartDate',
+            '有効開始日',
+            'Effective start',
+            'date',
+          ),
+          definition('effectiveEndDate', '有効終了日', 'Effective end', 'date'),
+          {
+            ...definition('unit', '単位', 'Unit', 'select'),
+            options: [
+              ...new Set(resources.map((resource) => resource.unit)),
+            ].map((unit) => ({ code: unit, names: { ja: unit, en: unit } })),
+          },
+          definition('assigneeIds', '担当者', 'Assignees', 'text'),
+          {
+            ...definition('responsibleId', '責任者', 'Responsible', 'select'),
+            options: [
+              {
+                code: this.user().id,
+                names: { ja: this.user().name, en: this.user().name },
+              },
+            ],
+          },
+        ],
+      },
+      actualRelease: {
+        canRequest: canEdit && exceptions.length > 0,
+        approvalRequired: exceptions.some(
+          (exception) => exception.approvalRequired,
+        ),
+        reasonRequired: exceptions.some(
+          (exception) => exception.reasonRequired,
+        ),
+        exceptions,
+      },
+      attributes: masters
+        .filter(
+          (master) =>
+            master.kind === 'attribute' && master.status === 'published',
+        )
+        .flatMap((master) => master.definitions ?? master.schema ?? []),
+      processTypes: masters
+        .filter(
+          (master) =>
+            master.kind === 'process-type' && master.status === 'published',
+        )
+        .map((master) => ({
+          id: master.code,
+          names: master.names,
+          color: String(master.values.color ?? '#3b82f6'),
+          icon: String(master.values.icon ?? 'square'),
+        })),
+    }
+  }
+  async getProjectSummary(
+    projectId: string,
+    signal?: AbortSignal,
+  ): Promise<ProjectSummary> {
+    await this.gate(signal)
+    const project = await this.require('projects', projectId)
+    const processes = (await this.db.all('processes')).filter(
+      (row) =>
+        row.projectId === projectId &&
+        !row.deletedAt &&
+        this.visible('processes', row),
+    )
+    const wbs = (await this.db.all('wbs')).filter(
+      (row) => row.projectId === projectId && !row.deletedAt,
+    )
+    const alerts = (await this.db.all('alerts')).filter(
+      (row) => row.projectId === projectId && row.status !== 'resolved',
+    )
+    const missing = (await this.db.all('alerts')).some(
+      (row) =>
+        row.projectId === projectId &&
+        row.type === 'missing-data' &&
+        row.status !== 'resolved',
+    )
+    return {
+      project,
+      calculatedAt: now(),
+      metrics: [
+        {
+          id: 'progress',
+          names: { ja: '進捗', en: 'Progress' },
+          value: project.progress,
+          unit: '%',
+        },
+        {
+          id: 'inquiry',
+          names: { ja: '引き合い', en: 'Inquiries' },
+          value: project.status === 'inquiry' ? 1 : 0,
+          unit: null,
+        },
+        {
+          id: 'ordered',
+          names: { ja: '受注', en: 'Orders' },
+          value: ['ordered', 'active', 'completed'].includes(project.status)
+            ? 1
+            : 0,
+          unit: null,
+        },
+        {
+          id: 'process-start',
+          names: { ja: '工程開始', en: 'Processes started' },
+          value: processes.filter((row) => row.actualStartDate).length,
+          unit: null,
+        },
+        {
+          id: 'planned-effort',
+          names: { ja: '計画工数', en: 'Planned effort' },
+          value: processes.some((row) => row.effort === null)
+            ? null
+            : processes.reduce((sum, row) => sum + (row.effort ?? 0), 0),
+          unit: 'h',
+        },
+        {
+          id: 'actual-effort',
+          names: { ja: '実績工数', en: 'Actual effort' },
+          value: null,
+          unit: 'h',
+        },
+        {
+          id: 'remaining-effort',
+          names: { ja: '残工数', en: 'Remaining effort' },
+          value:
+            missing && !processes.some((row) => row.effort === null)
+              ? processes.reduce(
+                  (sum, row) =>
+                    sum + (row.effort ?? 0) * (1 - row.progress / 100),
+                  0,
+                )
+              : null,
+          unit: 'h',
+        },
+        {
+          id: 'completed',
+          names: { ja: '完了工程', en: 'Completed processes' },
+          value: processes.filter((row) => row.status === 'completed').length,
+          unit: null,
+        },
+        {
+          id: 'uncompleted',
+          names: { ja: '未完了工程', en: 'Incomplete processes' },
+          value: processes.filter((row) => row.status !== 'completed').length,
+          unit: null,
+        },
+        {
+          id: 'delayed',
+          names: { ja: '遅延工程', en: 'Delayed processes' },
+          value: new Set(
+            alerts
+              .filter((row) => row.type === 'delay')
+              .map((row) => row.processId),
+          ).size,
+          unit: null,
+        },
+        {
+          id: 'milestones',
+          names: { ja: '節目', en: 'Milestones' },
+          value: wbs.filter((row) => row.kind === 'milestone').length,
+          unit: null,
+        },
+        {
+          id: 'issues',
+          names: { ja: '課題', en: 'Issues' },
+          value: wbs.filter((row) => row.kind === 'issue').length,
+          unit: null,
+        },
+        {
+          id: 'alerts',
+          names: { ja: '警告', en: 'Alerts' },
+          value: alerts.length,
+          unit: null,
+        },
+      ],
+    }
+  }
+  async getOperationReceipt(idempotencyKey: string): Promise<OperationReceipt> {
+    await this.ready
+    if (!(await this.getSession()).authenticated)
+      throw problem(401, 'unauthenticated')
+    const stored = (
+      await this.db.metadata.get(
+        `operation:${this.user().id}:${idempotencyKey}`,
+      )
+    )?.value as { result: NonNullable<OperationReceipt['result']> } | undefined
+    if (
+      stored &&
+      !this.visible(
+        'snapshot' in stored.result
+          ? 'versions'
+          : 'projectId' in stored.result && 'diffs' in stored.result
+            ? 'changes'
+            : 'jobs',
+        stored.result,
+      )
+    )
+      throw problem(404, 'not-found')
+    return stored
+      ? { status: 'accepted', result: stored.result }
+      : {
+          status: this.scenario.failure === 'unknown' ? 'unknown' : 'not-found',
+          result: null,
+        }
+  }
+  async duplicateProcess(input: DuplicateProcessInput): Promise<Process> {
+    await this.gate(undefined, true)
+    this.writable('processes')
+    return this.write(async () => {
+      const original = await this.require('processes', input.processId)
+      requireVersion(original, input.version)
+      if (!input.name.trim())
+        throw problem(422, 'validation-failed', { name: ['required'] })
+      if (input.copyActuals)
+        throw problem(422, 'actual-copy-requires-exception')
+      const target = await this.require(
+        'projects',
+        input.targetProjectId ?? original.projectId,
+      )
+      if (input.baseDate && !dateValid(input.baseDate))
+        throw problem(422, 'invalid-date')
+      const displacement = input.baseDate
+        ? daysBetween(original.startDate, input.baseDate)
+        : 0
+      const all = (await this.db.all('processes')).filter(
+        (row) => row.projectId === original.projectId && !row.deletedAt,
+      )
+      const copies = [original]
+      if (input.includeChildren) {
+        for (let index = 0; index < copies.length; index++)
+          copies.push(...all.filter((row) => row.parentId === copies[index].id))
+      }
+      const ids = new Map(copies.map((row) => [row.id, crypto.randomUUID()]))
+      const resources = await this.db.all('resources')
+      let root: Process | undefined
+      for (const row of copies) {
+        const copy: Process = {
+          ...row,
+          ...entityBase(ids.get(row.id)),
+          name: row.id === original.id ? input.name : row.name,
+          projectId: target.id,
+          calendarId: target.calendarId,
+          wbsId: target.id === original.projectId ? row.wbsId : null,
+          code: `${row.code}-${ids.get(row.id)!.slice(0, 8)}`,
+          parentId:
+            ids.get(row.parentId ?? '') ??
+            (target.id === original.projectId ? row.parentId : null),
+          startDate: shift(row.startDate, displacement),
+          endDate: shift(row.endDate, displacement),
+          actualStartDate: null,
+          actualEndDate: null,
+          fixed: false,
+          progress: 0,
+          status: 'not-started',
+          resourceIds:
+            input.copyResources !== false
+              ? row.resourceIds.filter((id) => {
+                  const resource = resources.find(
+                    (resource) => resource.id === id,
+                  )
+                  if (resource?.projectId && resource.projectId !== target.id) {
+                    if (input.copyResources)
+                      throw problem(422, 'cross-project-resource')
+                    return false
+                  }
+                  return true
+                })
+              : [],
+          description: input.copyComments === false ? '' : row.description,
+          attributes: {
+            ...row.attributes,
+            orderNumber:
+              input.orderNumber ?? row.attributes.orderNumber ?? null,
+            productionNumber:
+              input.productionNumber ?? row.attributes.productionNumber ?? null,
+          },
+          dependencies:
+            input.copyDependencies !== false
+              ? row.dependencies
+                  .map(
+                    (key) =>
+                      ids.get(key) ??
+                      (target.id === original.projectId ? key : ''),
+                  )
+                  .filter(Boolean)
+              : [],
+          dependencyLinks:
+            input.copyDependencies !== false
+              ? (row.dependencyLinks ?? [])
+                  .map((link) => ({
+                    ...link,
+                    processId:
+                      ids.get(link.processId) ??
+                      (target.id === original.projectId ? link.processId : ''),
+                  }))
+                  .filter((link) => link.processId)
+              : [],
+          source: 'manual',
+          generationKey: null,
+        }
+        await this.db.put('processes', copy)
+        await this.linkProcess(null, copy)
+        if (input.copyDocuments) {
+          for (const attachment of await this.db.all('jobs')) {
+            if (
+              attachment.kind === 'attachment' &&
+              attachment.processId === row.id
+            ) {
+              await this.db.put('jobs', {
+                ...attachment,
+                ...entityBase(),
+                projectId: target.id,
+                processId: copy.id,
+                createdBy: this.user().id,
+                operationId: crypto.randomUUID(),
+              })
+            }
+          }
+        }
+        if (row.id === original.id) root = copy
+      }
+      await this.snapshot(target.id)
+      return root!
+    })
+  }
+  async trialMaster(
+    id: string,
+    version: number,
+    values: Record<string, AttributeValue>,
+  ): Promise<MasterTrial> {
+    await this.gate(undefined, true)
+    this.writable('masters')
+    return this.write(async () => {
+      const master = await this.require('masters', id)
+      this.checkMaster(master.kind, 'canEdit')
+      requireVersion(master, version)
+      const candidate = { ...master.values, ...(master.draftValues ?? values) }
+      const errors: Record<string, string[]> = {}
+      try {
+        await this.validate('masters', {
+          ...master,
+          ...master.draft,
+          values: candidate,
+        })
+        if (master.kind === 'resource')
+          await this.resourceFromMaster({
+            ...master,
+            ...master.draft,
+            values: candidate,
+          })
+      } catch (error) {
+        if (!(error instanceof ApiError)) throw error
+        Object.assign(
+          errors,
+          error.problem.errors ?? { configuration: [error.problem.code] },
+        )
+      }
+      for (const definition of master.draft?.schema ?? master.schema ?? []) {
+        const value = candidate[definition.id]
+        if (
+          definition.required &&
+          (value === null || value === undefined || value === '')
+        )
+          errors[definition.id] = ['required']
+        if (
+          value !== null &&
+          value !== undefined &&
+          definition.type === 'number' &&
+          (typeof value !== 'number' || !Number.isFinite(value))
+        )
+          errors[definition.id] = ['invalid-number']
+      }
+      if (typeof candidate.baseEffort === 'number' && candidate.baseEffort < 0)
+        errors.baseEffort = ['invalid-number']
+      let effort: number | null = null
+      try {
+        const inputs = Object.fromEntries(
+          Object.entries({ ...candidate, ...values }).filter(
+            (pair): pair is [string, number] => typeof pair[1] === 'number',
+          ),
+        )
+        effort =
+          typeof candidate.expression === 'string' &&
+          candidate.expression.trim()
+            ? evaluateArithmetic(candidate.expression, inputs)
+            : typeof candidate.baseEffort === 'number'
+              ? candidate.baseEffort * Number(values.multiplier ?? 1)
+              : null
+        if (effort !== null && !Number.isFinite(effort)) throw new Error()
+        if (
+          typeof values.expectedEffort === 'number' &&
+          effort !== values.expectedEffort
+        )
+          errors.expectedEffort = ['expectation-mismatch']
+        if (
+          typeof candidate.maxDepth === 'number' &&
+          (!Number.isInteger(candidate.maxDepth) || candidate.maxDepth < 1)
+        )
+          errors.maxDepth = ['invalid-depth']
+      } catch {
+        errors.expression = ['invalid-expression']
+      }
+      const trial: MasterTrial = {
+        id: crypto.randomUUID(),
+        masterId: id,
+        version,
+        values: candidate,
+        errors,
+        results: {
+          effort,
+          expectedEffort: values.expectedEffort ?? null,
+          difference:
+            typeof values.expectedEffort === 'number' && effort !== null
+              ? effort - values.expectedEffort
+              : null,
+        },
+      }
+      await this.db.metadata.put({
+        key: `master-trial:${trial.id}`,
+        value: trial,
+      })
+      return trial
+    })
+  }
+  async requestMasterPublication(
+    input: MasterPublicationInput,
+  ): Promise<Change> {
+    await this.gate(undefined, true)
+    this.writable('masters')
+    return this.write(() =>
+      this.idempotent(
+        input.idempotencyKey,
+        { operation: 'master-publication', ...input },
+        async () => {
+          const master = await this.require('masters', input.masterId)
+          this.checkMaster(master.kind, 'canPublish')
+          requireVersion(master, input.version)
+          const trial = (
+            await this.db.metadata.get(`master-trial:${input.trialId}`)
+          )?.value as MasterTrial | undefined
+          if (
+            !trial ||
+            trial.masterId !== master.id ||
+            trial.version !== master.version
+          )
+            throw problem(409, 'stale-trial')
+          if (Object.keys(trial.errors).length)
+            throw problem(422, 'trial-errors', trial.errors)
+          if (!input.reason.trim())
+            throw problem(422, 'validation-failed', { reason: ['required'] })
+          const published: Master = {
+            ...master,
+            ...master.draft,
+            values: trial.values,
+            draft: undefined,
+            draftValues: null,
+            status: 'published',
+          }
+          const resource =
+            published.kind === 'resource'
+              ? await this.resourceFromMaster(published)
+              : null
+          const change = await this.storePreview(
+            '',
+            master.version,
+            'master',
+            input.reason,
+            [
+              {
+                resource: 'masters',
+                entityId: master.id,
+                before: master,
+                after: published,
+              },
+              ...(resource
+                ? [
+                    {
+                      resource: 'resources' as const,
+                      entityId: resource.id,
+                      before:
+                        (await this.db.read('resources', resource.id)) ?? null,
+                      after: resource,
+                    },
+                  ]
+                : []),
+            ],
+            [],
+          )
+          const pending = touch({ ...change, status: 'pending' as const })
+          await this.db.put('changes', pending)
+          return pending
+        },
+      ),
+    )
+  }
+  private async resourceFromMaster(master: Master): Promise<Resource> {
+    const current = await this.db.read('resources', master.id)
+    const kind = master.values.resourceType
+    if (
+      !['organization', 'group', 'cell', 'machine', 'user'].includes(
+        String(kind),
+      )
+    )
+      throw problem(422, 'validation-failed', {
+        resourceType: ['invalid-option'],
+      })
+    const calendarId =
+      typeof master.values.calendarId === 'string'
+        ? master.values.calendarId
+        : ''
+    if (!calendarId)
+      throw problem(422, 'validation-failed', { calendarId: ['required'] })
+    if (
+      master.values.capacity !== undefined &&
+      master.values.capacity !== null &&
+      (typeof master.values.capacity !== 'number' ||
+        !Number.isFinite(master.values.capacity) ||
+        master.values.capacity < 0)
+    )
+      throw problem(422, 'validation-failed', { capacity: ['invalid-number'] })
+    const resource: Resource = {
+      ...(current ?? entityBase(master.id)),
+      name: master.name,
+      names: master.names,
+      description: master.description,
+      code: master.code,
+      projectId: null,
+      parentId:
+        typeof master.values.parentId === 'string' && master.values.parentId
+          ? master.values.parentId
+          : null,
+      kind:
+        kind === 'machine' ? 'equipment' : kind === 'user' ? 'person' : 'team',
+      unit:
+        typeof master.values.unit === 'string'
+          ? master.values.unit
+          : (master.unit ?? ''),
+      capacity:
+        typeof master.values.capacity === 'number'
+          ? master.values.capacity
+          : null,
+      calendarId,
+      resourceRelations: master.resourceRelations ?? [],
+    }
+    if (!resource.unit.trim())
+      throw problem(422, 'validation-failed', { unit: ['required'] })
+    await this.validate('resources', resource)
+    return resource
+  }
+  async uploadAttachment(input: AttachmentInput): Promise<Job> {
+    await this.gate(undefined, true)
+    this.writable('jobs')
+    return this.write(() =>
+      this.idempotent(
+        input.idempotencyKey,
+        { operation: 'attachment', ...input },
+        async () => {
+          const project = await this.require('projects', input.projectId)
+          if (
+            input.issuedAt !== undefined &&
+            input.issuedAt !== null &&
+            !dateValid(input.issuedAt)
+          )
+            throw problem(422, 'validation-failed', {
+              issuedAt: ['invalid-date'],
+            })
+          if (
+            input.processId &&
+            (await this.require('processes', input.processId)).projectId !==
+              project.id
+          )
+            throw problem(404, 'not-found')
+          try {
+            atob(input.content)
+          } catch {
+            throw problem(422, 'invalid-file-content')
+          }
+          const job: Job = {
+            ...entityBase(),
+            projectId: project.id,
+            processId: input.processId ?? null,
+            kind: 'attachment',
+            status: 'pending',
+            name: input.name,
+            format: 'file',
+            progress: 0,
+            rows: [],
+            errors: [],
+            content: input.content,
+            contentEncoding: 'base64',
+            fileName: input.fileName,
+            mediaType: input.mediaType,
+            scanStatus: 'pending',
+            createdBy: this.user().id,
+            operationId: input.idempotencyKey,
+            baseVersion: project.version,
+            externalUrl: input.externalUrl ?? null,
+            documentId: input.documentId ?? null,
+            documentVersion: input.documentVersion,
+            issuedAt: input.issuedAt ?? null,
+            issueInfo: input.issueInfo ?? '',
+            category: input.category ?? '',
+            createdAt: now(),
+            completedAt: null,
+          }
+          await this.db.put('jobs', job)
+          await this.db.metadata.put({
+            key: `attachment-inspection:${job.id}`,
+            value: {
+              readyAt: Date.now() + 300,
+              outcome: this.scenario.attachmentScan ?? 'clean',
+            },
+          })
+          return job
+        },
+      ),
+    )
+  }
+  async setAttachmentScan(
+    id: string,
+    version: number,
+    status: Job['scanStatus'],
+  ): Promise<Job> {
+    await this.gate(undefined, true)
+    if (!this.user().roles.includes('admin'))
+      throw problem(403, 'admin-required')
+    return this.write(async () => {
+      const job = await this.require('jobs', id)
+      requireVersion(job, version)
+      if (job.kind !== 'attachment') throw problem(422, 'invalid-job-kind')
+      const result = touch({
+        ...job,
+        scanStatus: status,
+        status:
+          status === 'clean'
+            ? ('completed' as const)
+            : status === 'rejected'
+              ? ('failed' as const)
+              : ('pending' as const),
+        errors: status === 'rejected' ? ['file-rejected'] : [],
+        progress: status === 'pending' ? 0 : 100,
+        completedAt: status === 'pending' ? null : now(),
+      })
+      await this.db.put('jobs', result)
+      await this.db.metadata.put({
+        key: `attachment-inspection:${job.id}`,
+        value: { readyAt: Date.now(), outcome: status },
+      })
+      return result
+    })
+  }
+  async resendNotification(
+    id: string,
+    version: number,
+  ): Promise<ResourceMap['alerts']> {
+    await this.gate(undefined, true)
+    this.writable('alerts')
+    return this.write(async () => {
+      const alert = await this.require('alerts', id)
+      requireVersion(alert, version)
+      if (alert.status === 'resolved') throw problem(422, 'alert-resolved')
+      const result = touch({ ...alert, notificationStatus: 'pending' as const })
+      await this.db.put('alerts', result)
+      return result
+    })
+  }
+  async testConnection(
+    id: string,
+    version: number,
+  ): Promise<{ success: boolean; errors: string[] }> {
+    await this.gate()
+    this.writable('integrations')
+    const integration = await this.require('integrations', id)
+    requireVersion(integration, version)
+    // No external endpoint is contacted by the browser-local adapter.
+    const errors =
+      integration.method !== 'file' && !integration.endpoint
+        ? ['endpoint-required']
+        : []
+    return { success: !errors.length, errors }
+  }
+  async testMapping(
+    id: string,
+    version: number,
+    values: Record<string, AttributeValue>,
+  ) {
+    await this.gate()
+    this.writable('integrations')
+    const integration = await this.require('integrations', id)
+    requireVersion(integration, version)
+    const { values: result, errors } = await this.mapValues(integration, values)
+    await this.write(async () => {
+      await this.db.metadata.put({
+        key: `mapping-test:${id}`,
+        value: {
+          version: integration.mappingVersion,
+          source: values,
+          result,
+          errors,
+        },
+      })
+    })
+    return { values: result, errors }
+  }
+  private async mapValues(
+    integration: ResourceMap['integrations'],
+    values: Record<string, AttributeValue>,
+  ) {
+    const result: Record<string, AttributeValue> = {},
+      errors: Record<string, string[]> = {}
+    const columns =
+      integration.mappingColumns ??
+      Object.entries(integration.mapping).map(([source, target]) => ({
+        source,
+        target,
+        type: 'text' as const,
+        defaultValue: null,
+      }))
+    for (const column of columns) {
+      let value = Object.hasOwn(values, column.source)
+        ? values[column.source]
+        : column.defaultValue
+      if (value === null || value === undefined) {
+        result[column.target] = null
+        continue
+      }
+      try {
+        if (column.type === 'number') {
+          if (
+            typeof value !== 'number' &&
+            (typeof value !== 'string' || !value.trim())
+          )
+            throw new Error()
+          value = Number(value)
+          if (!Number.isFinite(value)) throw new Error()
+        } else if (column.type === 'date') {
+          if (!dateValid(value)) throw new Error()
+        } else if (column.type === 'boolean') {
+          if (typeof value === 'boolean') {
+            /* already typed */
+          } else if (value === 'true' || value === '1' || value === 1)
+            value = true
+          else if (value === 'false' || value === '0' || value === 0)
+            value = false
+          else throw new Error()
+        } else value = String(value)
+        if ('expression' in column && column.expression) {
+          const numeric = Object.fromEntries(
+            Object.entries(values).filter(
+              (pair): pair is [string, number] => typeof pair[1] === 'number',
+            ),
+          )
+          value = evaluateArithmetic(column.expression, {
+            ...numeric,
+            value: Number(value),
+          })
+        }
+        if ('referenceMasterId' in column && column.referenceMasterId) {
+          const master = await this.require('masters', column.referenceMasterId)
+          if (!(String(value) in master.values)) throw new Error()
+          value = master.values[String(value)]
+        }
+        result[column.target] = value
+      } catch {
+        errors[column.source] = ['conversion-failed']
+      }
+    }
+    return { values: result, errors }
+  }
+  async saveIntegrationSecret(id: string, version: number, secret: string) {
+    await this.gate(undefined, true)
+    this.writable('integrations')
+    return this.write(async () => {
+      const integration = await this.require('integrations', id)
+      requireVersion(integration, version)
+      if (!secret) throw problem(422, 'secret-required')
+      // The local scenario stores only the presence flag, never the submitted secret.
+      const result = touch({ ...integration, hasSecret: true })
+      await this.db.put('integrations', result)
+      return result
+    })
+  }
+  async getMasterDefinitions(): Promise<MasterDefinition[]> {
+    await this.gate()
+    const masters = await this.db.all('masters')
+    const exception = masters
+      .filter(
+        (master) =>
+          master.kind === 'approval' &&
+          master.status === 'published' &&
+          !master.deletedAt,
+      )
+      .flatMap((master) => master.exceptions ?? [])[0]
+    return masterDefinitions()
+      .map((definition) => ({
+        ...definition,
+        capabilities: this.masterCapabilities(definition.kind),
+        basicRoles: basicRoleDefinitions,
+        users: [{ id: this.user().id, name: this.user().name }],
+        exceptionDefaults: exception
+          ? {
+              operation: exception.operation,
+              enabled: exception.enabled,
+              approvalRequired: exception.approvalRequired,
+              reasonRequired: exception.reasonRequired,
+            }
+          : undefined,
+        fields: definition.fields
+          .filter(
+            (field) =>
+              ![
+                'children',
+                'resourceRelations',
+                'exceptions',
+                'members',
+                'dualAssignments',
+                'childDefinitions',
+              ].includes(field.id) &&
+              !(
+                definition.kind === 'resource' &&
+                [
+                  'containedResourceIds',
+                  'concurrentMemberships',
+                  'userIds',
+                ].includes(field.id)
+              ),
+          )
+          .map((field) =>
+            definition.kind === 'resource' && field.id === 'calendarId'
+              ? {
+                  ...field,
+                  type: 'select' as const,
+                  required: true,
+                  options: masters
+                    .filter(
+                      (master) =>
+                        master.kind === 'calendar' &&
+                        master.status === 'published' &&
+                        !master.deletedAt &&
+                        this.visible('masters', master),
+                    )
+                    .map((master) => ({
+                      code: master.id,
+                      names: master.names,
+                    })),
+                }
+              : field,
+          ),
+      }))
+      .filter((definition) => definition.capabilities.canRead)
+  }
+  async getWbsMetadata(projectId: string): Promise<WbsMetadata> {
+    await this.gate()
+    await this.require('projects', projectId)
+    const configuration = await this.wbsConfiguration()
+    return {
+      mode: configuration.mode,
+      progressAggregationDefaults: configuration.aggregation,
+      progressAggregationOptions: {
+        zeroWeight: ['unset', 'simple-average', 'manual'],
+        missingWeight: ['exclude', 'unset', 'zero'],
+        roundingModes: ['round', 'floor', 'ceil'],
+      },
+      issueKinds: [
+        { code: 'issue', names: { ja: '課題', en: 'Issue' } },
+        { code: 'risk', names: { ja: 'リスク', en: 'Risk' } },
+        { code: 'decision', names: { ja: '判断', en: 'Decision' } },
+      ],
+      issueStatuses: [
+        { code: 'open', names: { ja: '未解決', en: 'Open' } },
+        { code: 'resolved', names: { ja: '解決済み', en: 'Resolved' } },
+      ],
+      defaults: {
+        kind: 'task',
+        status: 'open',
+        progress: null,
+        numberingPolicy: 'preserve',
+        progressPolicy: 'manual',
+      },
+      kinds: [
+        { code: 'task', names: { ja: 'タスク', en: 'Task' } },
+        { code: 'milestone', names: { ja: '節目', en: 'Milestone' } },
+        { code: 'deliverable', names: { ja: '成果物', en: 'Deliverable' } },
+        { code: 'issue', names: { ja: '課題', en: 'Issue' } },
+      ],
+      assignees: [{ id: this.user().id, name: this.user().name }],
+    }
+  }
+  async getIntegrationDefinition(): Promise<IntegrationDefinition> {
+    await this.gate()
+    this.writable('integrations')
+    const fields: IntegrationDefinition['fields'] = [
+      {
+        id: 'endpoint',
+        names: { ja: '接続先', en: 'Endpoint' },
+        type: 'text' as const,
+        defaultValue: '',
+      },
+      {
+        id: 'timeoutSeconds',
+        names: { ja: 'タイムアウト秒', en: 'Timeout seconds' },
+        type: 'number' as const,
+        defaultValue: 30,
+      },
+      {
+        id: 'retryCount',
+        names: { ja: '再試行回数', en: 'Retry count' },
+        type: 'number' as const,
+        defaultValue: 3,
+      },
+    ].map((field) => ({
+      ...field,
+      required: false,
+      editable: true,
+      searchable: false,
+    }))
+    const add = (
+      id: string,
+      ja: string,
+      en: string,
+      type: IntegrationDefinition['fields'][number]['type'] = 'text',
+      defaultValue: AttributeValue = null,
+      options?: string[],
+    ) => {
+      fields.push({
+        id,
+        names: { ja, en },
+        type,
+        required: false,
+        editable: true,
+        searchable: false,
+        defaultValue,
+        options: options?.map((code) => ({
+          code,
+          names: { ja: code, en: code },
+        })),
+      })
+    }
+    add('databaseEngine', 'DB種別', 'Database engine', 'select', 'postgresql', [
+      'sqlserver',
+      'oracle',
+      'postgresql',
+    ])
+    add('table', 'テーブル', 'Table')
+    add('primaryKey', '主キー', 'Primary key')
+    add('updatedAtColumn', '更新日時列', 'Updated timestamp column')
+    add('tieBreakColumn', '同値順キー', 'Tie-break column')
+    add('filter', '参照条件', 'Read filter')
+    add('deltaFilter', '差分条件', 'Delta filter')
+    add('path', 'ファイルパス', 'File path')
+    add('transport', '経路', 'Transport', 'select', 'shared-folder', [
+      'shared-folder',
+      'sftp',
+    ])
+    add('fileFormat', '形式', 'File format', 'select', 'csv', [
+      'csv',
+      'tsv',
+      'fixed',
+      'xlsx',
+      'json',
+      'xml',
+    ])
+    add('encoding', '文字コード', 'Encoding', 'select', 'UTF-8', [
+      'UTF-8',
+      'Shift_JIS',
+      'UTF-16',
+    ])
+    add('delimiter', '区切り', 'Delimiter', 'text', ',')
+    add('header', 'ヘッダー', 'Header', 'boolean', true)
+    add('quote', '引用符', 'Quote', 'text', '"')
+    add('newline', '改行', 'Newline', 'select', 'CRLF', ['CRLF', 'LF'])
+    add('sheet', 'シート', 'Sheet')
+    add('startRow', '開始行', 'Start row', 'number', 1)
+    add('endRow', '終了行', 'End row', 'number')
+    add('dateFormat', '日付形式', 'Date format', 'text', 'yyyy-MM-dd')
+    add('numberFormat', '数値形式', 'Number format')
+    add('httpMethod', 'HTTP方式', 'HTTP method', 'select', 'GET', [
+      'GET',
+      'POST',
+    ])
+    add('authentication', '認証方式', 'Authentication', 'select', 'none', [
+      'none',
+      'token',
+      'basic',
+    ])
+    add('trigger', '起動条件', 'Trigger', 'select', 'interval', [
+      'manual',
+      'interval',
+      'file-arrival',
+      'api',
+      'predecessor',
+      'event',
+    ])
+    add('intervalMinutes', '定期間隔分', 'Interval minutes', 'number', 60)
+    add('event', 'イベント条件', 'Event condition')
+    add('predecessorJobId', '先行ジョブ', 'Predecessor job')
+    add('retryMinutes', '再試行間隔分', 'Retry intervals', 'text', '1,5,15')
+    add('allowWriteback', '書戻し可', 'Allow writeback', 'boolean', false)
+    add('writebackField', '書戻し項目', 'Writeback field')
+    return {
+      fields,
+      defaults: {
+        ...Object.fromEntries(
+          fields.map((field) => [field.id, field.defaultValue]),
+        ),
+        method: 'rest',
+        frequency: 'daily',
+        mappingVersion: 1,
+      },
+      methods: [
+        { code: 'file', names: { ja: 'ファイル', en: 'File' } },
+        { code: 'rest', names: { ja: 'REST API', en: 'REST API' } },
+        { code: 'database', names: { ja: 'データベース', en: 'Database' } },
+      ],
+      methodFields: {
+        database: [
+          'databaseEngine',
+          'table',
+          'primaryKey',
+          'updatedAtColumn',
+          'tieBreakColumn',
+          'filter',
+          'deltaFilter',
+        ],
+        file: [
+          'path',
+          'transport',
+          'fileFormat',
+          'encoding',
+          'delimiter',
+          'header',
+          'quote',
+          'newline',
+          'sheet',
+          'startRow',
+          'endRow',
+          'dateFormat',
+          'numberFormat',
+        ],
+        rest: ['httpMethod', 'authentication'],
+      },
+    }
+  }
+  private async advanceJobs(id?: string) {
+    const rows = id
+      ? [await this.db.read('jobs', id)].filter((row): row is Job =>
+          Boolean(row),
+        )
+      : await this.db.all('jobs')
+    const candidates = rows.filter(
+      (row) =>
+        this.visible('jobs', row) &&
+        !row.deletedAt &&
+        ['pending', 'running'].includes(row.status) &&
+        (row.kind === 'export' ||
+          (row.kind === 'attachment' && row.scanStatus === 'pending')),
+    )
+    if (!candidates.length) return
+    const operation = async () => {
+      for (const job of candidates) {
+        if (job.kind === 'attachment') {
+          const key = `attachment-inspection:${job.id}`
+          let inspection = (await this.db.metadata.get(key))?.value as
+            { readyAt: number; outcome: string } | undefined
+          if (!inspection) {
+            const createdAt = job.createdAt ? Date.parse(job.createdAt) : NaN
+            inspection = {
+              readyAt: Number.isFinite(createdAt)
+                ? createdAt + 300
+                : Date.now() + 300,
+              outcome: this.scenario.attachmentScan ?? 'clean',
+            }
+            await this.db.metadata.put({ key, value: inspection })
+          }
+          if (
+            inspection.outcome === 'pending' ||
+            Date.now() < inspection.readyAt
+          )
+            continue
+          const clean =
+            inspection.outcome === 'clean' &&
+            Boolean(job.content && job.fileName && job.mediaType)
+          await this.db.put(
+            'jobs',
+            touch({
+              ...job,
+              status: clean ? 'completed' : 'failed',
+              scanStatus: clean ? 'clean' : 'rejected',
+              progress: 100,
+              errors: clean
+                ? []
+                : [
+                    inspection.outcome === 'rejected'
+                      ? 'file-rejected'
+                      : 'inspection-failed',
+                  ],
+              completedAt: now(),
+            }),
+          )
+          await this.db.metadata.delete(key)
+          continue
+        }
+        const readyAt = (await this.db.metadata.get(`job-ready:${job.id}`))
+          ?.value as number | undefined
+        if (readyAt === undefined) continue
+        const completed = Date.now() >= readyAt
+        if (!completed && job.status === 'running') continue
+        await this.db.put(
+          'jobs',
+          touch({
+            ...job,
+            status: completed ? 'completed' : 'running',
+            progress: completed ? 100 : 50,
+            completedAt: completed ? now() : null,
+          }),
+        )
+        if (completed) await this.db.metadata.delete(`job-ready:${job.id}`)
+      }
+    }
+    if (this.db.isOpen()) await this.write(operation)
+  }
+}
+export function createStubApi(options: StubOptions = {}): StubApi {
+  return new PersistentWorkspaceApi(options)
+}

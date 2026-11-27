@@ -1,0 +1,486 @@
+import {
+  useEffect,
+  useRef,
+  type CSSProperties,
+  type PointerEvent,
+  type ReactNode,
+} from 'react'
+import { useVirtualizer } from '@tanstack/react-virtual'
+import {
+  addDays,
+  daysBetween,
+  formatDateOnly,
+  formatPreferenceDate,
+  toUTCDate,
+  type DateOnly,
+  type DateFormat,
+} from '../lib/dateOnly'
+import { getLocale, useTranslation } from '../i18n'
+import styles from './timeline.module.css'
+
+export type TimelineScale = 'day' | 'week' | 'month'
+export interface TimelineRow {
+  id: string
+  label: string
+  start: DateOnly | null
+  end: DateOnly | null
+  status?: string
+  disabled?: boolean
+  color?: string
+  group?: boolean
+  progress?: number
+}
+export interface TimelineMilestone {
+  id: string
+  rowId: string
+  date: DateOnly
+  label: string
+}
+export interface TimelineProps {
+  rows: readonly TimelineRow[]
+  start: DateOnly
+  end: DateOnly
+  scale?: TimelineScale
+  milestones?: readonly TimelineMilestone[]
+  selectedIds?: readonly string[]
+  onSelectionChange?: (ids: string[]) => void
+  onRowClick?: (row: TimelineRow) => void
+  onMove?: (id: string, start: DateOnly, end: DateOnly) => void
+  onResize?: (id: string, start: DateOnly, end: DateOnly) => void
+  holidays?: readonly DateOnly[]
+  compressHolidays?: boolean
+  height?: number
+  locale?: string
+  dateFormat?: DateFormat
+  weekStartsOn?: 0 | 1
+  scrollLeft?: number
+  scrollTop?: number
+  onScrollChange?: (position: { scrollLeft: number; scrollTop: number }) => void
+  onVisibleRangeChange?: (startIndex: number, endIndex: number) => void
+  renderOverlay?: (context: {
+    rows: readonly TimelineRow[]
+    position: (date: DateOnly) => number
+    rowHeight: number
+    width: number
+  }) => ReactNode
+}
+export function Timeline({
+  rows,
+  start,
+  end,
+  scale = 'day',
+  milestones = [],
+  selectedIds = [],
+  onSelectionChange,
+  onRowClick,
+  onMove,
+  onResize,
+  holidays = [],
+  compressHolidays = false,
+  height = 480,
+  locale = getLocale(),
+  dateFormat,
+  weekStartsOn = 1,
+  scrollLeft,
+  scrollTop,
+  onScrollChange,
+  onVisibleRangeChange,
+  renderOverlay,
+}: TimelineProps) {
+  const { t } = useTranslation('common')
+  const displayDate = (value: DateOnly) =>
+    dateFormat
+      ? formatPreferenceDate(value, dateFormat)
+      : formatDateOnly(value, locale)
+  const container = useRef<HTMLDivElement>(null)
+  const suppressClick = useRef<string | null>(null)
+  const length = daysBetween(start, end) + 1
+  const dayWidth = scale === 'day' ? 36 : scale === 'week' ? 18 : 8
+  const holidaySet = new Set(holidays)
+  const days = Array.from({ length: Math.max(0, length) }, (_, index) => {
+    const date = addDays(start, index)
+    const weekday = toUTCDate(date).getUTCDay()
+    return {
+      date,
+      holiday: holidaySet.has(date) || weekday === 0 || weekday === 6,
+    }
+  })
+  const widths = days.map((day) =>
+    day.holiday && compressHolidays ? 6 : dayWidth,
+  )
+  const offsets = [0]
+  widths.forEach((width) => offsets.push(offsets[offsets.length - 1] + width))
+  const width = offsets[offsets.length - 1]
+  const rowVirtualizer = useVirtualizer({
+    count: rows.length,
+    getScrollElement: () => container.current,
+    estimateSize: () => 40,
+    overscan: 8,
+    scrollMargin: 40,
+    initialRect: { width: 1000, height },
+  })
+  const axisVirtualizer = useVirtualizer({
+    horizontal: true,
+    count: days.length,
+    getScrollElement: () => container.current,
+    estimateSize: (index) => widths[index],
+    overscan: 10,
+    paddingStart: 240,
+    initialRect: { width: 1000, height },
+  })
+  const visibleStart = rowVirtualizer.range?.startIndex ?? 0
+  const visibleEnd =
+    rowVirtualizer.range?.endIndex ??
+    Math.min(rows.length - 1, Math.ceil(height / 40) - 1)
+  useEffect(() => {
+    if (rows.length) onVisibleRangeChange?.(visibleStart, visibleEnd)
+  }, [visibleStart, visibleEnd, rows.length, onVisibleRangeChange])
+  useEffect(() => {
+    const element = container.current
+    if (!element) return
+    if (scrollLeft !== undefined && element.scrollLeft !== scrollLeft)
+      element.scrollLeft = scrollLeft
+    if (scrollTop !== undefined && element.scrollTop !== scrollTop)
+      element.scrollTop = scrollTop
+  }, [scrollLeft, scrollTop])
+  const position = (date: DateOnly) => {
+    const index = daysBetween(start, date)
+    if (index < 0) return index * dayWidth
+    if (index >= days.length) return width + (index - days.length) * dayWidth
+    return offsets[index]
+  }
+  const dateAt = (pixel: number) => {
+    if (pixel < 0) return addDays(start, Math.floor(pixel / dayWidth))
+    const index = offsets.findIndex((offset) => offset > pixel) - 1
+    return addDays(
+      start,
+      index < 0 ? days.length + Math.floor((pixel - width) / dayWidth) : index,
+    )
+  }
+  const gesture = (
+    event: PointerEvent<HTMLElement>,
+    row: TimelineRow,
+    mode: 'move' | 'start' | 'end',
+  ) => {
+    suppressClick.current = null
+    if (
+      row.disabled ||
+      !row.start ||
+      !row.end ||
+      (mode === 'move' ? !onMove : !onResize)
+    )
+      return
+    const rowStart = row.start,
+      rowEnd = row.end
+    event.preventDefault()
+    event.stopPropagation()
+    const element = event.currentTarget
+    const initial = event.clientX
+    element.setPointerCapture(event.pointerId)
+    const finish = (up: globalThis.PointerEvent) => {
+      element.removeEventListener('pointerup', finish)
+      element.removeEventListener('pointercancel', cancel)
+      if (element.hasPointerCapture(up.pointerId))
+        element.releasePointerCapture(up.pointerId)
+      const anchor = mode === 'end' ? rowEnd : rowStart
+      const delta = daysBetween(
+        anchor,
+        dateAt(position(anchor) + up.clientX - initial),
+      )
+      if (!delta) return
+      if (mode === 'move') suppressClick.current = row.id
+      if (mode === 'move')
+        onMove?.(row.id, addDays(rowStart, delta), addDays(rowEnd, delta))
+      else if (mode === 'start')
+        onResize?.(
+          row.id,
+          addDays(rowStart, Math.min(delta, daysBetween(rowStart, rowEnd))),
+          rowEnd,
+        )
+      else
+        onResize?.(
+          row.id,
+          rowStart,
+          addDays(rowEnd, Math.max(delta, -daysBetween(rowStart, rowEnd))),
+        )
+    }
+    const cancel = () => {
+      element.removeEventListener('pointerup', finish)
+      element.removeEventListener('pointercancel', cancel)
+    }
+    element.addEventListener('pointerup', finish)
+    element.addEventListener('pointercancel', cancel)
+  }
+  if (length <= 0) return <div role="status">{t('empty')}</div>
+  return (
+    <div
+      ref={container}
+      className={styles.viewport}
+      style={{ height }}
+      role="region"
+      aria-label={t('timeline')}
+      tabIndex={0}
+      onScroll={(event) =>
+        onScrollChange?.({
+          scrollLeft: event.currentTarget.scrollLeft,
+          scrollTop: event.currentTarget.scrollTop,
+        })
+      }
+    >
+      <div style={{ width: width + 240, minWidth: '100%' }}>
+        <div className={styles.axis}>
+          <div className={styles.corner}>{t('timeline')}</div>
+          <div className={styles.axisDays} style={{ width }}>
+            {axisVirtualizer.getVirtualItems().map((item) => {
+              const day = days[item.index]
+              const previous = days[item.index - 1]
+              const showLabel =
+                scale === 'day' ||
+                (scale === 'week' &&
+                  toUTCDate(day.date).getUTCDay() === weekStartsOn) ||
+                (scale === 'month' &&
+                  (!previous ||
+                    previous.date.slice(0, 7) !== day.date.slice(0, 7)))
+              return (
+                <div
+                  className={styles.axisDay}
+                  data-holiday={day.holiday}
+                  key={day.date}
+                  style={{ left: offsets[item.index], width: item.size }}
+                  title={displayDate(day.date)}
+                >
+                  {showLabel &&
+                    (dateFormat && scale !== 'month'
+                      ? formatPreferenceDate(day.date, dateFormat, {
+                          includeYear: false,
+                        })
+                      : formatDateOnly(
+                          day.date,
+                          locale,
+                          scale === 'month'
+                            ? { month: 'short', year: 'numeric' }
+                            : { month: 'numeric', day: 'numeric' },
+                        ))}
+                </div>
+              )
+            })}
+          </div>
+        </div>
+        <div
+          className={styles.body}
+          style={{ height: rowVirtualizer.getTotalSize() }}
+        >
+          {renderOverlay && (
+            <div className={styles.featureOverlay} style={{ left: 240, width }}>
+              {renderOverlay({ rows, position, rowHeight: 40, width })}
+            </div>
+          )}
+          {rowVirtualizer.getVirtualItems().map((item) => {
+            const row = rows[item.index]
+            const rowStart = row.start,
+              rowEnd = row.end
+            const left = rowStart ? Math.max(0, position(rowStart)) : 0
+            const right = rowEnd
+              ? Math.min(width, position(addDays(rowEnd, 1)))
+              : 0
+            const selected = selectedIds.includes(row.id)
+            return (
+              <div
+                key={row.id}
+                className={styles.row}
+                data-selected={selected}
+                data-group={row.group}
+                style={{
+                  top: item.start - 40,
+                  height: item.size,
+                  width: width + 240,
+                }}
+              >
+                <div className={styles.label}>
+                  {onSelectionChange && !row.group && (
+                    <input
+                      type="checkbox"
+                      aria-label={t('selectRow', { label: row.label })}
+                      checked={selected}
+                      onChange={() =>
+                        onSelectionChange(
+                          selected
+                            ? selectedIds.filter((id) => id !== row.id)
+                            : [...selectedIds, row.id],
+                        )
+                      }
+                    />
+                  )}
+                  {row.group ? (
+                    <strong title={row.label}>{row.label}</strong>
+                  ) : (
+                    <button
+                      onClick={() => onRowClick?.(row)}
+                      disabled={!onRowClick}
+                      title={row.label}
+                    >
+                      {row.label}
+                    </button>
+                  )}
+                </div>
+                <div className={styles.track} style={{ width }}>
+                  {axisVirtualizer
+                    .getVirtualItems()
+                    .filter((day) => days[day.index].holiday)
+                    .map((day) => (
+                      <div
+                        key={day.index}
+                        className={styles.holiday}
+                        style={{
+                          left: offsets[day.index],
+                          width: widths[day.index],
+                        }}
+                      />
+                    ))}
+                  {!row.group && rowStart && rowEnd && right > left && (
+                    <div
+                      className={styles.bar}
+                      data-status={row.status}
+                      style={{
+                        left,
+                        width: right - left,
+                        ...(row.color
+                          ? ({ '--bar-color': row.color } as CSSProperties)
+                          : {}),
+                      }}
+                    >
+                      {row.progress !== undefined && (
+                        <span
+                          className={styles.progressFill}
+                          aria-hidden="true"
+                          style={{
+                            width: `${Math.max(0, Math.min(100, row.progress))}%`,
+                          }}
+                        />
+                      )}
+                      {onResize && (
+                        <button
+                          className={styles.handle}
+                          aria-label={`${t('resize')}: ${row.label} (${displayDate(rowStart)})`}
+                          disabled={row.disabled}
+                          onPointerDown={(event) =>
+                            gesture(event, row, 'start')
+                          }
+                          onKeyDown={(event) => {
+                            if (
+                              event.key === 'ArrowLeft' ||
+                              event.key === 'ArrowRight'
+                            ) {
+                              event.preventDefault()
+                              onResize(
+                                row.id,
+                                addDays(
+                                  rowStart,
+                                  event.key === 'ArrowLeft'
+                                    ? -1
+                                    : Math.min(
+                                        1,
+                                        daysBetween(rowStart, rowEnd),
+                                      ),
+                                ),
+                                rowEnd,
+                              )
+                            }
+                          }}
+                        />
+                      )}
+                      <button
+                        className={styles.barLabel}
+                        aria-label={`${row.label}: ${displayDate(rowStart)} – ${displayDate(rowEnd)}`}
+                        onClick={() => {
+                          if (suppressClick.current === row.id) {
+                            suppressClick.current = null
+                            return
+                          }
+                          onRowClick?.(row)
+                          if (onSelectionChange)
+                            onSelectionChange(
+                              selected
+                                ? selectedIds.filter((id) => id !== row.id)
+                                : [...selectedIds, row.id],
+                            )
+                        }}
+                        onPointerDown={(event) => gesture(event, row, 'move')}
+                        onKeyDown={(event) => {
+                          if (
+                            !row.disabled &&
+                            onMove &&
+                            (event.key === 'ArrowLeft' ||
+                              event.key === 'ArrowRight')
+                          ) {
+                            event.preventDefault()
+                            const delta = event.key === 'ArrowLeft' ? -1 : 1
+                            onMove(
+                              row.id,
+                              addDays(rowStart, delta),
+                              addDays(rowEnd, delta),
+                            )
+                          }
+                        }}
+                      >
+                        {row.label}
+                      </button>
+                      {onResize && (
+                        <button
+                          className={styles.handle}
+                          aria-label={`${t('resize')}: ${row.label} (${displayDate(rowEnd)})`}
+                          disabled={row.disabled}
+                          onPointerDown={(event) => gesture(event, row, 'end')}
+                          onKeyDown={(event) => {
+                            if (
+                              event.key === 'ArrowLeft' ||
+                              event.key === 'ArrowRight'
+                            ) {
+                              event.preventDefault()
+                              onResize(
+                                row.id,
+                                rowStart,
+                                addDays(
+                                  rowEnd,
+                                  event.key === 'ArrowLeft'
+                                    ? Math.max(
+                                        -1,
+                                        -daysBetween(rowStart, rowEnd),
+                                      )
+                                    : 1,
+                                ),
+                              )
+                            }
+                          }}
+                        />
+                      )}
+                    </div>
+                  )}
+                  {milestones
+                    .filter(
+                      (milestone) =>
+                        milestone.rowId === row.id &&
+                        milestone.date >= start &&
+                        milestone.date <= end,
+                    )
+                    .map((milestone) => (
+                      <span
+                        key={milestone.id}
+                        className={styles.milestone}
+                        style={{ left: position(milestone.date) }}
+                        role="img"
+                        aria-label={`${t('milestone')}: ${milestone.label} ${displayDate(milestone.date)}`}
+                        title={milestone.label}
+                      >
+                        ◆
+                      </span>
+                    ))}
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      </div>
+    </div>
+  )
+}

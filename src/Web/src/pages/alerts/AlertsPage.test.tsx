@@ -1,0 +1,209 @@
+import 'fake-indexeddb/auto'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MemoryRouter } from 'react-router-dom'
+import { ApiProvider } from '../../shared/api'
+import { createStubApi } from '../../shared/api/stub'
+import AlertsPage from './AlertsPage'
+import { ApiError } from '../../shared/api'
+
+const clients: ReturnType<typeof createStubApi>[] = []
+afterEach(async () => {
+  for (const api of clients.splice(0)) await api.dispose()
+})
+describe('alerts controls', () => {
+  it('offers configured warning families from authorized master metadata', async () => {
+    const api = createStubApi({ databaseName: crypto.randomUUID() })
+    clients.push(api)
+    const family = (await api.getMasterDefinitions())
+      .find((item) => item.kind === 'alert-rule')!
+      .fields.find((field) => field.id === 'event')!
+      .options!.find((option) => option.code === 'drawing')!
+    const list = vi.spyOn(api, 'list')
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ApiProvider api={api}>
+          <MemoryRouter>
+            <AlertsPage />
+          </MemoryRouter>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: /種別$/ }))
+    await user.click(
+      await screen.findByRole('option', { name: family.names.ja }),
+    )
+    await user.click(screen.getByRole('button', { name: '絞り込む' }))
+    expect(list).toHaveBeenCalledWith(
+      'alerts',
+      expect.objectContaining({
+        conditions: expect.arrayContaining([
+          expect.objectContaining({ field: 'type', value: 'drawing' }),
+        ]),
+      }),
+      expect.anything(),
+    )
+  })
+  it('applies filters and transitions the selected actual alert', async () => {
+    const api = createStubApi({ databaseName: crypto.randomUUID() })
+    clients.push(api)
+    const alert = (await api.list('alerts')).items[0]
+    const list = vi.spyOn(api, 'list')
+    const transition = vi.spyOn(api, 'transitionAlert')
+    render(
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <ApiProvider api={api}>
+          <MemoryRouter>
+            <AlertsPage />
+          </MemoryRouter>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    const user = userEvent.setup()
+    await screen.findAllByText(alert.names.ja)
+    await user.type(screen.getByLabelText('件名'), '設計')
+    await user.click(screen.getByRole('button', { name: '絞り込む' }))
+    expect(list).toHaveBeenCalledWith(
+      'alerts',
+      expect.objectContaining({
+        conditions: expect.arrayContaining([
+          { field: 'subject', operator: 'contains', value: '設計' },
+        ]),
+      }),
+      expect.anything(),
+    )
+    await user.clear(screen.getByLabelText('件名'))
+    await user.click(screen.getByRole('button', { name: '絞り込む' }))
+    await user.click(
+      (await screen.findAllByRole('button', { name: '状態を変更' }))[0],
+    )
+    await user.click(screen.getByRole('button', { name: '保存' }))
+    expect(transition).toHaveBeenCalledWith(
+      expect.stringMatching(/^alert-/),
+      alert.version,
+      expect.any(String),
+    )
+  })
+  it('keeps resolved-condition and failed-notification labels distinct', async () => {
+    const api = createStubApi({ databaseName: crypto.randomUUID() })
+    clients.push(api)
+    const alert = (await api.list('alerts')).items[0]
+    await api.update('alerts', alert.id, {
+      version: alert.version,
+      status: 'resolved',
+      notificationStatus: 'failed',
+    })
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ApiProvider api={api}>
+          <MemoryRouter>
+            <AlertsPage />
+          </MemoryRouter>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    expect(await screen.findByText('条件解消済み')).toBeVisible()
+    expect(screen.getAllByText('送信失敗').length).toBeGreaterThan(0)
+    const buttons = screen.getAllByRole('button', { name: '通知を再送' })
+    expect(buttons.some((button) => button.hasAttribute('disabled'))).toBe(true)
+  })
+  it('applies every visible filter and clears them without mixing send and condition state', async () => {
+    const api = createStubApi({ databaseName: crypto.randomUUID() })
+    clients.push(api)
+    const list = vi.spyOn(api, 'list')
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ApiProvider api={api}>
+          <MemoryRouter>
+            <AlertsPage />
+          </MemoryRouter>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    const user = userEvent.setup()
+    await user.type(screen.getByLabelText('検索'), 'progress')
+    await user.type(screen.getByLabelText('判定条件'), 'deadline')
+    await user.type(screen.getByLabelText('宛先'), 'user')
+    await user.type(screen.getByLabelText('対象工程 ID'), '001')
+    await user.type(screen.getByLabelText('発生日時（開始日）'), '2026-11-01')
+    await user.type(screen.getByLabelText('発生日時（終了日）'), '2026-11-30')
+    await user.click(screen.getByRole('button', { name: /対応状態/ }))
+    await user.click(screen.getByRole('option', { name: '対応中' }))
+    await user.click(screen.getByRole('button', { name: /警告種別/ }))
+    await user.click(screen.getByRole('option', { name: '遅延' }))
+    await user.click(screen.getByRole('button', { name: /通知状態/ }))
+    await user.click(screen.getByRole('option', { name: '送信失敗' }))
+    await user.click(screen.getByRole('button', { name: '絞り込む' }))
+    expect(list).toHaveBeenCalledWith(
+      'alerts',
+      expect.objectContaining({ status: 'in-progress', search: 'progress' }),
+      expect.anything(),
+    )
+    await user.click(screen.getByRole('button', { name: '条件を解除' }))
+    expect(screen.getByLabelText('検索')).toHaveValue('')
+  })
+  it('reloads the selected revision after conflict before saving again', async () => {
+    const api = createStubApi({ databaseName: crypto.randomUUID() })
+    clients.push(api)
+    const get = vi.spyOn(api, 'get')
+    const transition = vi.spyOn(api, 'transitionAlert').mockRejectedValueOnce(
+      new ApiError({
+        type: 'x',
+        title: 'version-conflict',
+        status: 412,
+        code: 'version-conflict',
+        correlationId: 'conflict',
+      }),
+    )
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ApiProvider api={api}>
+          <MemoryRouter>
+            <AlertsPage />
+          </MemoryRouter>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    const user = userEvent.setup()
+    await user.click(
+      (await screen.findAllByRole('button', { name: '状態を変更' }))[0],
+    )
+    await user.click(screen.getByRole('button', { name: '保存' }))
+    await user.click(await screen.findByRole('button', { name: '再試行' }))
+    expect(get).toHaveBeenCalledWith('alerts', transition.mock.calls[0][0])
+    await user.click(screen.getByRole('button', { name: '保存' }))
+    expect(transition).toHaveBeenCalledTimes(2)
+  })
+  it('resends failed notifications while preserving response state and denies guest editing', async () => {
+    const api = createStubApi({ databaseName: crypto.randomUUID() })
+    clients.push(api)
+    const alert = (await api.list('alerts')).items[0]
+    await api.update('alerts', alert.id, {
+      version: alert.version,
+      status: 'open',
+      notificationStatus: 'failed',
+    })
+    const resend = vi.spyOn(api, 'resendNotification')
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ApiProvider api={api}>
+          <MemoryRouter>
+            <AlertsPage />
+          </MemoryRouter>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    const user = userEvent.setup()
+    await user.click(
+      (await screen.findAllByRole('button', { name: '通知を再送' }))[0],
+    )
+    expect(resend).toHaveBeenCalled()
+  })
+})

@@ -1,0 +1,173 @@
+import { describe, expect, it } from 'vitest'
+import { capacityStatus, groupCapacity, resourceScope } from './capacity'
+
+describe('capacity projection', () => {
+  it.each([0, 8, null])(
+    'keeps unknown demand unknown with capacity %s',
+    (capacity) => {
+      const policy = { warningThreshold: 90, overloadThreshold: 100 }
+      expect(capacityStatus(capacity, null, policy)).toEqual({
+        status: 'unknown',
+        ratio: null,
+      })
+      expect(capacityStatus(0, 0, policy)).toEqual({
+        status: 'normal',
+        ratio: null,
+      })
+      expect(capacityStatus(8, 0, policy)).toEqual({
+        status: 'normal',
+        ratio: 0,
+      })
+    },
+  )
+  it('propagates unknown demand within its period and unit, but not into filtered-out periods or other units', () => {
+    const rows = [
+      {
+        resourceId: 'r',
+        date: '2026-11-23',
+        capacity: 8,
+        demand: 4,
+        unit: 'h',
+        processIds: ['known'],
+      },
+      {
+        resourceId: 'r',
+        date: '2026-11-24',
+        capacity: 8,
+        demand: null,
+        unit: 'h',
+        processIds: ['unknown'],
+      },
+      {
+        resourceId: 'r',
+        date: '2026-11-25',
+        capacity: 8,
+        demand: 0,
+        unit: 'h',
+        processIds: ['zero'],
+      },
+      {
+        resourceId: 'r',
+        date: '2026-11-24',
+        capacity: 2,
+        demand: 3,
+        unit: 'machine',
+        processIds: ['machine'],
+      },
+    ]
+    for (const scale of ['week', 'month'] as const) {
+      const result = groupCapacity(rows, scale, {})
+      expect(result.find((row) => row.unit === 'h')).toMatchObject({
+        capacity: 24,
+        demand: null,
+        processIds: ['known', 'unknown', 'zero'],
+      })
+      expect(result.find((row) => row.unit === 'machine')).toMatchObject({
+        capacity: 2,
+        demand: 3,
+      })
+    }
+    expect(
+      groupCapacity(rows, 'week', { endDate: '2026-11-23' })[0].demand,
+    ).toBe(4)
+    expect(
+      groupCapacity(rows, 'week', { startDate: '2026-11-25' })[0].demand,
+    ).toBe(0)
+  })
+  it('shows no-capacity status rather than infinity, preserving null capacity', () => {
+    expect(capacityStatus(0, 12)).toEqual({
+      status: 'no-capacity',
+      ratio: null,
+    })
+    expect(capacityStatus(null, 12)).toEqual({ status: 'unknown', ratio: null })
+    const policy = { warningThreshold: 90, overloadThreshold: 100 }
+    expect(capacityStatus(8, 12, policy)).toEqual({
+      status: 'overload',
+      ratio: 150,
+    })
+    expect(capacityStatus(10, 9, policy)).toEqual({
+      status: 'warning',
+      ratio: 90,
+    })
+    expect(capacityStatus(10, 10, policy)).toEqual({
+      status: 'warning',
+      ratio: 100,
+    })
+  })
+  it('never combines different units and filters before aggregating weekly demand', () => {
+    const rows = [
+      {
+        resourceId: 'r1',
+        date: '2026-11-23',
+        capacity: 8,
+        demand: 4,
+        unit: 'h',
+        processIds: ['p1'],
+      },
+      {
+        resourceId: 'r1',
+        date: '2026-11-24',
+        capacity: 8,
+        demand: 6,
+        unit: 'h',
+        processIds: ['p2'],
+      },
+      {
+        resourceId: 'r2',
+        date: '2026-11-24',
+        capacity: 2,
+        demand: 3,
+        unit: 'machine',
+        processIds: ['p3'],
+      },
+    ]
+    const result = groupCapacity(rows, 'week', {
+      resourceId: 'r1',
+      startDate: '2026-11-24',
+      endDate: '2026-11-30',
+    })
+    expect(result).toEqual([
+      {
+        resourceId: 'r1',
+        date: '2026-11-23',
+        capacity: 8,
+        demand: 6,
+        unit: 'h',
+        processIds: ['p2'],
+      },
+    ])
+    expect(groupCapacity(rows, 'month', {}).map((row) => row.unit)).toEqual([
+      'h',
+      'machine',
+    ])
+  })
+  it('filters a selected group with its authorized descendants, excluding unrelated resources', () => {
+    expect([
+      ...resourceScope(
+        [
+          { id: 'group', parentId: null },
+          { id: 'cell', parentId: 'group' },
+          { id: 'person', parentId: 'cell' },
+          { id: 'other', parentId: null },
+        ],
+        'group',
+      ),
+    ]).toEqual(['group', 'cell', 'person'])
+  })
+  it('uses the effective server thresholds and week start instead of fixed business policy', () => {
+    expect(
+      capacityStatus(10, 8, { warningThreshold: 70, overloadThreshold: 95 }),
+    ).toEqual({ status: 'warning', ratio: 80 })
+    const rows = [
+      {
+        resourceId: 'r',
+        date: '2026-11-23',
+        capacity: 8,
+        demand: 2,
+        unit: 'h',
+        processIds: [],
+      },
+    ]
+    expect(groupCapacity(rows, 'week', {}, 0)[0].date).toBe('2026-11-22')
+  })
+})

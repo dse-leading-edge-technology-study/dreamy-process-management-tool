@@ -1,0 +1,328 @@
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MemoryRouter } from 'react-router-dom'
+import {
+  ApiProvider,
+  ApiError,
+  type WorkspaceApi,
+  type Master,
+  type MasterCapabilities,
+} from '../../shared/api'
+import { i18n, registerNamespace } from '../../shared/i18n'
+import * as messages from './messages'
+import AdminPage from '../../pages/admin/AdminPage'
+
+afterEach(cleanup)
+registerNamespace(messages.namespace, messages)
+const master: Master = {
+  id: 'm1',
+  version: 1,
+  updatedAt: '2026-11-26T01:00:00Z',
+  name: 'Formula',
+  names: { ja: '式', en: 'Formula' },
+  description: '',
+  code: 'formula',
+  kind: 'formula',
+  status: 'published',
+  values: { multiplier: 2 },
+  holidays: [],
+  workingWeekdays: [],
+  unit: null,
+  schema: [
+    {
+      id: 'multiplier',
+      names: { ja: '係数', en: 'Multiplier' },
+      type: 'number',
+      required: true,
+      editable: true,
+      searchable: true,
+      defaultValue: null,
+    },
+  ],
+}
+function setup(
+  conflict = false,
+  fieldId = 'multiplier',
+  kind: Master['kind'] = 'formula',
+  trialValue: number | string = 4,
+  capabilities?: MasterCapabilities,
+  actorRole = 'admin',
+) {
+  let current = structuredClone(master)
+  current.kind = kind
+  current.values = { [fieldId]: 2 }
+  current.schema![0].id = fieldId
+  const update = vi.fn(
+    async (_resource: string, _id: string, input: Partial<Master>) => {
+      if (conflict)
+        throw new ApiError({
+          status: 409,
+          code: 'version-conflict',
+          title: 'Conflict',
+          type: 'conflict',
+          correlationId: 'test',
+        })
+      current = { ...current, ...input, version: current.version + 1 }
+      return current
+    },
+  )
+  const trialMaster = vi.fn(async () => ({
+    id: 'trial1',
+    masterId: 'm1',
+    version: current.version,
+    values: {},
+    errors: {},
+    results: { actual: trialValue },
+  }))
+  const requestMasterPublication = vi.fn(async () => ({
+    id: 'change1',
+    status: 'pending',
+  }))
+  const api = {
+    getPreferences: vi.fn(async () => ({ locale: 'en', numberFormat: 'en' })),
+    list: vi.fn(async () => ({
+      items: [current],
+      total: 1,
+      nextCursor: null,
+      calculatedAt: '',
+    })),
+    get: vi.fn(async () => current),
+    update,
+    trialMaster,
+    requestMasterPublication,
+    getMasterDefinitions: vi.fn(async () => [
+      {
+        kind,
+        names: { ja: '生成式', en: 'Formula' },
+        fields: current.schema,
+        defaults: {},
+        capabilities,
+      },
+    ]),
+    getSession: vi.fn(async () => ({
+      authenticated: true,
+      user: { id: 'admin', roles: [actorRole], projectIds: [] },
+    })),
+  } as unknown as WorkspaceApi
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  })
+  render(
+    <QueryClientProvider client={client}>
+      <ApiProvider api={api}>
+        <MemoryRouter>
+          <AdminPage />
+        </MemoryRouter>
+      </ApiProvider>
+    </QueryClientProvider>,
+  )
+  return { update, trialMaster, requestMasterPublication }
+}
+
+describe('Admin publication and version handling', () => {
+  it('does not expose a category when metadata denies read permission', async () => {
+    await i18n.changeLanguage('en')
+    setup(false, 'multiplier', 'formula', 4, {
+      canRead: false,
+      canCreate: false,
+      canEdit: false,
+      canPublish: false,
+    })
+    expect(await screen.findByText(messages.en.unauthorized)).toBeVisible()
+    expect(
+      screen.queryByRole('button', { name: 'Formula' }),
+    ).not.toBeInTheDocument()
+  })
+  it('allows metadata-authorized readers but disables forbidden edit and publication controls', async () => {
+    await i18n.changeLanguage('en')
+    setup(
+      false,
+      'multiplier',
+      'formula',
+      4,
+      { canRead: true, canCreate: false, canEdit: false, canPublish: false },
+      'guest',
+    )
+    expect(await screen.findByRole('button', { name: 'Create' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Formula' }))
+    expect(screen.getByLabelText(/Multiplier/)).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Save draft' })).toBeDisabled()
+    expect(
+      screen.getByRole('button', { name: 'Request publication' }),
+    ).toBeDisabled()
+  })
+  it('does not enable publication when metadata permits editing but forbids publishing', async () => {
+    await i18n.changeLanguage('en')
+    setup(false, 'multiplier', 'formula', 4, {
+      canRead: true,
+      canCreate: true,
+      canEdit: true,
+      canPublish: false,
+    })
+    fireEvent.click(await screen.findByRole('button', { name: 'Formula' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Trial' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Run trial' }))
+    await screen.findByText('No errors')
+    fireEvent.click(screen.getAllByRole('button', { name: 'Close' }).at(-1)!)
+    expect(
+      screen.getByRole('button', { name: 'Request publication' }),
+    ).toBeDisabled()
+  })
+  it.each([
+    { value: 1234.5, label: '1,234.5' },
+    { value: 'Confirmed', label: 'Confirmed' },
+  ])(
+    'formats numeric trial results without changing text results: $label',
+    async ({ value, label }) => {
+      await i18n.changeLanguage('en')
+      setup(false, 'multiplier', 'formula', value)
+      fireEvent.click(await screen.findByRole('button', { name: 'Formula' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Trial' }))
+      fireEvent.click(await screen.findByRole('button', { name: 'Run trial' }))
+      expect(await screen.findByText(label)).toBeVisible()
+    },
+  )
+  it('persists calendar weekdays and holidays through the draft operation', async () => {
+    await i18n.changeLanguage('en')
+    const api = setup(false, 'multiplier', 'calendar')
+    fireEvent.click(await screen.findByRole('button', { name: 'Formula' }))
+    fireEvent.click(screen.getByLabelText('Monday'))
+    fireEvent.click(screen.getByRole('button', { name: 'Add holiday' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save draft' }))
+    expect(await screen.findByText('Enter a valid date')).toBeVisible()
+    expect(api.update).not.toHaveBeenCalled()
+    fireEvent.change(screen.getByLabelText(/Holiday/), {
+      target: { value: '2026-11-27' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Save draft' }))
+    await waitFor(() => expect(api.update).toHaveBeenCalled())
+    expect(api.update.mock.calls[0][2]).toMatchObject({
+      holidays: ['2026-11-27'],
+      workingWeekdays: [1],
+      status: 'draft',
+    })
+  })
+  it('round-trips arbitrary attribute IDs without treating dots as form paths', async () => {
+    await i18n.changeLanguage('en')
+    const api = setup(false, 'config.multiplier')
+    fireEvent.click(await screen.findByRole('button', { name: 'Formula' }))
+    fireEvent.change(await screen.findByLabelText(/Multiplier/), {
+      target: { value: '9' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Save draft' }))
+    await waitFor(() => expect(api.update).toHaveBeenCalled())
+    expect(api.update.mock.calls[0][2].values).toEqual({
+      'config.multiplier': 9,
+    })
+  })
+  it('saves a draft and requests publication after a trial without publishing directly', async () => {
+    await i18n.changeLanguage('en')
+    const api = setup()
+    fireEvent.click(await screen.findByRole('button', { name: 'Formula' }))
+    fireEvent.change(await screen.findByLabelText(/Multiplier/), {
+      target: { value: '3' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Save draft' }))
+    await waitFor(() => expect(api.update).toHaveBeenCalled())
+    expect(api.update.mock.calls[0][2]).toMatchObject({
+      status: 'draft',
+      values: { multiplier: 3 },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Trial' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Run trial' }))
+    await waitFor(() => expect(api.trialMaster).toHaveBeenCalled())
+    fireEvent.click(screen.getAllByRole('button', { name: 'Close' }).at(-1)!)
+    fireEvent.click(screen.getByRole('button', { name: 'Request publication' }))
+    fireEvent.change(await screen.findByLabelText(/Request reason/), {
+      target: { value: 'Reviewed' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Submit request' }))
+    await waitFor(() => expect(api.requestMasterPublication).toHaveBeenCalled())
+    expect(
+      api.update.mock.calls.every((call) => call[2].status !== 'published'),
+    ).toBe(true)
+  })
+
+  it('retains edited values when a save conflicts', async () => {
+    await i18n.changeLanguage('en')
+    const api = setup(true)
+    fireEvent.click(await screen.findByRole('button', { name: 'Formula' }))
+    fireEvent.change(await screen.findByLabelText(/Multiplier/), {
+      target: { value: '7' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Save draft' }))
+    await waitFor(() => expect(api.update).toHaveBeenCalled())
+    expect(screen.getByLabelText(/Multiplier/)).toHaveValue(7)
+    expect(await screen.findByText(/Your input is retained/)).toBeVisible()
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Check latest version' }),
+    )
+    fireEvent.click(
+      await screen.findByRole('button', {
+        name: 'Edit against latest version',
+      }),
+    )
+    expect(screen.getByLabelText(/Multiplier/)).toHaveValue(7)
+    fireEvent.click(screen.getAllByRole('button', { name: 'Close' }).at(-1)!)
+    expect(
+      await screen.findByRole('dialog', { name: 'Discard changes?' }),
+    ).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.getByLabelText(/Multiplier/)).toHaveValue(7)
+  })
+
+  it('saves localized metadata and trial parameters while retaining malformed test input for correction', async () => {
+    await i18n.changeLanguage('en')
+    const api = setup()
+    fireEvent.click(await screen.findByRole('button', { name: 'Formula' }))
+    fireEvent.change(screen.getByLabelText(/Common code/), {
+      target: { value: 'new-code' },
+    })
+    fireEvent.change(screen.getByLabelText(/Japanese name/), {
+      target: { value: '計算式' },
+    })
+    fireEvent.change(screen.getByLabelText('English name'), {
+      target: { value: 'Calculation' },
+    })
+    fireEvent.change(screen.getByLabelText('Description'), {
+      target: { value: 'Effort' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Save draft' }))
+    await waitFor(() => expect(api.update).toHaveBeenCalled())
+    expect(api.update.mock.calls[0][2]).toMatchObject({
+      code: 'new-code',
+      names: { ja: '計算式', en: 'Calculation' },
+      description: 'Effort',
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Trial' }))
+    fireEvent.change(screen.getByLabelText('Trial input'), {
+      target: { value: '{' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Run trial' }))
+    await waitFor(() =>
+      expect(screen.getAllByRole('alert').length).toBeGreaterThan(0),
+    )
+    expect(screen.getByLabelText('Trial input')).toHaveValue('{')
+    fireEvent.change(screen.getByLabelText('Trial input'), {
+      target: { value: '{"baseEffort":10}' },
+    })
+    fireEvent.change(screen.getByLabelText('Expected result'), {
+      target: { value: '20' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Run trial' }))
+    await waitFor(() =>
+      expect(api.trialMaster).toHaveBeenCalledWith(
+        'm1',
+        2,
+        expect.objectContaining({ baseEffort: 10, expectedEffort: 20 }),
+      ),
+    )
+  })
+})

@@ -1,0 +1,188 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { ApiProvider } from '../../shared/api'
+import { createStubApi } from '../../shared/api/stub'
+import MyWorkPage from './MyWorkPage'
+import { i18n, registerNamespace } from '../../shared/i18n'
+import { namespace, ja, en } from './messages'
+
+const clients: ReturnType<typeof createStubApi>[] = []
+beforeEach(async () => {
+  registerNamespace(namespace, { ja, en })
+  await i18n.changeLanguage('ja')
+})
+afterEach(async () => {
+  for (const api of clients.splice(0)) await api.dispose()
+})
+function Destination() {
+  const location = useLocation()
+  return (
+    <p>
+      {location.pathname}
+      {location.search}
+      <span>{JSON.stringify(location.state)}</span>
+    </p>
+  )
+}
+function setup(
+  api = createStubApi({
+    databaseName: crypto.randomUUID(),
+    scenario: { projectIds: ['project-1'] },
+  }),
+) {
+  clients.push(api)
+  render(
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
+      <ApiProvider api={api}>
+        <MemoryRouter>
+          <Routes>
+            <Route path="/" element={<MyWorkPage />} />
+            <Route path="*" element={<Destination />} />
+          </Routes>
+        </MemoryRouter>
+      </ApiProvider>
+    </QueryClientProvider>,
+  )
+  return api
+}
+describe('my work tabs and access', () => {
+  it('displays history using the saved date and independent twelve-hour time format', async () => {
+    const api = createStubApi({ databaseName: crypto.randomUUID() })
+    const preferences = await api.getPreferences()
+    await api.savePreferences({
+      ...preferences,
+      locale: 'en',
+      dateFormat: 'dd/MM/yyyy',
+      timeFormat: 'h:mm a',
+      timeZone: 'UTC',
+    })
+    await i18n.changeLanguage('en')
+    setup(api)
+    const project = await api.get('projects', 'project-1')
+    await screen.findByRole('button', { name: project.names.en })
+    await userEvent.click(screen.getByRole('tab', { name: 'Recently edited' }))
+    const activity = (await api.list('activities')).items.find(
+      (item) => item.kind === 'edited',
+    )!
+    const timestamp = new Date(activity.updatedAt)
+    const date = `${activity.updatedAt.slice(8, 10)}/${activity.updatedAt.slice(5, 7)}/${activity.updatedAt.slice(0, 4)}`
+    const hours = timestamp.getUTCHours()
+    const time = `${hours % 12 || 12}:${String(timestamp.getUTCMinutes()).padStart(2, '0')} ${hours >= 12 ? 'PM' : 'AM'}`
+    expect(
+      within(
+        screen.getByRole('button', { name: activity.title }).closest('tr')!,
+      ).getByText(`${date} ${time}`),
+    ).toBeVisible()
+    expect((await api.get('activities', activity.id)).updatedAt).toBe(
+      activity.updatedAt,
+    )
+  })
+  it('shows separate tab contents and resumes the draft with its unsaved input', async () => {
+    const api = setup()
+    const project = await api.get('projects', 'project-1')
+    await screen.findByRole('button', { name: project.names.ja })
+    await userEvent.click(screen.getByRole('tab', { name: '編集中' }))
+    expect(screen.getByRole('tab', { name: '編集中' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    expect(screen.getByRole('columnheader', { name: '更新日時' })).toBeVisible()
+    const draft = (await api.list('activities')).items.find(
+      (activity) => activity.kind === 'draft',
+    )!
+    await userEvent.click(screen.getByRole('button', { name: draft.title }))
+    expect(
+      await screen.findByText(
+        '/projects/project-1/processes/process-1-3?edit=1&draft=1',
+        { exact: false },
+      ),
+    ).toBeVisible()
+    expect(
+      screen.getByText(
+        JSON.stringify({ activityId: draft.id, draft: draft.draft }),
+      ),
+    ).toBeVisible()
+  })
+  it('rechecks project and entity access before opening saved history', async () => {
+    const api = setup()
+    const project = await api.get('projects', 'project-1')
+    await screen.findByRole('button', { name: project.names.ja })
+    await userEvent.click(screen.getByRole('tab', { name: '最近編集' }))
+    const saved = (await api.list('activities')).items.find(
+      (activity) => activity.kind === 'edited',
+    )!
+    api.setScenario({ projectIds: [] })
+    await userEvent.click(screen.getByRole('button', { name: saved.title }))
+    expect(
+      await screen.findByRole('heading', { name: 'この対象を開けません' }),
+    ).toBeVisible()
+    expect(
+      screen.queryByText('/projects/project-1/processes/process-1-3'),
+    ).not.toBeInTheDocument()
+    api.setScenario({ projectIds: ['project-1'] })
+    await userEvent.click(screen.getByRole('button', { name: '再試行' }))
+    expect(
+      await screen.findByText('/projects/project-1/processes/process-1-3', {
+        exact: false,
+      }),
+    ).toBeVisible()
+  })
+  it('supports keyboard tab navigation and opens viewed items without resuming a draft', async () => {
+    const api = setup()
+    const project = await api.get('projects', 'project-1')
+    await screen.findByRole('button', { name: project.names.ja })
+    screen.getByRole('tab', { name: '担当案件' }).focus()
+    await userEvent.keyboard('{End}')
+    expect(screen.getByRole('tab', { name: '最近閲覧' })).toHaveFocus()
+    expect(screen.getByRole('tab', { name: '最近閲覧' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    const viewed = (await api.list('activities')).items.find(
+      (activity) => activity.kind === 'viewed',
+    )!
+    await userEvent.click(screen.getByRole('button', { name: viewed.title }))
+    expect(
+      await screen.findByText('/projects/project-1/processes/process-1-3', {
+        exact: false,
+      }),
+    ).toBeVisible()
+    expect(
+      screen.queryByText('draft=1', { exact: false }),
+    ).not.toBeInTheDocument()
+  })
+  it('retries failed collection requests without exposing stale history', async () => {
+    const api = createStubApi({
+      databaseName: crypto.randomUUID(),
+      scenario: { failure: 'network' },
+    })
+    clients.push(api)
+    render(
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <ApiProvider api={api}>
+          <MemoryRouter>
+            <MyWorkPage />
+          </MemoryRouter>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    await screen.findByRole('heading', { name: 'データを取得できませんでした' })
+    api.setScenario({})
+    await userEvent.click(screen.getByRole('button', { name: '再試行' }))
+    const project = await api.get('projects', 'project-1')
+    expect(
+      await screen.findByRole('button', { name: project.names.ja }),
+    ).toBeVisible()
+  })
+})

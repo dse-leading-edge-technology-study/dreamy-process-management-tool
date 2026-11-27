@@ -1,0 +1,252 @@
+import type { Master, Process, Resource, Version } from './types'
+import { problem } from './errors'
+
+export function assertAcyclic(edges: [string, string][], code: string) {
+  const successors = new Map<string, string[]>()
+  for (const [from, to] of edges)
+    successors.set(from, [...(successors.get(from) ?? []), to])
+  const complete = new Set<string>(),
+    active = new Set<string>()
+  const visit = (id: string) => {
+    if (active.has(id)) throw problem(422, code)
+    if (complete.has(id)) return
+    active.add(id)
+    for (const next of successors.get(id) ?? []) visit(next)
+    active.delete(id)
+    complete.add(id)
+  }
+  for (const id of successors.keys()) visit(id)
+}
+const validDate = (value: string) =>
+  /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+  Number.isFinite(Date.parse(`${value}T00:00:00Z`)) &&
+  new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value
+const optionalNumber = (value: number | null) =>
+  value === null || (Number.isFinite(value) && value >= 0)
+function unique(id: string, ids: Set<string>, code: string) {
+  if (!id || ids.has(id)) throw problem(422, code)
+  ids.add(id)
+}
+
+export function validateProcessCollections(
+  process: Process,
+  processes: Process[],
+  versions: Version[],
+  resources: Resource[],
+  userIds: string[],
+) {
+  const ids = new Set<string>(),
+    links = new Set<string>()
+  for (const relation of process.relationships ?? []) {
+    unique(relation.id, ids, 'invalid-relationship')
+    const key = `${relation.kind}:${relation.targetProcessId}:${relation.targetVersionId}`
+    if (
+      ![
+        'baseline',
+        'reference',
+        'derived',
+        'successor',
+        'related',
+        'upper',
+        'lower',
+      ].includes(relation.kind) ||
+      links.has(key) ||
+      (relation.kind === 'baseline' && !relation.targetVersionId)
+    )
+      throw problem(422, 'invalid-relationship')
+    links.add(key)
+    if (relation.targetVersionId) {
+      const version = versions.find(
+        (version) => version.id === relation.targetVersionId,
+      )
+      if (
+        !version ||
+        !version.snapshot.processes.some(
+          (target) => target.id === relation.targetProcessId,
+        )
+      )
+        throw problem(404, 'not-found')
+      if (version.projectId !== process.projectId)
+        throw problem(422, 'cross-project-reference')
+    } else {
+      const target = processes.find(
+        (target) => target.id === relation.targetProcessId,
+      )
+      if (!target) throw problem(404, 'not-found')
+      if (target.projectId !== process.projectId)
+        throw problem(422, 'cross-project-reference')
+      if (target.id === process.id) throw problem(422, 'relationship-cycle')
+    }
+  }
+  const rows = [...processes.filter((row) => row.id !== process.id), process]
+  assertAcyclic(
+    rows
+      .filter((row) => row.parentId)
+      .map((row) => [row.id, row.parentId!] as [string, string]),
+    'invalid-hierarchy',
+  )
+  const hierarchy: [string, string][] = [],
+    successors: [string, string][] = [],
+    derived: [string, string][] = []
+  for (const row of rows) {
+    if (row.parentId) hierarchy.push([row.id, row.parentId])
+    for (const id of row.dependencies) successors.push([id, row.id])
+    for (const relation of row.relationships ?? []) {
+      if (relation.targetVersionId) continue
+      if (relation.kind === 'upper')
+        hierarchy.push([row.id, relation.targetProcessId])
+      if (relation.kind === 'lower')
+        hierarchy.push([relation.targetProcessId, row.id])
+      if (relation.kind === 'successor')
+        successors.push([row.id, relation.targetProcessId])
+      if (relation.kind === 'derived')
+        derived.push([row.id, relation.targetProcessId])
+    }
+  }
+  for (const edges of [hierarchy, successors, derived])
+    assertAcyclic(edges, 'relationship-cycle')
+  const allocationIds = new Set<string>()
+  for (const allocation of process.resourceAllocations ?? []) {
+    unique(allocation.id, allocationIds, 'invalid-allocation')
+    const resource = resources.find(
+      (resource) => resource.id === allocation.resourceId,
+    )
+    if (!resource) throw problem(404, 'not-found')
+    if (resource.projectId && resource.projectId !== process.projectId)
+      throw problem(422, 'cross-project-reference')
+    if (
+      !['main', 'sub'].includes(allocation.role) ||
+      ![
+        allocation.requiredPersons,
+        allocation.requiredMachines,
+        allocation.plannedEffort,
+        allocation.allocationRate,
+      ].every(optionalNumber)
+    )
+      throw problem(422, 'invalid-allocation')
+    if (
+      allocation.unit !== null &&
+      (allocation.unit !== process.unit || allocation.unit !== resource.unit)
+    )
+      throw problem(422, 'unit-mismatch')
+    if (
+      (allocation.effectiveStartDate !== null &&
+        !validDate(allocation.effectiveStartDate)) ||
+      (allocation.effectiveEndDate !== null &&
+        !validDate(allocation.effectiveEndDate)) ||
+      (allocation.effectiveStartDate &&
+        allocation.effectiveEndDate &&
+        allocation.effectiveStartDate > allocation.effectiveEndDate)
+    )
+      throw problem(422, 'invalid-allocation-period')
+    if (
+      allocation.assigneeIds.some((id) => !userIds.includes(id)) ||
+      (allocation.responsibleId && !userIds.includes(allocation.responsibleId))
+    )
+      throw problem(422, 'invalid-assignee')
+  }
+}
+
+export function validateMasterCollections(
+  master: Master,
+  masters: Master[],
+  resources: Resource[],
+  userIds: string[],
+  projectIds: string[],
+) {
+  const children = new Set<string>()
+  const fields = (value: Master) =>
+    value.inputDefinitions ?? value.definitions ?? value.schema ?? []
+  for (const child of master.children ?? []) {
+    unique(child.id, children, 'invalid-template-child')
+    const target = masters.find((target) => target.id === child.templateId)
+    if (!target || target.kind !== 'template') throw problem(404, 'not-found')
+    if (
+      !['child', 'reference'].includes(child.relationship) ||
+      !optionalNumber(child.quantity)
+    )
+      throw problem(422, 'invalid-template-child')
+    if (
+      (child.sourceField === null) !== (child.targetField === null) ||
+      (child.sourceField &&
+        !fields(master).some((field) => field.id === child.sourceField)) ||
+      (child.targetField &&
+        !fields(target).some((field) => field.id === child.targetField))
+    )
+      throw problem(422, 'invalid-field-mapping')
+  }
+  const templates = [...masters.filter((row) => row.id !== master.id), master]
+  assertAcyclic(
+    templates.flatMap((row) =>
+      (row.children ?? []).map(
+        (child) => [row.id, child.templateId] as [string, string],
+      ),
+    ),
+    'template-cycle',
+  )
+  const relations = new Set<string>()
+  for (const relation of master.resourceRelations ?? []) {
+    unique(relation.id, relations, 'invalid-resource-relation')
+    if (
+      !resources.some((resource) => resource.id === relation.targetResourceId)
+    )
+      throw problem(404, 'not-found')
+    if (
+      !['contains', 'member', 'concurrent'].includes(relation.kind) ||
+      (relation.kind !== 'contains' && !relation.userId) ||
+      (relation.userId && !userIds.includes(relation.userId))
+    )
+      throw problem(422, 'invalid-resource-relation')
+  }
+  const edges: [string, string][] = resources
+    .filter((resource) => resource.parentId)
+    .map((resource) => [resource.parentId!, resource.id])
+  for (const resource of resources)
+    for (const relation of resource.resourceRelations ?? [])
+      if (relation.kind === 'contains')
+        edges.push([resource.id, relation.targetResourceId])
+  for (const row of templates)
+    for (const relation of row.resourceRelations ?? [])
+      if (relation.kind === 'contains')
+        edges.push([row.id, relation.targetResourceId])
+  assertAcyclic(edges, 'resource-cycle')
+  const exceptions = new Set<string>()
+  const roleIds = new Set([
+    'employee',
+    'guest',
+    'admin',
+    'approver',
+    'viewer',
+    'contributor',
+    'planner',
+    'department-manager',
+    'master-manager',
+    'version-manager',
+    'system-admin',
+    ...masters
+      .filter((row) => row.kind === 'role')
+      .flatMap((row) => [row.id, row.code, String(row.values.roleCode ?? '')]),
+  ])
+  const processTypeIds = masters
+    .filter((row) => row.kind === 'process-type')
+    .flatMap((row) => [row.id, row.code])
+  for (const exception of master.exceptions ?? []) {
+    unique(exception.code, exceptions, 'invalid-exception')
+    if (
+      !exception.names.ja.trim() ||
+      !exception.names.en.trim() ||
+      !['actual-release', 'fixed-release', 'draft-promotion'].includes(
+        exception.operation,
+      ) ||
+      [
+        exception.enabled,
+        exception.approvalRequired,
+        exception.reasonRequired,
+      ].some((value) => typeof value !== 'boolean') ||
+      exception.roleIds.some((id) => !roleIds.has(id)) ||
+      exception.projectIds.some((id) => !projectIds.includes(id)) ||
+      exception.processTypeIds.some((id) => !processTypeIds.includes(id))
+    )
+      throw problem(422, 'invalid-exception')
+  }
+}

@@ -1,0 +1,1267 @@
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+  type SetStateAction,
+} from 'react'
+import {
+  Link,
+  useLocation,
+  useNavigate,
+  useParams,
+  useSearchParams,
+} from 'react-router-dom'
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
+import { ChevronDown, ChevronRight, Circle, Flag, Square } from 'lucide-react'
+import {
+  useApi,
+  useCollection,
+  useEntity,
+  usePreferences,
+  useSavePreferences,
+  useSession,
+} from '../../shared/api'
+import type {
+  Process,
+  Change,
+  ScheduleEdit,
+  SavedView,
+  ListFilters,
+} from '../../shared/api'
+import { useTranslation } from '../../shared/i18n'
+import {
+  Button,
+  CheckboxField,
+  DataTable,
+  Dialog,
+  EmptyState,
+  Field,
+  PageHeader,
+  SelectField,
+  StatusBadge,
+  Timeline,
+  Toolbar,
+} from '../../shared/ui'
+import type { Column, TimelineScale } from '../../shared/ui'
+import { addDays } from '../../shared/lib/dateOnly'
+import { useDisplayPreferences } from '../../shared/hooks'
+import { PlanDrafts } from '../../features/processes/PlanDrafts'
+import { usePlanDrafts } from '../../features/processes/planQueries'
+import {
+  initialWorkspace,
+  workspaceReducer,
+  getVisibleTree,
+  validateDates,
+  readSearchFilters,
+  resolveBarColor,
+} from '../../features/processes/workspace'
+import type { WorkspaceMode } from '../../features/processes/workspace'
+import { SearchDrawer } from '../../features/processes/SearchDrawer'
+import { getOptionalColumns } from '../../features/processes/columns'
+import type { DisplaySettings } from '../../features/processes/SearchDrawer'
+import { ProcessDetail } from '../../features/processes/ProcessDetail'
+import { useProcessDetail } from '../../features/processes/queries'
+import { ProcessEditor } from '../../features/processes/ProcessEditor'
+import { ChangeDialog } from '../../features/processes/ChangeDialog'
+import { InlineProcessEdit } from '../../features/processes/InlineProcessEdit'
+import { ScheduleOverlay } from '../../features/processes/ScheduleOverlay'
+import { ApiFeedback } from '../../features/processes/ApiFeedback'
+import styles from '../../features/processes/processes.module.css'
+
+function todayDate() {
+  const now = new Date()
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+}
+const modes: WorkspaceMode[] = ['horizontal', 'vertical', 'list', 'gantt']
+function groupProcesses(
+  rows: Process[],
+  key: (row: Process) => string,
+): Map<string, Process[]> {
+  const groups = new Map<string, Process[]>()
+  rows.forEach((row) => {
+    const group = key(row)
+    groups.set(group, [...(groups.get(group) ?? []), row])
+  })
+  return groups
+}
+export default function ProcessesPage() {
+  const { id } = useParams<{ id: string }>()
+  const location = useLocation(),
+    navigate = useNavigate(),
+    [search, setSearch] = useSearchParams()
+  const { t, i18n } = useTranslation('processes')
+  const locale = i18n.resolvedLanguage === 'en' ? 'en' : 'ja'
+  const api = useApi()
+  const preferences = usePreferences()
+  const cross = location.pathname.startsWith('/cross-projects/')
+  const projectIds = useMemo(
+    () =>
+      cross
+        ? (search.get('projects') ?? '').split(',').filter(Boolean)
+        : id
+          ? [id]
+          : [],
+    [cross, id, search],
+  )
+  const primaryProject = projectIds[0] ?? ''
+  const today = todayDate()
+  const display = useDisplayPreferences()
+  const plans = usePlanDrafts(primaryProject)
+  const [selectedPlanIds, setSelectedPlanIds] = useState<string[]>([])
+  const [showKeyPlans, setShowKeyPlans] = useState(true)
+  const [state, dispatch] = useReducer(workspaceReducer, undefined, () => {
+    const initial = initialWorkspace(
+      location.pathname.endsWith('/gantt') ? 'gantt' : 'list',
+      search.get('from') ?? addDays(today, -7),
+      search.get('to') ?? addDays(today, 35),
+    )
+    initial.filters = readSearchFilters(search)
+    return initial
+  })
+  const [settingsOverride, setSettingsOverride] = useState<DisplaySettings>()
+  const settings = useMemo<DisplaySettings>(
+    () =>
+      settingsOverride ?? {
+        columns: preferences.data?.columns.processes ?? [
+          'status',
+          'progress',
+          'startDate',
+          'endDate',
+        ],
+        columnWidths: {},
+        groupBy: '',
+        aggregate: 'none',
+        sorts: [],
+        expandedIds: [],
+      },
+    [settingsOverride, preferences.data?.columns],
+  )
+  function setSettings(update: SetStateAction<DisplaySettings>) {
+    setSettingsOverride((current) =>
+      typeof update === 'function' ? update(current ?? settings) : update,
+    )
+  }
+  const [columnPicker, setColumnPicker] = useState(false)
+  const [scale, setScale] = useState<TimelineScale>('week')
+  const [compress, setCompress] = useState(false)
+  const [assigned, setAssigned] = useState(false)
+  const [showDependencies, setShowDependencies] = useState(true)
+  const [dependenciesOpen, setDependenciesOpen] = useState(false)
+  const [baselineId, setBaselineId] = useState('')
+  const [draftIds, setDraftIds] = useState<string[]>([])
+  const [detailId, setDetailId] = useState<string>()
+  const [creating, setCreating] = useState(false)
+  const [changing, setChanging] = useState<{
+    processes: Process[]
+    edits?: ScheduleEdit[]
+  }>()
+  const [inline, setInline] = useState<{ id: string; field?: string }>()
+  const [inlineDirty, setInlineDirty] = useState(false)
+  const [accepted, setAccepted] = useState<Change>()
+  const fallbackFocus = useRef<HTMLButtonElement>(null)
+  const savePreferences = useSavePreferences(),
+    session = useSession()
+  const projects = useCollection('projects')
+  const resources = useCollection(
+    'resources',
+    cross ? { projectIds } : { projectId: primaryProject },
+  )
+  const project = useEntity('projects', cross ? undefined : primaryProject)
+  const metadata = useQuery({
+    queryKey: ['process-metadata', primaryProject],
+    enabled: Boolean(primaryProject),
+    queryFn: () => api.getProcessMetadata(primaryProject),
+  })
+  const versions = useCollection(
+    'versions',
+    cross ? { projectIds } : { projectId: primaryProject },
+  )
+  const changes = useCollection(
+    'changes',
+    cross ? { projectIds } : { projectId: primaryProject },
+  )
+  const alerts = useCollection(
+    'alerts',
+    cross ? { projectIds } : { projectId: primaryProject },
+  )
+  const masters = useCollection('masters')
+  const detail = useProcessDetail(primaryProject, detailId)
+  const filters: ListFilters = useMemo(
+    () => ({
+      ...state.filters,
+      projectIds: cross ? projectIds : undefined,
+      projectId: cross ? undefined : primaryProject,
+      startDate: state.startDate || undefined,
+      endDate: state.endDate || undefined,
+      baselineId: baselineId || undefined,
+      assigneeId: assigned ? session.data?.user?.id : state.filters.assigneeId,
+      sort: state.expandedIds.length ? undefined : state.filters.sort,
+      sorts: state.expandedIds.length ? undefined : settings.sorts,
+      limit: 60,
+    }),
+    [
+      state.filters,
+      state.startDate,
+      state.endDate,
+      state.expandedIds.length,
+      settings.sorts,
+      projectIds,
+      cross,
+      primaryProject,
+      assigned,
+      baselineId,
+      session.data?.user?.id,
+    ],
+  )
+  const collection = useInfiniteQuery({
+    queryKey: ['workspace', 'processes', 'visible', filters],
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ pageParam, signal }) =>
+      api.list('processes', { ...filters, cursor: pageParam }, signal),
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
+    enabled:
+      projectIds.length > 0 && (!assigned || Boolean(session.data?.user)),
+  })
+  const rows = useMemo(
+    () => collection.data?.pages.flatMap((page) => page.items) ?? [],
+    [collection.data],
+  )
+  const tree = useMemo(
+    () => getVisibleTree(rows, state.expandedIds),
+    [rows, state.expandedIds],
+  )
+  const visible = state.expandedIds.length ? tree : rows
+  const selected = rows.filter((row) => state.selectedIds.includes(row.id))
+  const selectedProcess = selected[0]
+  const canEdit = !cross && Boolean(metadata.data?.canEdit)
+  const canCreate = !cross && Boolean(metadata.data?.canCreate)
+  const pendingIds = new Set(
+    (changes.data?.items ?? [])
+      .filter((change) => change.status === 'pending')
+      .flatMap((change) => change.diffs.map((diff) => diff.entityId)),
+  )
+  if (accepted) accepted.diffs.forEach((diff) => pendingIds.add(diff.entityId))
+  useEffect(() => {
+    if (!cross || !projects.data) return
+    const permitted = projects.data.items.filter((project) =>
+      projectIds.includes(project.id),
+    )
+    if (permitted.length < 2) navigate('/projects', { replace: true })
+  }, [cross, projects.data, projectIds, navigate])
+  const { hasNextPage, isFetchingNextPage, fetchNextPage } = collection
+  const visibleRange = useCallback(
+    (_start: number, end: number) => {
+      if (end >= visible.length - 10 && hasNextPage && !isFetchingNextPage)
+        void fetchNextPage()
+    },
+    [visible.length, hasNextPage, isFetchingNextPage, fetchNextPage],
+  )
+  function apply(filters: ListFilters, display: DisplaySettings) {
+    dispatch({ type: 'apply', filters })
+    dispatch({ type: 'expand', ids: display.expandedIds })
+    setSettings(display)
+    const next = new URLSearchParams(search)
+    if (filters.search) next.set('q', filters.search)
+    else next.delete('q')
+    if (filters.conditions?.length)
+      next.set('conditions', JSON.stringify(filters.conditions))
+    else next.delete('conditions')
+    next.set('join', filters.conjunction ?? 'and')
+    setSearch(next, { replace: true })
+  }
+  function loadView(view: SavedView) {
+    setBaselineId(view.filters.baselineId ?? '')
+    if (modes.includes(view.mode as WorkspaceMode))
+      dispatch({ type: 'mode', mode: view.mode as WorkspaceMode })
+    dispatch({ type: 'apply', filters: view.filters })
+    dispatch({ type: 'expand', ids: view.expandedIds ?? [] })
+    setSettings({
+      columns: view.columns,
+      groupBy: view.groupBy ?? '',
+      aggregate: view.aggregate ?? 'none',
+      columnWidths: view.columnWidths ?? {},
+      expandedIds: view.expandedIds ?? [],
+      sorts: view.sorts ?? [],
+    })
+  }
+  function changePeriod(startDate: string, endDate: string) {
+    dispatch({ type: 'period', startDate, endDate })
+    if (!startDate || !endDate || !validateDates(startDate, endDate)) return
+    const next = new URLSearchParams(search)
+    next.set('from', startDate)
+    next.set('to', endDate)
+    setSearch(next, { replace: true })
+  }
+  function closeDetail() {
+    const missing =
+      detail.data?.deletedAt || !rows.some((row) => row.id === detailId)
+    setDetailId(undefined)
+    if (missing) requestAnimationFrame(() => fallbackFocus.current?.focus())
+  }
+  function scrollPane(pane: 'list' | 'gantt', left: number, top: number) {
+    dispatch({ type: 'scroll', pane, left, top })
+    if (state.mode === 'horizontal' || state.mode === 'vertical') {
+      const other = pane === 'list' ? 'gantt' : 'list'
+      if (state.scroll[other].top !== top)
+        dispatch({
+          type: 'scroll',
+          pane: other,
+          left: state.scroll[other].left,
+          top,
+        })
+    }
+  }
+  function openChange(rowIds = state.selectedIds, edits?: ScheduleEdit[]) {
+    const processes = rows.filter((row) => rowIds.includes(row.id))
+    if (cross || !processes.length) return
+    setChanging({ processes, edits })
+  }
+  function editDate(processId: string, startDate: string, endDate: string) {
+    const process = rows.find((row) => row.id === processId)
+    if (
+      !process ||
+      cross ||
+      !canEdit ||
+      !process.permissions?.canSchedule ||
+      process.fixed ||
+      process.actualStartDate ||
+      process.actualEndDate
+    )
+      return
+    openChange([processId], [{ processId, startDate, endDate }])
+  }
+  function toggleRow(id: string) {
+    dispatch({
+      type: 'select',
+      ids: state.selectedIds.includes(id)
+        ? state.selectedIds.filter((selected) => selected !== id)
+        : [...state.selectedIds, id],
+    })
+  }
+  const optional = getOptionalColumns(metadata.data?.attributes ?? [])
+  const columns: Column<Process>[] = [
+    {
+      key: 'code',
+      label: t('code'),
+      width: 110,
+      render: (row) => (
+        <Button variant="ghost" onClick={() => toggleRow(row.id)}>
+          {row.code}
+        </Button>
+      ),
+    },
+    {
+      key: 'name',
+      label: t('name'),
+      width: 240,
+      render: (row) => {
+        const type = metadata.data?.processTypes.find(
+          (type) => type.id === row.typeCode,
+        )
+        const depth = tree.find((item) => item.id === row.id)?.depth ?? 0
+        const hasChildren = rows.some((child) => child.parentId === row.id)
+        const expanded = state.expandedIds.includes(row.id)
+        const TypeIcon =
+          type?.icon === 'flag'
+            ? Flag
+            : type?.icon === 'circle'
+              ? Circle
+              : Square
+        return (
+          <div
+            className={styles.treeName}
+            style={{ paddingInlineStart: depth * 14 }}
+          >
+            {hasChildren && (
+              <Button
+                variant="ghost"
+                aria-label={t(expanded ? 'collapseRow' : 'expandRow', {
+                  name: row.name,
+                })}
+                onClick={() =>
+                  dispatch({
+                    type: 'expand',
+                    ids: expanded
+                      ? state.expandedIds.filter((id) => id !== row.id)
+                      : [...state.expandedIds, row.id],
+                  })
+                }
+              >
+                {expanded ? (
+                  <ChevronDown size={14} />
+                ) : (
+                  <ChevronRight size={14} />
+                )}
+              </Button>
+            )}
+            <TypeIcon size={14} aria-hidden="true" />
+            <Button variant="ghost" onClick={() => toggleRow(row.id)}>
+              {row.name}
+            </Button>
+          </div>
+        )
+      },
+    },
+    ...settings.columns
+      .filter((key) => optional.some((column) => column.id === key))
+      .map((key): Column<Process> => ({
+        key,
+        label:
+          optional.find((column) => column.id === key)?.names?.[locale] ||
+          t(key),
+        width: settings.columnWidths[key] ?? 140,
+        render: (row) => {
+          switch (key) {
+            case 'status':
+              return (
+                <StatusBadge
+                  status={pendingIds.has(row.id) ? 'pending' : row.status}
+                  label={t(
+                    pendingIds.has(row.id)
+                      ? 'pending'
+                      : `statuses.${row.status}`,
+                  )}
+                />
+              )
+            case 'progress':
+              return `${display.formatNumber(row.progress)}%`
+            case 'effort':
+              return row.effort == null
+                ? '—'
+                : `${display.formatNumber(row.effort)} ${row.unit}`
+            case 'startDate':
+            case 'endDate':
+            case 'dueDate':
+            case 'actualStartDate':
+            case 'actualEndDate':
+              return row[key] ? display.formatDate(row[key]) : '—'
+            case 'assignees':
+              return (
+                row.assigneeIds
+                  .map(
+                    (id) =>
+                      metadata.data?.assignees?.find(
+                        (person) => person.id === id,
+                      )?.names[locale] ?? id,
+                  )
+                  .join(', ') || '—'
+              )
+            case 'resource':
+              return (
+                row.resourceIds
+                  .map(
+                    (id) =>
+                      resources.data?.items.find(
+                        (resource) => resource.id === id,
+                      )?.names[locale] ?? id,
+                  )
+                  .join(', ') || '—'
+              )
+            case 'type':
+              return (
+                metadata.data?.processTypes.find(
+                  (type) => type.id === row.typeCode,
+                )?.names[locale] ?? '—'
+              )
+            case 'barColor':
+              return row.barColor ?? String(row.attributes.barColor ?? '—')
+            case 'plannedApportionedEffort':
+              return row.plannedApportionedEffort == null
+                ? '—'
+                : `${display.formatNumber(row.plannedApportionedEffort)} ${row.unit}`
+            case 'keyPlans':
+              return (
+                row.keyPlans
+                  ?.map(
+                    (plan) =>
+                      `${t(plan.source === 'generated' ? 'generatedKeyPlan' : 'manualKeyPlan')}: ${plan.names[locale] || plan.names.ja} (${display.formatDate(plan.startDate)} – ${display.formatDate(plan.endDate)})`,
+                  )
+                  .join(' · ') || '—'
+              )
+            default: {
+              const id = key.replace('attributes.', '')
+              const value = row.attributes[id]
+              const definition = metadata.data?.attributes.find(
+                (attribute) => attribute.id === id,
+              )
+              if (typeof value === 'boolean')
+                return t(value ? 'booleanTrue' : 'booleanFalse')
+              if (definition?.type === 'select' && typeof value === 'string') {
+                const option = definition.options?.find(
+                  (option) => option.code === value,
+                )
+                return (
+                  option?.names[locale] ||
+                  option?.names.ja ||
+                  t('unavailableTarget', { ns: 'processDetail' })
+                )
+              }
+              return value == null
+                ? '—'
+                : typeof value === 'number'
+                  ? display.formatNumber(value)
+                  : definition?.type === 'date' && typeof value === 'string'
+                    ? display.formatDate(value)
+                    : String(value)
+            }
+          }
+        },
+      })),
+    {
+      key: 'actions',
+      label: t('detail'),
+      width: 180,
+      render: (row) => (
+        <div className={styles.rowActions}>
+          <Button size="sm" onClick={() => setDetailId(row.id)}>
+            {t('detail')}
+          </Button>
+          {canEdit && row.permissions?.canEdit && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setInline({ id: row.id })}
+            >
+              {t('inline')}
+            </Button>
+          )}
+        </div>
+      ),
+    },
+  ]
+  const processTimelineRows = visible.map((row) => {
+    const type = metadata.data?.processTypes.find(
+      (type) => type.id === row.typeCode,
+    )
+    const warning = alerts.data?.items.some(
+      (alert) => alert.processId === row.id && alert.status !== 'resolved',
+    )
+    const condition =
+      row.status === 'blocked'
+        ? 'var(--color-danger-text, var(--danger))'
+        : undefined
+    const color = resolveBarColor({
+      warning: warning ? 'var(--color-warning-text, var(--warning))' : null,
+      row: row.barColor || String(row.attributes.barColor ?? ''),
+      condition,
+      type: type?.color,
+    })
+    return {
+      id: row.id,
+      label: `${row.code} ${row.name} · ${display.formatNumber(row.progress)}%${row.effort == null ? '' : ` · ${display.formatNumber(row.effort)} ${row.unit}`}${row.plannedApportionedEffort == null ? '' : ` · ${t('plannedApportionedEffort')}: ${display.formatNumber(row.plannedApportionedEffort)} ${row.unit}`}`,
+      start: row.startDate || null,
+      end: row.endDate || null,
+      status: pendingIds.has(row.id) ? 'pending' : row.status,
+      color,
+      progress: row.progress,
+      disabled:
+        cross ||
+        !canEdit ||
+        !row.permissions?.canSchedule ||
+        row.fixed ||
+        !!row.actualStartDate ||
+        !!row.actualEndDate,
+    }
+  })
+  const calendars =
+    masters.data?.items.filter((master) => master.kind === 'calendar') ?? []
+  const holidays =
+    calendars.find((calendar) => calendar.id === project.data?.calendarId)
+      ?.holidays ??
+    calendars[0]?.holidays ??
+    []
+  const permittedProjects =
+    projects.data?.items.filter((project) => projectIds.includes(project.id)) ??
+    []
+  const timelineRows = cross
+    ? permittedProjects.flatMap((project) => [
+        {
+          id: project.id,
+          label: `${project.code} ${project.names[locale] || project.names.ja}`,
+          start: null,
+          end: null,
+          group: true,
+        },
+        ...processTimelineRows.filter(
+          (row) =>
+            visible.find((process) => process.id === row.id)?.projectId ===
+            project.id,
+        ),
+      ])
+    : processTimelineRows
+  const groupedRows =
+    settings.groupBy && !state.expandedIds.length
+      ? groupProcesses(visible, (row) =>
+          settings.groupBy === 'status'
+            ? row.status
+            : settings.groupBy === 'typeCode'
+              ? (row.typeCode ?? '')
+              : row.assigneeIds.join(', '),
+        )
+      : undefined
+  const table = (tableRows: Process[]) => (
+    <DataTable
+      columns={columns}
+      rows={tableRows}
+      rowKey={(row) => row.id}
+      rowLabel={(row) => `${row.code} ${row.name}`}
+      selectedIds={state.selectedIds}
+      onSelectionChange={(ids) =>
+        dispatch({ type: 'select', ids: ids.map(String) })
+      }
+      rowHeight={40}
+      scrollLeft={state.scroll.list.left}
+      scrollTop={state.scroll.list.top}
+      onScrollChange={({ scrollLeft, scrollTop }) =>
+        scrollPane('list', scrollLeft, scrollTop)
+      }
+    />
+  )
+  return (
+    <div className={styles.workspace}>
+      <PageHeader
+        title={t('title')}
+        subtitle={
+          cross
+            ? permittedProjects
+                .map((project) => project.names[locale] || project.names.ja)
+                .join(' / ')
+            : project.data?.name
+        }
+        actions={
+          <>
+            <Button
+              variant="primary"
+              disabled={!canCreate}
+              onClick={() => setCreating(true)}
+            >
+              {t('new')}
+            </Button>
+            <Link to={`/projects/${primaryProject}/versions`}>
+              {t('versions')}
+            </Link>
+            <Link to={`/projects/${primaryProject}/generation`}>
+              {t('generation')}
+            </Link>
+            <Link to={`/jobs?project=${primaryProject}`}>{t('jobs')}</Link>
+          </>
+        }
+      />
+      <div className={styles.controls}>
+        <div role="group" aria-label={t('mode')} className={styles.modes}>
+          {modes.map((mode) => (
+            <Button
+              key={mode}
+              aria-pressed={state.mode === mode}
+              variant={state.mode === mode ? 'primary' : 'secondary'}
+              onClick={() => dispatch({ type: 'mode', mode })}
+            >
+              {t(mode)}
+            </Button>
+          ))}
+        </div>
+        <Toolbar>
+          <Button
+            onClick={() =>
+              dispatch({
+                type: 'expand',
+                ids: state.expandedIds.length
+                  ? []
+                  : rows
+                      .filter((row) =>
+                        rows.some((child) => child.parentId === row.id),
+                      )
+                      .map((row) => row.id),
+              })
+            }
+          >
+            {t(state.expandedIds.length ? 'collapse' : 'expand')}
+          </Button>
+          <Button
+            ref={fallbackFocus}
+            onClick={() => dispatch({ type: 'drawer', open: true })}
+          >
+            {t('search')}
+          </Button>
+          <Button onClick={() => setColumnPicker(true)}>{t('columns')}</Button>
+          <PlanDrafts
+            projectId={primaryProject}
+            readOnly={cross}
+            selectedIds={selectedPlanIds}
+            onSelectionChange={setSelectedPlanIds}
+          />
+          <CheckboxField
+            label={t('keyPlans')}
+            checked={showKeyPlans}
+            onChange={setShowKeyPlans}
+          />
+          <Button
+            disabled={!selectedProcess}
+            onClick={() => selectedProcess && setDetailId(selectedProcess.id)}
+          >
+            {t('detail')}
+          </Button>
+          <Button
+            disabled={!canEdit || !selected.length}
+            onClick={() => openChange()}
+          >
+            {t('bulk')}
+          </Button>
+          <Button
+            disabled={!canEdit || !selected.length}
+            onClick={() => openChange()}
+          >
+            {t('schedule')}
+          </Button>
+          <Button
+            disabled={!canEdit || !selectedProcess}
+            onClick={() =>
+              selectedProcess &&
+              setInline({ id: selectedProcess.id, field: 'barColor' })
+            }
+          >
+            {t('barColor')}
+          </Button>
+          <Button
+            aria-pressed={showDependencies}
+            onClick={() => {
+              setShowDependencies(!showDependencies)
+              setDependenciesOpen(true)
+            }}
+          >
+            {t('dependencies')}
+          </Button>
+          <span role="status">
+            {t('selected', { count: state.selectedIds.length })}
+          </span>
+          {cross && <StatusBadge status="info" label={t('readOnly')} />}
+        </Toolbar>
+        <div className={styles.period}>
+          <Field
+            label={t('periodStart')}
+            type="date"
+            value={state.startDate}
+            onChange={(startDate) => changePeriod(startDate, state.endDate)}
+          />
+          <Field
+            label={t('periodEnd')}
+            type="date"
+            value={state.endDate}
+            onChange={(endDate) => changePeriod(state.startDate, endDate)}
+          />
+          <SelectField
+            label={t('grain')}
+            value={scale}
+            onChange={(value) => setScale(value as TimelineScale)}
+            options={['day', 'week', 'month'].map((value) => ({
+              value,
+              label: t(value),
+            }))}
+          />
+          <Button
+            onClick={() => {
+              dispatch({
+                type: 'period',
+                startDate: addDays(today, -7),
+                endDate: addDays(today, 35),
+              })
+              dispatch({
+                type: 'scroll',
+                pane: 'gantt',
+                left: 0,
+                top: state.scroll.gantt.top,
+              })
+            }}
+          >
+            {t('today')}
+          </Button>
+          <CheckboxField
+            label={t('compression')}
+            checked={compress}
+            onChange={setCompress}
+          />
+          <CheckboxField
+            label={t('assigned')}
+            checked={assigned}
+            onChange={setAssigned}
+            disabled={!session.data?.user}
+          />
+          <SelectField
+            label={t('assignees')}
+            value={state.filters.assigneeId ?? ''}
+            onChange={(assigneeId) =>
+              dispatch({
+                type: 'apply',
+                filters: {
+                  ...state.filters,
+                  assigneeId: assigneeId || undefined,
+                },
+              })
+            }
+            options={[
+              { value: '', label: t('all') },
+              ...(metadata.data?.assignees ?? []).map((person) => ({
+                value: person.id,
+                label: person.names[locale] || person.names.ja,
+              })),
+            ]}
+          />
+          <SelectField
+            label={t('baseline')}
+            value={baselineId}
+            onChange={setBaselineId}
+            options={[
+              { value: '', label: t('none') },
+              ...(versions.data?.items ?? []).map((version) => ({
+                value: version.id,
+                label: version.names[locale] || version.names.ja,
+              })),
+            ]}
+          />
+          <SelectField
+            label={t('views')}
+            value=""
+            onChange={(id) => {
+              const view = preferences.data?.views.find(
+                (view) => view.id === id,
+              )
+              if (view) loadView(view)
+            }}
+            options={[
+              { value: '', label: t('none') },
+              ...(
+                preferences.data?.views.filter(
+                  (view) => view.resource === 'processes',
+                ) ?? []
+              ).map((view) => ({ value: view.id, label: view.name })),
+            ]}
+          />
+        </div>
+        <Toolbar>
+          {changes.data?.items
+            .filter(
+              (change) =>
+                change.status === 'preview' || change.status === 'pending',
+            )
+            .map((change) => (
+              <CheckboxField
+                key={change.id}
+                label={`${t('drafts')} ${change.id.slice(0, 8)}`}
+                checked={draftIds.includes(change.id)}
+                onChange={(checked) =>
+                  setDraftIds(
+                    checked
+                      ? [...draftIds, change.id]
+                      : draftIds.filter((id) => id !== change.id),
+                  )
+                }
+              />
+            ))}
+          {accepted && <StatusBadge status="pending" label={t('pending')} />}
+        </Toolbar>
+        {state.expandedIds.length > 0 && (
+          <span role="status">{t('hierarchySort')}</span>
+        )}
+        {!validateDates(state.startDate, state.endDate) && (
+          <p role="alert">{t('invalidDate')}</p>
+        )}
+      </div>
+      {collection.error ? (
+        <ApiFeedback
+          error={collection.error}
+          onRetry={() => void collection.refetch()}
+        />
+      ) : collection.isPending ? (
+        <p role="status">{t('loading')}</p>
+      ) : rows.length === 0 ? (
+        <EmptyState title={t('empty')} />
+      ) : (
+        <div className={`${styles.panes} ${styles[state.mode]}`}>
+          <section
+            aria-label={t('list')}
+            className={`${styles.pane} ${state.mode === 'gantt' ? styles.hidden : ''}`}
+          >
+            {cross
+              ? permittedProjects.map((project) => (
+                  <div key={project.id}>
+                    <div className={styles.groupTitle}>
+                      {project.code} {project.names[locale] || project.names.ja}{' '}
+                      <Link to={`/projects/${project.id}/processes`}>
+                        {t('openProject')}
+                      </Link>
+                    </div>
+                    {table(
+                      visible.filter((row) => row.projectId === project.id),
+                    )}
+                  </div>
+                ))
+              : groupedRows
+                ? [...groupedRows].map(([group, groupRows]) => (
+                    <div key={group}>
+                      <div className={styles.groupTitle}>
+                        {!group
+                          ? t('none')
+                          : settings.groupBy === 'status'
+                            ? t(`statuses.${group}`)
+                            : settings.groupBy === 'typeCode'
+                              ? metadata.data?.processTypes.find(
+                                  (type) => type.id === group,
+                                )?.names[locale] ||
+                                t('unavailableTarget', { ns: 'processDetail' })
+                              : group
+                                  .split(', ')
+                                  .map(
+                                    (id) =>
+                                      metadata.data?.assignees?.find(
+                                        (person) => person.id === id,
+                                      )?.names[locale] ||
+                                      t('unavailableTarget', {
+                                        ns: 'processDetail',
+                                      }),
+                                  )
+                                  .join(', ')}
+                        {settings.aggregate === 'count' &&
+                          ` · ${display.formatNumber(groupRows.length)}`}
+                        {settings.aggregate === 'progress' &&
+                          ` · ${display.formatNumber(groupRows.reduce((sum, row) => sum + row.progress, 0) / groupRows.length)}%`}
+                        {settings.aggregate === 'effort' &&
+                          [...groupProcesses(groupRows, (row) => row.unit)]
+                            .map(
+                              ([unit, rows]) =>
+                                ` · ${display.formatNumber(rows.reduce((sum, row) => sum + (row.effort ?? 0), 0))} ${unit}`,
+                            )
+                            .join('')}
+                      </div>
+                      {table(groupRows)}
+                    </div>
+                  ))
+                : table(visible)}
+            {inline &&
+              metadata.data &&
+              rows.find((row) => row.id === inline.id) && (
+                <InlineProcessEdit
+                  key={`${inline.id}-${inline.field}`}
+                  process={rows.find((row) => row.id === inline.id)!}
+                  metadata={metadata.data}
+                  initialField={inline.field}
+                  onClose={() => setInline(undefined)}
+                />
+              )}
+            {collection.hasNextPage && (
+              <Button
+                pending={collection.isFetchingNextPage}
+                onClick={() => void collection.fetchNextPage()}
+              >
+                {t('more')}
+              </Button>
+            )}
+          </section>
+          <section
+            aria-label={t('gantt')}
+            className={`${styles.pane} ${state.mode === 'list' ? styles.hidden : ''}`}
+          >
+            {state.startDate &&
+              state.endDate &&
+              validateDates(state.startDate, state.endDate) && (
+                <Timeline
+                  locale={display.locale}
+                  dateFormat={display.dateFormat}
+                  weekStartsOn={display.weekStartsOn}
+                  rows={timelineRows}
+                  start={state.startDate}
+                  end={state.endDate}
+                  scale={scale}
+                  holidays={holidays}
+                  compressHolidays={compress}
+                  selectedIds={state.selectedIds}
+                  onSelectionChange={(ids) => dispatch({ type: 'select', ids })}
+                  onRowClick={(row) =>
+                    dispatch({ type: 'select', ids: [row.id] })
+                  }
+                  onMove={editDate}
+                  onResize={editDate}
+                  scrollLeft={state.scroll.gantt.left}
+                  scrollTop={state.scroll.gantt.top}
+                  onScrollChange={({ scrollLeft, scrollTop }) =>
+                    scrollPane('gantt', scrollLeft, scrollTop)
+                  }
+                  onVisibleRangeChange={visibleRange}
+                  milestones={[
+                    ...visible
+                      .filter((row) => row.milestone && row.endDate)
+                      .map((row) => ({
+                        id: row.id,
+                        rowId: row.id,
+                        date: row.endDate,
+                        label: row.name,
+                      })),
+                    ...(showKeyPlans
+                      ? visible.flatMap((row) =>
+                          (row.keyPlans ?? []).flatMap((plan) => [
+                            {
+                              id: `${plan.id}-start`,
+                              rowId: row.id,
+                              date: plan.startDate,
+                              label: `${t(plan.source === 'generated' ? 'generatedKeyPlan' : 'manualKeyPlan')}: ${plan.names[locale] || plan.names.ja}`,
+                            },
+                            {
+                              id: `${plan.id}-end`,
+                              rowId: row.id,
+                              date: plan.endDate,
+                              label: `${t(plan.source === 'generated' ? 'generatedKeyPlan' : 'manualKeyPlan')}: ${plan.names[locale] || plan.names.ja}`,
+                            },
+                          ]),
+                        )
+                      : []),
+                  ]}
+                  renderOverlay={(context) => (
+                    <ScheduleOverlay
+                      {...context}
+                      processes={visible}
+                      baseline={versions.data?.items.find(
+                        (version) => version.id === baselineId,
+                      )}
+                      drafts={(changes.data?.items ?? []).filter((change) =>
+                        draftIds.includes(change.id),
+                      )}
+                      today={today}
+                      showDependencies={showDependencies}
+                      plans={(plans.data ?? []).filter((plan) =>
+                        selectedPlanIds.includes(plan.id),
+                      )}
+                      showKeyPlans={showKeyPlans}
+                    />
+                  )}
+                />
+              )}
+          </section>
+        </div>
+      )}
+      {state.drawerOpen && (
+        <SearchDrawer
+          filters={{ ...state.filters, baselineId: baselineId || undefined }}
+          settings={{ ...settings, expandedIds: state.expandedIds }}
+          metadata={metadata.data}
+          mode={state.mode}
+          onClose={() => dispatch({ type: 'drawer', open: false })}
+          onApply={apply}
+        />
+      )}
+      {columnPicker && (
+        <Dialog
+          open
+          title={t('columns')}
+          onClose={() => setColumnPicker(false)}
+          footer={
+            <>
+              <Button onClick={() => setColumnPicker(false)}>
+                {t('close')}
+              </Button>
+              <Button
+                pending={savePreferences.isPending}
+                onClick={() =>
+                  preferences.data &&
+                  savePreferences.mutate({
+                    ...preferences.data,
+                    columns: {
+                      ...preferences.data.columns,
+                      processes: settings.columns,
+                    },
+                  })
+                }
+              >
+                {t('save')}
+              </Button>
+            </>
+          }
+        >
+          {optional.map((column) => (
+            <div className={styles.column} key={column.id}>
+              <CheckboxField
+                label={column.names?.[locale] || t(column.id)}
+                checked={settings.columns.includes(column.id)}
+                onChange={(checked) =>
+                  setSettings((current) => ({
+                    ...current,
+                    columns: checked
+                      ? [...current.columns, column.id]
+                      : current.columns.filter((id) => id !== column.id),
+                  }))
+                }
+              />
+              {settings.columns.includes(column.id) && (
+                <>
+                  <Button
+                    aria-label={t('moveLeft', {
+                      name: column.names?.[locale] || t(column.id),
+                    })}
+                    disabled={settings.columns.indexOf(column.id) <= 0}
+                    onClick={() =>
+                      setSettings((current) => {
+                        const columns = [...current.columns],
+                          index = columns.indexOf(column.id)
+                        ;[columns[index - 1], columns[index]] = [
+                          columns[index],
+                          columns[index - 1],
+                        ]
+                        return { ...current, columns }
+                      })
+                    }
+                  >
+                    ←
+                  </Button>
+                  <Button
+                    aria-label={t('moveRight', {
+                      name: column.names?.[locale] || t(column.id),
+                    })}
+                    disabled={
+                      settings.columns.indexOf(column.id) >=
+                      settings.columns.length - 1
+                    }
+                    onClick={() =>
+                      setSettings((current) => {
+                        const columns = [...current.columns],
+                          index = columns.indexOf(column.id)
+                        ;[columns[index + 1], columns[index]] = [
+                          columns[index],
+                          columns[index + 1],
+                        ]
+                        return { ...current, columns }
+                      })
+                    }
+                  >
+                    →
+                  </Button>
+                  <Field
+                    label={t('columnWidth', {
+                      name: column.names?.[locale] || t(column.id),
+                    })}
+                    type="number"
+                    value={String(settings.columnWidths[column.id] ?? 140)}
+                    onChange={(value) => {
+                      if (Number(value) > 0)
+                        setSettings((current) => ({
+                          ...current,
+                          columnWidths: {
+                            ...current.columnWidths,
+                            [column.id]: Number(value),
+                          },
+                        }))
+                    }}
+                  />
+                </>
+              )}
+            </div>
+          ))}
+          <ApiFeedback error={savePreferences.error} />
+        </Dialog>
+      )}
+      {detailId &&
+        (detail.isPending ? (
+          <Dialog open title={t('detail')} onClose={closeDetail}>
+            <p role="status">{t('loading')}</p>
+          </Dialog>
+        ) : detail.error ? (
+          <Dialog open title={t('detail')} onClose={closeDetail}>
+            <ApiFeedback
+              error={detail.error}
+              onRetry={() => void detail.refetch()}
+            />
+          </Dialog>
+        ) : (
+          detail.data && (
+            <ProcessDetail
+              modal
+              readOnly={cross}
+              process={detail.data}
+              onClose={closeDetail}
+              onChanged={() => void detail.refetch()}
+            />
+          )
+        ))}
+      {creating && (
+        <ProcessEditor
+          projectId={primaryProject}
+          onClose={() => setCreating(false)}
+          onSaved={(process) => {
+            setCreating(false)
+            dispatch({ type: 'select', ids: [process.id] })
+          }}
+        />
+      )}
+      {changing && (
+        <ChangeDialog
+          projectId={primaryProject}
+          processes={changing.processes}
+          initialEdits={changing.edits}
+          onClose={() => setChanging(undefined)}
+          onAccepted={(change) => {
+            setAccepted(change)
+            setChanging(undefined)
+          }}
+        />
+      )}
+      {inline && state.mode === 'gantt' && metadata.data && selectedProcess && (
+        <Dialog
+          open
+          dirty={inlineDirty}
+          title={t(inline.field ?? 'inline')}
+          onClose={() => setInline(undefined)}
+        >
+          <InlineProcessEdit
+            process={selectedProcess}
+            metadata={metadata.data}
+            initialField={inline.field}
+            onDirtyChange={setInlineDirty}
+            onClose={() => setInline(undefined)}
+          />
+        </Dialog>
+      )}
+      {dependenciesOpen && (
+        <Dialog
+          open
+          title={t('dependencies')}
+          onClose={() => setDependenciesOpen(false)}
+        >
+          <CheckboxField
+            label={t('dependencies')}
+            checked={showDependencies}
+            onChange={setShowDependencies}
+          />
+          {selectedProcess ? (
+            <>
+              <h3>{selectedProcess.name}</h3>
+              <h4>{t('predecessor')}</h4>
+              <ul>
+                {selectedProcess.dependencies.map((id) => (
+                  <li key={id}>
+                    {rows.find((row) => row.id === id)?.name ?? id}
+                  </li>
+                ))}
+              </ul>
+              <h4>{t('successor')}</h4>
+              <ul>
+                {rows
+                  .filter((row) =>
+                    row.dependencies.includes(selectedProcess.id),
+                  )
+                  .map((row) => (
+                    <li key={row.id}>{row.name}</li>
+                  ))}
+              </ul>
+              {selectedProcess.dependencies.length === 0 &&
+                !rows.some((row) =>
+                  row.dependencies.includes(selectedProcess.id),
+                ) && <p>{t('noDependencies')}</p>}
+            </>
+          ) : (
+            <p>{t('selected', { count: 0 })}</p>
+          )}
+        </Dialog>
+      )}
+    </div>
+  )
+}

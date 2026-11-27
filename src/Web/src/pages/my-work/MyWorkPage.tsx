@@ -1,0 +1,205 @@
+import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import {
+  useApi,
+  useCollection,
+  usePreferences,
+  useSession,
+  type Activity,
+  type Project,
+} from '../../shared/api'
+import { useTranslation } from '../../shared/i18n'
+import { useDisplayPreferences } from '../../shared/hooks'
+import {
+  Button,
+  DataTable,
+  EmptyState,
+  ErrorState,
+  PageHeader,
+  Toolbar,
+} from '../../shared/ui'
+import { activityDestination, filterActivities } from './model'
+import { namespace } from './messages'
+
+export default function MyWorkPage() {
+  const { t, i18n } = useTranslation(namespace)
+  const api = useApi()
+  const navigate = useNavigate()
+  const session = useSession()
+  const preferences = usePreferences()
+  const display = useDisplayPreferences()
+  const projects = useCollection('projects', { limit: 10000 })
+  const activities = useCollection('activities', {
+    limit: 10000,
+    sort: 'updatedAt',
+    direction: 'desc',
+  })
+  const [tab, setTab] = useState<'assigned' | Activity['kind']>('assigned')
+  const [denied, setDenied] = useState(false)
+  const [failedItem, setFailedItem] = useState<Project | Activity | null>(null)
+  const [opening, setOpening] = useState(false)
+  const locale = i18n.resolvedLanguage === 'en' ? 'en' : 'ja'
+  const user = session.data?.user
+  const authorized = projects.data?.items ?? []
+  const assigned = authorized.filter(
+    (project) =>
+      user &&
+      (project.ownerId === user.id || project.memberIds.includes(user.id)),
+  )
+  const rows =
+    tab === 'assigned'
+      ? []
+      : filterActivities(
+          activities.data?.items ?? [],
+          tab,
+          user?.id ?? '',
+          authorized.map((project) => project.id),
+        )
+  const open = async (item: Project | Activity) => {
+    setOpening(true)
+    setDenied(false)
+    try {
+      if ('resource' in item) {
+        await api.get('projects', item.projectId)
+        await api.get(item.resource, item.entityId)
+        navigate(activityDestination(item), {
+          state:
+            item.kind === 'draft'
+              ? { activityId: item.id, draft: item.draft }
+              : undefined,
+        })
+      } else {
+        await api.get('projects', item.id)
+        navigate(`/projects/${encodeURIComponent(item.id)}`)
+      }
+    } catch {
+      setFailedItem(item)
+      setDenied(true)
+      void projects.refetch()
+      void activities.refetch()
+    } finally {
+      setOpening(false)
+    }
+  }
+  const pending =
+    session.isPending ||
+    projects.isPending ||
+    activities.isPending ||
+    preferences.isPending
+  const error =
+    session.isError ||
+    projects.isError ||
+    activities.isError ||
+    preferences.isError
+  return (
+    <>
+      <PageHeader title={t('title')}>
+        <Toolbar role="tablist" aria-label={t('title')}>
+          {(['assigned', 'draft', 'edited', 'viewed'] as const).map((value) => (
+            <Button
+              key={value}
+              role="tab"
+              id={`tab-${value}`}
+              aria-controls={`panel-${value}`}
+              aria-selected={tab === value}
+              tabIndex={tab === value ? 0 : -1}
+              variant={tab === value ? 'primary' : 'ghost'}
+              onClick={() => setTab(value)}
+              onKeyDown={(event) => {
+                const tabs = ['assigned', 'draft', 'edited', 'viewed'] as const
+                const index = tabs.indexOf(value)
+                const next =
+                  event.key === 'ArrowRight'
+                    ? tabs[(index + 1) % tabs.length]
+                    : event.key === 'ArrowLeft'
+                      ? tabs[(index + tabs.length - 1) % tabs.length]
+                      : event.key === 'Home'
+                        ? tabs[0]
+                        : event.key === 'End'
+                          ? tabs[tabs.length - 1]
+                          : null
+                if (next) {
+                  event.preventDefault()
+                  setTab(next)
+                  document.getElementById(`tab-${next}`)?.focus()
+                }
+              }}
+            >
+              {t(value)}
+            </Button>
+          ))}
+        </Toolbar>
+      </PageHeader>
+      {denied && (
+        <ErrorState
+          title={t('denied')}
+          onRetry={() => {
+            if (failedItem) void open(failedItem)
+          }}
+        />
+      )}
+      <section
+        role="tabpanel"
+        id={`panel-${tab}`}
+        aria-labelledby={`tab-${tab}`}
+        aria-busy={opening}
+      >
+        {pending ? (
+          <EmptyState title={t('loading')} />
+        ) : error ? (
+          <ErrorState
+            onRetry={() => {
+              void session.refetch()
+              void projects.refetch()
+              void activities.refetch()
+              void preferences.refetch()
+            }}
+          />
+        ) : tab === 'assigned' ? (
+          <DataTable
+            columns={[
+              {
+                key: 'name',
+                label: t('name'),
+                render: (project) => project.names[locale] || project.names.ja,
+              },
+              { key: 'code', label: t('project') },
+            ]}
+            rows={assigned}
+            rowKey={(project) => project.id}
+            onRowClick={(project) => {
+              if (!opening) void open(project)
+            }}
+          />
+        ) : (
+          <DataTable
+            columns={[
+              { key: 'title', label: t('name') },
+              {
+                key: 'projectId',
+                label: t('project'),
+                render: (activity) => {
+                  const project = authorized.find(
+                    (item) => item.id === activity.projectId,
+                  )
+                  return project?.names[locale] || project?.names.ja
+                },
+              },
+              {
+                key: 'updatedAt',
+                label: t('updated'),
+                render: (activity) =>
+                  display.formatDateTime(activity.updatedAt),
+              },
+            ]}
+            rows={rows}
+            rowKey={(activity) => activity.id}
+            onRowClick={(activity) => {
+              if (!opening) void open(activity)
+            }}
+          />
+        )}
+      </section>
+    </>
+  )
+}

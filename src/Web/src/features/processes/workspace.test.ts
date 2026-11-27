@@ -1,0 +1,99 @@
+import { describe, expect, it } from 'vitest'
+import {
+  initialWorkspace,
+  workspaceReducer,
+  shiftDate,
+  getVisibleTree,
+  validateDates,
+  readSearchFilters,
+  resolveBarColor,
+} from './workspace'
+
+describe('process workspace state', () => {
+  it('retains selection, applied search, period and scroll through every mode', () => {
+    let state = initialWorkspace('list', '2026-11-01', '2026-12-01')
+    state = workspaceReducer(state, { type: 'select', ids: ['process-1'] })
+    state = workspaceReducer(state, {
+      type: 'apply',
+      filters: { search: 'engineering' },
+    })
+    state = workspaceReducer(state, {
+      type: 'scroll',
+      pane: 'list',
+      left: 82,
+      top: 340,
+    })
+    for (const mode of ['horizontal', 'vertical', 'gantt', 'list'] as const) {
+      state = workspaceReducer(state, { type: 'mode', mode })
+      expect(state.selectedIds).toEqual(['process-1'])
+      expect(state.filters.search).toBe('engineering')
+      expect(state.startDate).toBe('2026-11-01')
+      expect(state.scroll.list).toEqual({ left: 82, top: 340 })
+    }
+  })
+
+  it('does not apply conditions while editing or closing a drawer', () => {
+    const state = initialWorkspace('gantt', '2026-11-01', '2026-12-01')
+    expect(
+      workspaceReducer(state, { type: 'drawer', open: true }).filters,
+    ).toEqual({})
+    expect(
+      workspaceReducer(state, { type: 'drawer', open: false }).filters,
+    ).toEqual({})
+  })
+
+  it('keeps children hidden under collapsed ancestors and preserves hierarchy', () => {
+    const rows = [
+      { id: 'child', parentId: 'parent', projectId: 'p', order: 1 },
+      { id: 'parent', parentId: null, projectId: 'p', order: 0 },
+      { id: 'grandchild', parentId: 'child', projectId: 'p', order: 0 },
+    ]
+    expect(getVisibleTree(rows, []).map((row) => row.id)).toEqual(['parent'])
+    expect(getVisibleTree(rows, ['parent']).map((row) => row.id)).toEqual([
+      'parent',
+      'child',
+    ])
+    expect(
+      getVisibleTree(rows, ['parent', 'child']).map((row) => row.id),
+    ).toEqual(['parent', 'child', 'grandchild'])
+  })
+
+  it('uses date-only arithmetic across month and daylight saving boundaries', () => {
+    expect(shiftDate('2026-03-29', 1)).toBe('2026-03-30')
+    expect(shiftDate('2026-12-31', 1)).toBe('2027-01-01')
+  })
+
+  it('rejects reversed dates without assigning a fabricated date to empty dates', () => {
+    expect(validateDates('2026-12-01', '2026-11-01')).toBe(false)
+    expect(validateDates('', '')).toBe(true)
+    expect(validateDates('2026-11-01', '2026-12-01')).toBe(true)
+  })
+
+  it('restores typed URL conditions and rejects malformed condition values', () => {
+    const params = new URLSearchParams({
+      q: 'drawing',
+      join: 'or',
+      conditions: JSON.stringify([
+        { field: 'progress', operator: 'gte', value: 50 },
+        { field: 'attributes.flag', operator: 'eq', value: false },
+        { field: 'name', operator: 'contains', value: { unsafe: true } },
+      ]),
+    })
+    expect(readSearchFilters(params)).toEqual({
+      search: 'drawing',
+      conjunction: 'or',
+      conditions: [
+        { field: 'progress', operator: 'gte', value: 50 },
+        { field: 'attributes.flag', operator: 'eq', value: false },
+      ],
+    })
+  })
+
+  it('prioritizes warnings over row, condition and type colors without losing row preference', () => {
+    const colors = { row: 'row', condition: 'condition', type: 'type' }
+    expect(resolveBarColor({ ...colors, warning: 'warning' })).toBe('warning')
+    expect(resolveBarColor(colors)).toBe('row')
+    expect(resolveBarColor({ ...colors, row: null })).toBe('condition')
+    expect(resolveBarColor({ type: 'type' })).toBe('type')
+  })
+})

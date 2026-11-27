@@ -1,0 +1,183 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ApiProvider } from '../../shared/api'
+import { createStubApi } from '../../shared/api/stub'
+import { exportSummary, downloadFile } from '../../features/documents/exports'
+import SummaryPage from './SummaryPage'
+import { i18n, registerNamespace } from '../../shared/i18n'
+import { namespace, ja, en } from './messages'
+
+vi.mock('../../features/documents/exports', () => ({
+  exportSummary: vi.fn(async () => ({
+    blob: new Blob(['test']),
+    content: 'dGVzdA==',
+    fileName: 'summary.xlsx',
+    mediaType:
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  })),
+  decodeDownload: vi.fn(
+    (file: { content: string; fileName: string; mediaType: string }) => ({
+      ...file,
+      blob: new Blob(['test']),
+    }),
+  ),
+  downloadFile: vi.fn(),
+}))
+const clients: ReturnType<typeof createStubApi>[] = []
+beforeEach(async () => {
+  registerNamespace(namespace, { ja, en })
+  await i18n.changeLanguage('ja')
+})
+afterEach(async () => {
+  vi.clearAllMocks()
+  for (const api of clients.splice(0)) await api.dispose()
+})
+describe('summary preferences and export', () => {
+  it('does not reveal a revoked project and can retry after access is restored', async () => {
+    const api = createStubApi({
+      databaseName: crypto.randomUUID(),
+      scenario: { projectIds: [] },
+    })
+    clients.push(api)
+    render(
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <ApiProvider api={api}>
+          <MemoryRouter initialEntries={['/projects/project-1']}>
+            <Routes>
+              <Route path="/projects/:id" element={<SummaryPage />} />
+            </Routes>
+          </MemoryRouter>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    await screen.findByRole('heading', { name: 'データを取得できませんでした' })
+    expect(
+      screen.queryByRole('button', { name: 'Excel 出力' }),
+    ).not.toBeInTheDocument()
+    api.setScenario({ projectIds: ['project-1'] })
+    await userEvent.click(screen.getByRole('button', { name: '再試行' }))
+    const project = await api.get('projects', 'project-1')
+    expect(
+      await screen.findByRole('heading', { name: project.names.ja }),
+    ).toBeVisible()
+  })
+  it('exports full authorized data independently of collapsed or hidden indicators after job reauthorization', async () => {
+    const api = createStubApi({ databaseName: crypto.randomUUID() })
+    clients.push(api)
+    const preferences = await api.getPreferences()
+    await api.savePreferences({
+      ...preferences,
+      summaryMetrics: [],
+      summaryAlerts: [],
+    })
+    const project = await api.get('projects', 'project-1')
+    const createExport = vi.spyOn(api, 'createExport')
+    const downloadJob = vi.spyOn(api, 'downloadJob')
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ApiProvider api={api}>
+          <MemoryRouter initialEntries={['/projects/project-1']}>
+            <Routes>
+              <Route path="/projects/:id" element={<SummaryPage />} />
+            </Routes>
+          </MemoryRouter>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    await screen.findByRole('heading', { name: project.names.ja })
+    expect(screen.getByText('表示対象の警告なし')).toBeVisible()
+    await userEvent.click(screen.getAllByRole('button', { name: '閉じる' })[0])
+    await userEvent.click(screen.getByRole('button', { name: 'Excel 出力' }))
+    await waitFor(() => expect(downloadFile).toHaveBeenCalledOnce())
+    expect(exportSummary).toHaveBeenCalledWith(
+      expect.objectContaining({ id: project.id }),
+      expect.objectContaining({
+        processes: expect.any(Array),
+        alerts: expect.any(Array),
+        wbs: expect.any(Array),
+      }),
+      expect.objectContaining({ locale: 'ja', format: 'xlsx' }),
+    )
+    expect(
+      vi.mocked(exportSummary).mock.calls[0][1].processes.length,
+    ).toBeGreaterThan(0)
+    expect(createExport).toHaveBeenCalledWith(
+      expect.objectContaining({
+        contentEncoding: 'base64',
+        content: 'dGVzdA==',
+      }),
+    )
+    expect(downloadJob).toHaveBeenCalledOnce()
+  })
+  it('saves indicator visibility without altering alert rules or states', async () => {
+    const api = createStubApi({ databaseName: crypto.randomUUID() })
+    clients.push(api)
+    const project = await api.get('projects', 'project-1')
+    const before = (await api.list('alerts', { projectId: project.id })).items
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ApiProvider api={api}>
+          <MemoryRouter initialEntries={['/projects/project-1']}>
+            <Routes>
+              <Route path="/projects/:id" element={<SummaryPage />} />
+            </Routes>
+          </MemoryRouter>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    await screen.findByRole('heading', { name: project.names.ja })
+    await userEvent.click(
+      screen.getByRole('button', { name: '表示項目・警告' }),
+    )
+    await userEvent.click(screen.getByRole('checkbox', { name: '進捗' }))
+    await userEvent.click(screen.getByRole('checkbox', { name: '引き合い' }))
+    await userEvent.click(screen.getByRole('checkbox', { name: '納期超過' }))
+    await userEvent.click(screen.getByRole('checkbox', { name: '依存関係' }))
+    await userEvent.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument(),
+    )
+    expect((await api.getPreferences()).summaryMetrics).not.toContain(
+      'progress',
+    )
+    expect((await api.getPreferences()).summaryMetrics).toContain('inquiry')
+    expect((await api.getPreferences()).summaryAlerts).toContain('dependency')
+    expect((await api.list('alerts', { projectId: project.id })).items).toEqual(
+      before,
+    )
+  })
+  it('recovers a failed download by checking the existing export receipt instead of creating another job', async () => {
+    const api = createStubApi({ databaseName: crypto.randomUUID() })
+    clients.push(api)
+    const project = await api.get('projects', 'project-1')
+    const createExport = vi.spyOn(api, 'createExport')
+    vi.spyOn(api, 'downloadJob').mockRejectedValueOnce(
+      new Error('Download interrupted'),
+    )
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ApiProvider api={api}>
+          <MemoryRouter initialEntries={['/projects/project-1']}>
+            <Routes>
+              <Route path="/projects/:id" element={<SummaryPage />} />
+            </Routes>
+          </MemoryRouter>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    await screen.findByRole('heading', { name: project.names.ja })
+    await userEvent.click(screen.getByRole('button', { name: 'PDF 出力' }))
+    await screen.findByRole('heading', { name: '出力できませんでした' })
+    await userEvent.click(screen.getByRole('button', { name: '再試行' }))
+    await waitFor(() => expect(downloadFile).toHaveBeenCalledOnce())
+    expect(createExport).toHaveBeenCalledOnce()
+    expect(exportSummary).toHaveBeenCalledOnce()
+  })
+})

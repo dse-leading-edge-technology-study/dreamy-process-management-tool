@@ -1,0 +1,758 @@
+import { useState } from 'react'
+import { useForm } from 'react-hook-form'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { Link } from 'react-router-dom'
+import {
+  ApiError,
+  useApi,
+  useSave,
+  type AttributeValue,
+  type Master,
+  type MasterDefinition,
+  type MasterTrial,
+} from '../../shared/api'
+import { useTranslation } from '../../shared/i18n'
+import {
+  Button,
+  Card,
+  ConfirmDialog,
+  Dialog,
+  ErrorState,
+  Field,
+  TextAreaField,
+  Toolbar,
+  DataTable,
+} from '../../shared/ui'
+import { AttributeDefinitions } from './AttributeDefinitions'
+import { CalendarSettings } from './CalendarSettings'
+import {
+  TemplateChildrenEditor,
+  ResourceRelationsEditor,
+} from './MasterRelations'
+import { ConfiguredExceptionsEditor } from './ConfiguredExceptions'
+import { useMasterReferences } from './useMasterReferences'
+import { SchemaFields } from './SchemaFields'
+import { useDisplayPreferences } from '../../shared/hooks'
+import {
+  fieldInputs,
+  fieldStrings,
+  parseTypedValue,
+  typedValues,
+  type ValueForm,
+} from './schema'
+import styles from './admin.module.css'
+
+export function MasterEditor({
+  master,
+  definition,
+  onClose,
+}: {
+  master: Master | null
+  definition: MasterDefinition
+  onClose: () => void
+}) {
+  const { t } = useTranslation('admin')
+  const display = useDisplayPreferences()
+  const api = useApi(),
+    client = useQueryClient(),
+    save = useSave('masters')
+  const initial = master ? { ...master, ...master.draft } : null
+  const [base, setBase] = useState(master)
+  const editable = master
+    ? definition.capabilities?.canEdit !== false
+    : definition.capabilities?.canCreate !== false
+  const publishable = definition.capabilities?.canPublish !== false
+  const [code, setCode] = useState(initial?.code ?? '')
+  const [names, setNames] = useState(initial?.names ?? { ja: '', en: '' })
+  const [description, setDescription] = useState(initial?.description ?? '')
+  const [definitions, setDefinitions] = useState(initial?.definitions ?? [])
+  const [inputDefinitions, setInputDefinitions] = useState(
+    initial?.inputDefinitions ?? [],
+  )
+  const [holidays, setHolidays] = useState(initial?.holidays ?? [])
+  const [weekdays, setWeekdays] = useState(initial?.workingWeekdays ?? [])
+  const [children, setChildren] = useState(initial?.children ?? [])
+  const [resourceRelations, setResourceRelations] = useState(
+    initial?.resourceRelations ?? [],
+  )
+  const [exceptions, setExceptions] = useState(initial?.exceptions ?? [])
+  const references = useMasterReferences(definition.kind)
+  const [dirty, setDirty] = useState(false),
+    [notice, setNotice] = useState(''),
+    [discard, setDiscard] = useState(false)
+  const [error, setError] = useState<unknown>(null),
+    [latest, setLatest] = useState<Master | null>(null)
+  const [trialOpen, setTrialOpen] = useState(false),
+    [requestOpen, setRequestOpen] = useState(false)
+  const [trial, setTrial] = useState<MasterTrial | null>(null),
+    [reason, setReason] = useState('')
+  const [parameters, setParameters] = useState(''),
+    [expected, setExpected] = useState('')
+  const rawFields = base?.draft?.schema?.length
+    ? base.draft.schema
+    : base?.schema?.length
+      ? base.schema
+      : definition.fields
+  const fields = rawFields.map((field) =>
+    (field.id === 'roleCode' || field.id === 'roleId') &&
+    definition.basicRoles?.length
+      ? {
+          ...field,
+          type: 'select' as const,
+          options: definition.basicRoles.map((role) => ({
+            code: role.code,
+            names: role.names,
+          })),
+        }
+      : field,
+  )
+  const hidden =
+    definition.kind === 'template'
+      ? ['childDefinitions']
+      : definition.kind === 'generation-structure'
+        ? ['childSelection', 'sourceFields', 'targetFields']
+        : definition.kind === 'resource'
+          ? ['containedResourceIds', 'concurrentMemberships', 'userIds']
+          : definition.kind === 'approval'
+            ? ['exceptions']
+            : []
+  const visibleFields = fields.filter((field) => !hidden.includes(field.id))
+  const form = useForm<ValueForm>({
+    defaultValues: {
+      values: fieldStrings({
+        ...definition.defaults,
+        ...initial?.values,
+        ...master?.draftValues,
+      }),
+    },
+  })
+  const trialForm = useForm<ValueForm>({
+    defaultValues: {
+      values: fieldStrings(
+        Object.fromEntries(
+          inputDefinitions.map((field) => [field.id, field.defaultValue]),
+        ),
+      ),
+    },
+  })
+  const invalidate = () => client.invalidateQueries({ queryKey: ['workspace'] })
+  const runTrial = useMutation({
+    mutationFn: async () => {
+      if (!editable) throw new Error(t('unauthorized'))
+      let input: Record<string, AttributeValue> = {
+        ...base?.values,
+        ...base?.draft?.values,
+        ...base?.draftValues,
+        ...typedValues(inputDefinitions, trialForm.getValues('values')),
+      }
+      if (parameters.trim()) {
+        let parsed: unknown
+        try {
+          parsed = JSON.parse(parameters)
+        } catch {
+          throw new Error(t('json'))
+        }
+        if (
+          !parsed ||
+          Array.isArray(parsed) ||
+          typeof parsed !== 'object' ||
+          Object.values(parsed).some(
+            (value) =>
+              value !== null &&
+              !['string', 'number', 'boolean'].includes(typeof value),
+          )
+        )
+          throw new Error(t('json'))
+        input = { ...input, ...(parsed as Record<string, AttributeValue>) }
+      }
+      if (expected !== '') input.expectedEffort = Number(expected)
+      return api.trialMaster(base!.id, base!.version, input)
+    },
+    onSuccess: (result) => {
+      setTrial(result)
+      trialForm.reset(trialForm.getValues())
+      setError(null)
+    },
+    onError: setError,
+    retry: false,
+  })
+  const publish = useMutation({
+    mutationFn: () => {
+      if (!publishable) throw new Error(t('unauthorized'))
+      return api.requestMasterPublication({
+        masterId: base!.id,
+        version: base!.version,
+        trialId: trial!.id,
+        reason,
+        idempotencyKey: crypto.randomUUID(),
+      })
+    },
+    onSuccess: async () => {
+      await invalidate()
+      setRequestOpen(false)
+      setNotice(t('requested'))
+      setError(null)
+    },
+    onError: setError,
+    retry: false,
+  })
+  const busy = save.isPending || runTrial.isPending || publish.isPending
+  const locked =
+    busy || !editable || references.isPending || references.error !== null
+  const changed = () => {
+    setDirty(true)
+    setTrial(null)
+    setNotice('')
+  }
+  const submit = form.handleSubmit(async (values) => {
+    setError(null)
+    if (!editable) {
+      setError(new Error(t('unauthorized')))
+      return
+    }
+    if (!code.trim() || !names.ja.trim()) {
+      setError(new Error(t('required')))
+      return
+    }
+    if (
+      [definitions, inputDefinitions].some(
+        (fields) =>
+          fields.some((field) => !field.id.trim() || !field.names.ja.trim()) ||
+          new Set(fields.map((field) => field.id)).size !== fields.length,
+      )
+    ) {
+      setError(new Error(t('required')))
+      return
+    }
+    try {
+      if (
+        children.some(
+          (row) =>
+            !row.templateId ||
+            (row.quantity !== null && !Number.isFinite(row.quantity)),
+        ) ||
+        resourceRelations.some((row) => !row.targetResourceId) ||
+        exceptions.some((row) => !row.code.trim() || !row.names.ja.trim()) ||
+        new Set(exceptions.map((row) => row.code)).size !== exceptions.length
+      )
+        throw new Error(t('required'))
+      if (
+        holidays.some(
+          (date) =>
+            parseTypedValue(date, { type: 'date', required: true }).error,
+        )
+      )
+        throw new Error(t('date'))
+      const normalize = (items: typeof definitions) =>
+        items.map((field) => {
+          if (
+            field.precision !== undefined &&
+            (!Number.isInteger(field.precision) || field.precision < 0)
+          )
+            throw new Error(t('integer'))
+          const value = parseTypedValue(
+            field.defaultValue == null ? '' : String(field.defaultValue),
+            { ...field, required: false },
+          )
+          if (value.value === undefined) throw new Error(t(value.error))
+          return { ...field, defaultValue: value.value }
+        })
+      const input = {
+        name: names.ja,
+        names,
+        description,
+        code,
+        kind: definition.kind,
+        status: 'draft' as const,
+        values: {
+          ...base?.values,
+          ...base?.draft?.values,
+          ...base?.draftValues,
+          ...typedValues(fields, values.values),
+        },
+        schema: fields,
+        definitions: normalize(definitions),
+        inputDefinitions: normalize(inputDefinitions),
+        holidays,
+        workingWeekdays: weekdays,
+        unit: base?.unit ?? null,
+        children,
+        resourceRelations,
+        exceptions,
+      }
+      const saved = base
+        ? await save.mutateAsync({
+            id: base.id,
+            input: { ...input, version: base.version },
+          })
+        : await save.mutateAsync({ input })
+      setBase(saved)
+      setDirty(false)
+      form.reset({ values: fieldStrings(saved.draftValues ?? saved.values) })
+      setTrial(null)
+      setNotice(t('saved'))
+    } catch (failure) {
+      setError(failure)
+    }
+  })
+  const conflict = error instanceof ApiError && error.problem.status === 409
+  const currentValues = () => ({
+    code,
+    names,
+    description,
+    values: fieldInputs(fields, form.getValues('values')),
+    holidays,
+    workingWeekdays: weekdays,
+    definitions,
+    children,
+    resourceRelations,
+    exceptions,
+  })
+  return (
+    <Dialog
+      open
+      title={master ? t('edit') : t('create')}
+      onClose={onClose}
+      dirty={dirty || form.formState.isDirty}
+      footer={
+        <Toolbar>
+          <Button
+            variant="primary"
+            pending={save.isPending}
+            disabled={locked}
+            onClick={() => void submit()}
+            data-control="admin.M11"
+          >
+            {t('draft')}
+          </Button>
+          <Button
+            disabled={locked || !base || dirty || form.formState.isDirty}
+            onClick={() => {
+              setTrialOpen(true)
+              setError(null)
+            }}
+            data-control="admin.M12"
+          >
+            {t('trial')}
+          </Button>
+          <Button
+            disabled={
+              busy ||
+              !publishable ||
+              !trial ||
+              dirty ||
+              form.formState.isDirty ||
+              trialForm.formState.isDirty ||
+              Object.keys(trial.errors).length > 0
+            }
+            onClick={() => setRequestOpen(true)}
+            data-control="admin.M13"
+          >
+            {t('request')}
+          </Button>
+          <Button
+            disabled={busy}
+            onClick={() =>
+              dirty || form.formState.isDirty ? setDiscard(true) : onClose()
+            }
+          >
+            {t('close')}
+          </Button>
+        </Toolbar>
+      }
+    >
+      <div className={styles.form}>
+        {error !== null && (
+          <ErrorState
+            title={conflict ? t('conflict') : t('error')}
+            description={
+              error instanceof ApiError
+                ? `${t(`errorCodes.${error.problem.code}`, { defaultValue: error.problem.title })}${error.problem.detail ? `: ${error.problem.detail}` : ''} (${error.problem.correlationId})`
+                : error instanceof Error
+                  ? error.message
+                  : undefined
+            }
+            action={
+              conflict && (
+                <Button
+                  onClick={() =>
+                    void api
+                      .get('masters', base!.id)
+                      .then(setLatest)
+                      .catch(setError)
+                  }
+                >
+                  {t('reload')}
+                </Button>
+              )
+            }
+          />
+        )}
+        {notice && <p role="status">{notice}</p>}
+        {error instanceof ApiError && error.problem.errors && (
+          <ul role="alert">
+            {Object.entries(error.problem.errors).map(([path, messages]) => (
+              <li key={path}>
+                {path}: {messages.join(', ')}
+              </li>
+            ))}
+          </ul>
+        )}
+        {references.isPending && <p role="status">{t('loading')}</p>}
+        {references.error !== null && (
+          <ErrorState onRetry={references.refetch} />
+        )}
+        {latest && (
+          <Card title={t('latest')}>
+            <pre>{JSON.stringify(latest, null, 2)}</pre>
+            <h3>{t('base')}</h3>
+            <pre>{JSON.stringify(base, null, 2)}</pre>
+            <h3>{t('mine')}</h3>
+            <pre>{JSON.stringify(currentValues(), null, 2)}</pre>
+            <Button
+              onClick={() => {
+                setBase(latest)
+                setLatest(null)
+                setError(null)
+                setTrial(null)
+                changed()
+              }}
+            >
+              {t('rebase')}
+            </Button>
+          </Card>
+        )}
+        <fieldset
+          disabled={locked}
+          className={styles.editorFields}
+          aria-label={t('settings')}
+        >
+          <div className={styles.grid}>
+            <Field
+              label={t('code')}
+              value={code}
+              required
+              disabled={busy}
+              onChange={(value) => {
+                setCode(value)
+                changed()
+              }}
+            />
+            <Field
+              label={t('nameJa')}
+              value={names.ja}
+              required
+              disabled={busy}
+              data-control="admin.I02"
+              onChange={(ja) => {
+                setNames({ ...names, ja })
+                changed()
+              }}
+            />
+            <Field
+              label={t('nameEn')}
+              value={names.en}
+              disabled={busy}
+              onChange={(en) => {
+                setNames({ ...names, en })
+                changed()
+              }}
+            />
+            <TextAreaField
+              label={t('description')}
+              value={description}
+              disabled={busy}
+              onChange={(value) => {
+                setDescription(value)
+                changed()
+              }}
+            />
+          </div>
+          <Card title={t('settings')}>
+            <div className={styles.grid}>
+              <SchemaFields
+                fields={visibleFields}
+                control={form.control}
+                disabled={busy}
+              />
+            </div>
+          </Card>
+          {(definition.kind === 'process-type' ||
+            definition.kind === 'attribute') && (
+            <AttributeDefinitions
+              definitions={definitions}
+              disabled={busy}
+              onChange={(value) => {
+                setDefinitions(value)
+                changed()
+              }}
+            />
+          )}
+          {definition.kind === 'calendar' && (
+            <CalendarSettings
+              weekdays={weekdays}
+              holidays={holidays}
+              disabled={busy}
+              onWeekdays={(value) => {
+                setWeekdays(value)
+                changed()
+              }}
+              onHolidays={(value) => {
+                setHolidays(value)
+                changed()
+              }}
+            />
+          )}
+          {definition.kind === 'template' && (
+            <AttributeDefinitions
+              title={t('inputDefinitions')}
+              definitions={inputDefinitions}
+              disabled={busy}
+              onChange={(value) => {
+                setInputDefinitions(value)
+                changed()
+              }}
+            />
+          )}
+          {(definition.kind === 'template' ||
+            definition.kind === 'generation-structure') && (
+            <TemplateChildrenEditor
+              children={children}
+              templates={references.masters.filter(
+                (item) => item.id !== base?.id,
+              )}
+              sourceFields={[...inputDefinitions, ...definitions, ...fields]}
+              disabled={locked}
+              onChange={(value) => {
+                setChildren(value)
+                changed()
+              }}
+            />
+          )}
+          {definition.kind === 'resource' && (
+            <ResourceRelationsEditor
+              relations={resourceRelations}
+              resources={references.resources}
+              users={definition.users ?? []}
+              disabled={locked}
+              onChange={(value) => {
+                setResourceRelations(value)
+                changed()
+              }}
+            />
+          )}
+          {definition.kind === 'approval' && (
+            <ConfiguredExceptionsEditor
+              exceptions={exceptions}
+              defaults={definition.exceptionDefaults}
+              roles={definition.basicRoles ?? []}
+              projects={references.projects}
+              processTypes={references.masters}
+              disabled={locked}
+              onChange={(value) => {
+                setExceptions(value)
+                changed()
+              }}
+            />
+          )}
+          {(definition.kind === 'role' ||
+            definition.kind === 'master-permissions') &&
+            definition.basicRoles && (
+              <Card title={t('initialPermissions')}>
+                <DataTable
+                  rows={definition.basicRoles}
+                  rowKey={(role) => role.code}
+                  columns={[
+                    {
+                      key: 'names',
+                      label: t('name'),
+                      render: (role) =>
+                        role.names[display.language] || role.names.ja,
+                    },
+                    {
+                      key: 'initialPermissions',
+                      label: t('initialPermissions'),
+                      render: (role) =>
+                        role.initialPermissions
+                          .map((permission) =>
+                            t(`permissionLabels.${permission}`, {
+                              defaultValue: permission,
+                            }),
+                          )
+                          .join(', '),
+                    },
+                  ]}
+                />
+              </Card>
+            )}
+          {definition.kind === 'mapping' && (
+            <Link to="/admin/integrations">{t('mapping')}</Link>
+          )}
+        </fieldset>
+      </div>
+      <Dialog
+        open={trialOpen}
+        title={t('trial')}
+        onClose={() => setTrialOpen(false)}
+        footer={
+          <Toolbar>
+            <Button
+              pending={runTrial.isPending}
+              variant="primary"
+              onClick={() =>
+                void trialForm.handleSubmit(() => runTrial.mutate())()
+              }
+            >
+              {t('runTrial')}
+            </Button>
+            <Button
+              disabled={runTrial.isPending}
+              onClick={() => setTrialOpen(false)}
+            >
+              {t('close')}
+            </Button>
+          </Toolbar>
+        }
+      >
+        {inputDefinitions.length > 0 && (
+          <div className={styles.grid}>
+            <SchemaFields
+              fields={inputDefinitions}
+              control={trialForm.control}
+              disabled={runTrial.isPending}
+            />
+          </div>
+        )}
+        <TextAreaField
+          label={t('parameters')}
+          value={parameters}
+          onChange={(value) => {
+            setParameters(value)
+            setTrial(null)
+          }}
+          disabled={runTrial.isPending}
+        />
+        <Field
+          label={t('expected')}
+          value={expected}
+          type="number"
+          step="any"
+          onChange={(value) => {
+            setExpected(value)
+            setTrial(null)
+          }}
+          disabled={runTrial.isPending}
+        />
+        {error !== null && (
+          <ErrorState
+            title={t('error')}
+            description={error instanceof Error ? error.message : undefined}
+          />
+        )}
+        {trial && (
+          <>
+            <DataTable
+              rows={Object.entries(trial.results).map(([key, value]) => ({
+                key,
+                value,
+                expected: expected === '' ? null : Number(expected),
+                difference:
+                  expected !== '' && typeof value === 'number'
+                    ? value - Number(expected)
+                    : null,
+              }))}
+              rowKey={(row) => row.key}
+              columns={[
+                { key: 'key', label: t('name') },
+                {
+                  key: 'value',
+                  label: t('result'),
+                  render: (row) =>
+                    typeof row.value === 'number'
+                      ? display.formatNumber(row.value)
+                      : row.value,
+                },
+                {
+                  key: 'expected',
+                  label: t('expected'),
+                  render: (row) =>
+                    row.expected === null
+                      ? '—'
+                      : display.formatNumber(row.expected),
+                },
+                {
+                  key: 'difference',
+                  label: t('difference'),
+                  render: (row) =>
+                    row.difference === null
+                      ? '—'
+                      : display.formatNumber(row.difference),
+                },
+              ]}
+            />
+            {Object.keys(trial.errors).length ? (
+              <ErrorState
+                title={t('trialInvalid')}
+                description={Object.entries(trial.errors).map(
+                  ([key, errors]) => (
+                    <p key={key}>
+                      {key}: {errors.join(', ')}
+                    </p>
+                  ),
+                )}
+              />
+            ) : (
+              <p role="status">{t('noErrors')}</p>
+            )}
+          </>
+        )}
+      </Dialog>
+      <Dialog
+        open={requestOpen}
+        title={t('request')}
+        onClose={() => setRequestOpen(false)}
+        footer={
+          <Toolbar>
+            <Button
+              pending={publish.isPending}
+              disabled={!reason.trim()}
+              variant="primary"
+              onClick={() => publish.mutate()}
+            >
+              {t('submitRequest')}
+            </Button>
+            <Button
+              disabled={publish.isPending}
+              onClick={() => setRequestOpen(false)}
+            >
+              {t('cancel')}
+            </Button>
+          </Toolbar>
+        }
+      >
+        <TextAreaField
+          label={t('reason')}
+          value={reason}
+          onChange={setReason}
+          required
+          disabled={publish.isPending}
+        />
+        {error !== null && (
+          <ErrorState
+            title={t('error')}
+            description={error instanceof Error ? error.message : undefined}
+          />
+        )}
+      </Dialog>
+      <ConfirmDialog
+        open={discard}
+        title={t('discardTitle')}
+        onClose={() => setDiscard(false)}
+        onConfirm={onClose}
+        danger
+      >
+        {t('discardBody')}
+      </ConfirmDialog>
+    </Dialog>
+  )
+}

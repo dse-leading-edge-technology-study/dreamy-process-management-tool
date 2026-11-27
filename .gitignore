@@ -1,0 +1,17 @@
+**/node_modules/
+**/dist/
+**/bin/
+**/obj/
+**/coverage/
+**/playwright-report/
+**/test-results/
+**/TestResults/
+**/.vite/
+**/.vitest/
+.aspire/
+.playwright-cli/
+.env.local
+.env.*.local
+screenshots/
+*.user
+*.suo
