@@ -232,6 +232,63 @@ describe('Timeline', () => {
       '2026-11-11',
     )
   })
+  it('keeps the active gesture when another pointer moves or is released', () => {
+    const onMove = vi.fn()
+    render(
+      <Timeline
+        start="2026-11-01"
+        end="2026-11-30"
+        dateFormat="yyyy-MM-dd"
+        rows={[
+          { id: '1', label: 'Task', start: '2026-11-03', end: '2026-11-05' },
+        ]}
+        onMove={onMove}
+      />,
+    )
+    const bar = screen.getByRole('button', { name: /Task:/ })
+    fireEvent.pointerDown(bar, { pointerId: 1, clientX: 100 })
+    fireEvent.pointerMove(bar, { pointerId: 2, clientX: 172 })
+    fireEvent.pointerUp(bar, { pointerId: 2, clientX: 172 })
+    expect(screen.getByRole('status')).toHaveTextContent(
+      '2026-11-03 – 2026-11-05',
+    )
+    expect(onMove).not.toHaveBeenCalled()
+
+    fireEvent.pointerMove(bar, { pointerId: 1, clientX: 136 })
+    fireEvent.pointerUp(bar, { pointerId: 1, clientX: 136 })
+    expect(onMove).toHaveBeenCalledExactlyOnceWith(
+      '1',
+      '2026-11-04',
+      '2026-11-06',
+    )
+  })
+  it('keeps tracking a dragged bar outside the displayed date range', () => {
+    const onMove = vi.fn()
+    render(
+      <Timeline
+        start="2026-11-01"
+        end="2026-11-10"
+        dateFormat="yyyy-MM-dd"
+        rows={[
+          { id: '1', label: 'Task', start: '2026-11-03', end: '2026-11-05' },
+        ]}
+        onMove={onMove}
+      />,
+    )
+    const bar = screen.getByRole('button', { name: /Task:/ })
+    fireEvent.pointerDown(bar, { pointerId: 1, clientX: 100 })
+    fireEvent.pointerMove(bar, { pointerId: 1, clientX: 500 })
+    expect(screen.getByRole('status')).toHaveTextContent(
+      '2026-11-14 – 2026-11-16',
+    )
+    expect(bar).toBeInTheDocument()
+    fireEvent.pointerUp(bar, { pointerId: 1, clientX: 500 })
+    expect(onMove).toHaveBeenCalledExactlyOnceWith(
+      '1',
+      '2026-11-14',
+      '2026-11-16',
+    )
+  })
   it.each(['pointerCancel', 'lostPointerCapture'] as const)(
     'discards the live preview without changing dates on %s',
     (event) => {
