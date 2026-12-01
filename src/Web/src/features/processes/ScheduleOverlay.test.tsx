@@ -138,13 +138,13 @@ function expectConnection(
 
 describe('schedule dependency arrows', () => {
   it.each([
-    [-1, 'the day before'],
-    [0, 'the same day'],
-    [1, 'the next day'],
-    [4, 'several days later'],
+    { offset: -1, description: 'the day before' },
+    { offset: 0, description: 'the same day' },
+    { offset: 1, description: 'the next day' },
+    { offset: 4, description: 'several days later' },
   ] as const)(
-    'enters the successor from the left when it starts %s (%s)',
-    (offset, _description) => {
+    'enters the successor from the left when it starts $description',
+    ({ offset }) => {
       for (const dayWidth of [36, 18, 8, 6])
         for (const reverseRows of [false, true])
           expectConnection(offset, dayWidth, 'FS', reverseRows)
