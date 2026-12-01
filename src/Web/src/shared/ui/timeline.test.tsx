@@ -289,6 +289,48 @@ describe('Timeline', () => {
       '2026-11-16',
     )
   })
+  it('accepts a new gesture when a removed bar loses pointer capture', () => {
+    const onMove = vi.fn()
+    const rows = [
+      { id: '1', label: 'First', start: '2026-11-03', end: '2026-11-05' },
+      { id: '2', label: 'Second', start: '2026-11-06', end: '2026-11-08' },
+    ]
+    const { rerender } = render(
+      <Timeline
+        start="2026-11-01"
+        end="2026-11-30"
+        dateFormat="yyyy-MM-dd"
+        rows={rows}
+        onMove={onMove}
+      />,
+    )
+    const first = screen.getByRole('button', { name: /First:/ })
+    fireEvent.pointerDown(first, { pointerId: 1, clientX: 100 })
+    fireEvent.pointerMove(first, { pointerId: 1, clientX: 136 })
+    rerender(
+      <Timeline
+        start="2026-11-01"
+        end="2026-11-30"
+        dateFormat="yyyy-MM-dd"
+        rows={[rows[1]]}
+        onMove={onMove}
+      />,
+    )
+    fireEvent.lostPointerCapture(document, { pointerId: 1 })
+
+    const second = screen.getByRole('button', { name: /Second:/ })
+    fireEvent.pointerDown(second, { pointerId: 2, clientX: 100 })
+    fireEvent.pointerMove(second, { pointerId: 2, clientX: 136 })
+    expect(screen.getByRole('status')).toHaveTextContent(
+      '2026-11-07 – 2026-11-09',
+    )
+    fireEvent.pointerUp(second, { pointerId: 2, clientX: 136 })
+    expect(onMove).toHaveBeenCalledExactlyOnceWith(
+      '2',
+      '2026-11-07',
+      '2026-11-09',
+    )
+  })
   it.each(['pointerCancel', 'lostPointerCapture'] as const)(
     'discards the live preview without changing dates on %s',
     (event) => {
