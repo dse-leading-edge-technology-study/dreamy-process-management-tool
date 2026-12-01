@@ -1,0 +1,8 @@
+.targetHint {
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  border-radius: 6px;
+  color: var(--info);
+  background: var(--info-bg);
+  font-weight: 600;
+}

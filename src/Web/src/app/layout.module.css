@@ -104,7 +104,8 @@
   height: calc(100dvh - 60px);
 }
 .main {
-  padding: 24px;
+  --main-pad: 24px;
+  padding: var(--main-pad);
   display: flex;
   flex-direction: column;
   gap: 18px;
@@ -185,7 +186,7 @@
     display: none;
   }
   .main {
-    padding: 18px;
+    --main-pad: 18px;
   }
 }
 @media (max-width: 600px) {
@@ -200,7 +201,7 @@
     gap: 6px;
   }
   .main {
-    padding: 12px;
+    --main-pad: 12px;
   }
   .projectNav {
     padding-inline: 12px;

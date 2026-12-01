@@ -43,6 +43,7 @@ const ja = {
   month: '月',
   move: '移動',
   resize: '期間変更',
+  datePreview: '仮日程',
   milestone: '節目',
   statuses: {
     active: '進行中',
@@ -103,6 +104,7 @@ const en = {
   month: 'Month',
   move: 'Move',
   resize: 'Resize',
+  datePreview: 'Proposed',
   milestone: 'Milestone',
   statuses: {
     active: 'Active',

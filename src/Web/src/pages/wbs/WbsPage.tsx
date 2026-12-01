@@ -240,6 +240,23 @@ export default function WbsPage() {
                     : display.formatNumber(task.remainingEffort),
               },
               {
+                key: 'dependencies',
+                label: t('predecessors'),
+                render: (task) =>
+                  (task.dependencies ?? [])
+                    .map(
+                      (dependencyId) =>
+                        allRows.find((row) => row.id === dependencyId)?.code ??
+                        dependencyId,
+                    )
+                    .join(', '),
+              },
+              {
+                key: 'deliverables',
+                label: t('deliverables'),
+                render: (task) => (task.deliverables ?? []).join(', '),
+              },
+              {
                 key: 'warnings',
                 label: t('warning'),
                 render: (task) => (

@@ -26,6 +26,7 @@ import {
 import { filterProjects, retainAuthorizedSelection } from './model'
 import { namespace } from './messages'
 import ProjectEditor from './ProjectEditor'
+import styles from './projects.module.css'
 
 export default function ProjectsPage() {
   const { t, i18n } = useTranslation(namespace)
@@ -284,6 +285,12 @@ export default function ProjectsPage() {
           </Toolbar>
         )}
       </PageHeader>
+      {target &&
+        ['overview', 'wbs', 'processes', 'capacity'].includes(target) && (
+          <p role="status" className={styles.targetHint}>
+            {t('targetHint', { target: t(`targets.${target}`) })}
+          </p>
+        )}
       {denied && (
         <ErrorState
           title={t('denied')}

@@ -42,6 +42,24 @@ function setup(path = '/projects/project-1/processes') {
 }
 
 describe('integrated process workspace', () => {
+  it('defaults the display period to the project schedule when no period is in the URL', async () => {
+    const project = await api.get('projects', 'project-1')
+    const shift = (date: string, days: number) => {
+      const value = new Date(`${date}T00:00:00Z`)
+      value.setUTCDate(value.getUTCDate() + days)
+      return value.toISOString().slice(0, 10)
+    }
+    setup()
+    await waitFor(() =>
+      expect(screen.getByLabelText('Display start')).toHaveValue(
+        shift(project.startDate!, -7),
+      ),
+    )
+    expect(screen.getByLabelText('Display end')).toHaveValue(
+      shift(project.endDate!, 7),
+    )
+  })
+
   it('renders server apportioned effort and manual key plans without inferring provenance from baseline IDs', async () => {
     const original = await api.get('processes', 'process-1-3')
     const baseline = (

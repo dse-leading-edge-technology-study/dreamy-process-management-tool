@@ -251,6 +251,53 @@ export default function ProcessesPage() {
     )
     if (permitted.length < 2) navigate('/projects', { replace: true })
   }, [cross, projects.data, projectIds, navigate])
+  const periodInitialized = useRef(search.has('from') || search.has('to'))
+  const initialPeriod = useRef({
+    startDate: state.startDate,
+    endDate: state.endDate,
+  })
+  useEffect(() => {
+    if (periodInitialized.current) return
+    // Respect a period the user already changed before project data arrived.
+    if (
+      state.startDate !== initialPeriod.current.startDate ||
+      state.endDate !== initialPeriod.current.endDate
+    ) {
+      periodInitialized.current = true
+      return
+    }
+    const scoped = cross
+      ? (projects.data?.items ?? []).filter((item) =>
+          projectIds.includes(item.id),
+        )
+      : project.data
+        ? [project.data]
+        : []
+    if (!scoped.length) return
+    periodInitialized.current = true
+    const starts = scoped
+      .map((item) => item.startDate)
+      .filter(Boolean)
+      .sort()
+    const ends = scoped
+      .map((item) => item.endDate)
+      .filter(Boolean)
+      .sort()
+    if (!starts.length || !ends.length) return
+    // Without an explicit period, show the whole project instead of a window around today.
+    dispatch({
+      type: 'period',
+      startDate: addDays(starts[0], -7),
+      endDate: addDays(ends[ends.length - 1], 7),
+    })
+  }, [
+    cross,
+    projects.data,
+    project.data,
+    projectIds,
+    state.startDate,
+    state.endDate,
+  ])
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = collection
   const visibleRange = useCallback(
     (_start: number, end: number) => {
@@ -397,7 +444,12 @@ export default function ProcessesPage() {
                 )}
               </Button>
             )}
-            <TypeIcon size={14} aria-hidden="true" />
+            <span
+              title={type ? type.names[locale] || type.names.ja : undefined}
+              className={styles.typeIcon}
+            >
+              <TypeIcon size={10} fill="currentColor" aria-hidden="true" />
+            </span>
             <Button variant="ghost" onClick={() => toggleRow(row.id)}>
               {row.name}
             </Button>
@@ -629,7 +681,7 @@ export default function ProcessesPage() {
             ? permittedProjects
                 .map((project) => project.names[locale] || project.names.ja)
                 .join(' / ')
-            : project.data?.name
+            : project.data && (project.data.names[locale] || project.data.name)
         }
         actions={
           <>

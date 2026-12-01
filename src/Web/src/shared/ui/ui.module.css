@@ -20,6 +20,10 @@
   color: var(--primary-text);
   border-color: var(--primary);
 }
+.button[data-variant='primary']:hover:not(:disabled) {
+  background: var(--primary);
+  filter: brightness(1.1);
+}
 .button[data-variant='danger'] {
   background: var(--danger-bg);
   color: var(--danger);
@@ -215,10 +219,12 @@ textarea.input {
 }
 .pageHeader {
   position: sticky;
-  top: 0;
+  /* Stick to the scroll container's edge so content does not show through its padding. */
+  top: calc(-1 * var(--main-pad, 0px));
+  margin-top: calc(-1 * var(--main-pad, 0px));
+  padding: calc(4px + var(--main-pad, 0px)) 0 16px;
   z-index: 20;
   background: var(--bg);
-  padding: 4px 0 16px;
 }
 .pageTitle {
   display: flex;
@@ -331,6 +337,14 @@ textarea.input {
   padding: 9px 12px;
   border-bottom: 1px solid var(--border);
   vertical-align: middle;
+}
+.table td ul {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 .table tr {
   height: var(--row-height, 40px);

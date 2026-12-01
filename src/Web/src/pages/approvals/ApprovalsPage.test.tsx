@@ -97,6 +97,7 @@ it('requires the configured return reason and returns without changing canonical
   const user = userEvent.setup()
   await user.click(screen.getByRole('button', { name: 'Return' }))
   expect(await screen.findByText('Enter a reason')).toBeVisible()
+  expect(screen.getByRole('textbox', { name: 'Decision reason' })).toHaveFocus()
   await user.type(
     screen.getByRole('textbox', { name: 'Decision reason' }),
     'Revise the plan',
@@ -149,7 +150,8 @@ it('uses request reason and API user names, localized fields, and exact process 
   ).toBeInTheDocument()
   expect(await screen.findAllByText(session.user!.name)).not.toHaveLength(0)
   expect(await screen.findByRole('cell', { name: 'Start date' })).toBeVisible()
-  const target = screen.getByRole('link', { name: 'Target' })
+  const [target] = screen.getAllByRole('link', { name: /\(process-1-3\)$/ })
+  expect(screen.queryByRole('link', { name: 'Target' })).not.toBeInTheDocument()
   expect(target).toHaveAttribute(
     'href',
     '/projects/project-1/processes/process-1-3',

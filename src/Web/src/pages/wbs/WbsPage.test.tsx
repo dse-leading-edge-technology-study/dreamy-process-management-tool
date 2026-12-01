@@ -76,6 +76,65 @@ describe('WbsPage', () => {
       screen.queryByRole('textbox', { name: /課題名/ }),
     ).not.toBeInTheDocument()
   })
+  it('shows predecessor task codes and deliverables in the WBS table', async () => {
+    const api = createStubApi({
+      databaseName: `wbs-columns-${crypto.randomUUID()}`,
+    })
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    const metadata = await api.getWbsMetadata('project-1')
+    const base = {
+      ...metadata.defaults,
+      projectId: 'project-1',
+      description: '',
+      code: '',
+      parentId: null,
+      startDate: '2026-11-03',
+      endDate: '2026-11-04',
+      assigneeIds: [],
+      processIds: [],
+      comments: [],
+      progressBasis: '',
+    }
+    const predecessor = await api.create('wbs', {
+      ...base,
+      name: 'Predecessor',
+      names: { ja: '先行', en: 'Predecessor' },
+      order: 100,
+    })
+    await api.create('wbs', {
+      ...base,
+      name: 'Successor',
+      names: { ja: '後続', en: 'Successor' },
+      order: 101,
+      dependencies: [predecessor.id],
+      deliverables: ['Design document', 'Test report'],
+    })
+    const code = (await api.get('wbs', predecessor.id)).code
+    try {
+      render(
+        <MemoryRouter initialEntries={['/projects/project-1/wbs']}>
+          <QueryClientProvider client={client}>
+            <ApiProvider api={api}>
+              <Routes>
+                <Route path="/projects/:id/wbs" element={<WbsPage />} />
+              </Routes>
+            </ApiProvider>
+          </QueryClientProvider>
+        </MemoryRouter>,
+      )
+      expect(
+        await screen.findByText('Design document, Test report'),
+      ).toBeInTheDocument()
+      const deliverables = screen.getByText('Design document, Test report')
+      const cell = deliverables.closest('td') ?? deliverables
+      expect(cell.previousElementSibling).toHaveTextContent(code)
+    } finally {
+      client.clear()
+      await api.dispose()
+    }
+  })
   it('uses persisted date display preferences in the table without changing canonical dates', async () => {
     const api = createStubApi({
       databaseName: `wbs-display-${crypto.randomUUID()}`,

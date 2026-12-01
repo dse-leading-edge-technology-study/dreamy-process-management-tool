@@ -789,9 +789,19 @@ export function ChangeDialog({
               {
                 key: 'target',
                 label: t('target'),
-                render: (diff) =>
-                  processes.find((process) => process.id === diff.entityId)
-                    ?.name ?? diff.entityId,
+                render: (diff) => {
+                  const entity = (diff.after ?? diff.before) as {
+                    name?: string
+                    names?: Partial<Record<'ja' | 'en', string>>
+                  } | null
+                  return (
+                    processes.find((process) => process.id === diff.entityId)
+                      ?.name ??
+                    entity?.names?.[locale] ??
+                    entity?.name ??
+                    diff.entityId
+                  )
+                },
               },
               {
                 key: 'before',
@@ -808,6 +818,7 @@ export function ChangeDialog({
             ]}
           />
           <h3>{t('exclusions')}</h3>
+          {preview.exclusions.length === 0 && <p>{t('none')}</p>}
           <ul>
             {preview.exclusions.map((exclusion) => (
               <li key={exclusion.entityId}>

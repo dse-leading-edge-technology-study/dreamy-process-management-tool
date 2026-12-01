@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Link, useSearchParams } from 'react-router-dom'
+import { useSearchParams } from 'react-router-dom'
 import {
   ApiError,
   useApi,
@@ -39,6 +39,7 @@ function Decision({ id, onClose }: { id: string; onClose: () => void }) {
   const proposal = useEntity('changes', id)
   const [reason, setReason] = useState('')
   const [validation, setValidation] = useState(false)
+  const reasonInput = useRef<HTMLTextAreaElement>(null)
   const [confirmation, setConfirmation] = useState<'approve' | 'return' | null>(
     null,
   )
@@ -76,6 +77,7 @@ function Decision({ id, onClose }: { id: string; onClose: () => void }) {
         : proposal.data?.policy?.approveReasonRequired
     if (required && !reason.trim()) {
       setValidation(true)
+      reasonInput.current?.focus()
       return
     }
     setValidation(false)
@@ -98,21 +100,6 @@ function Decision({ id, onClose }: { id: string; onClose: () => void }) {
           <Button disabled={decision.isPending} onClick={reload}>
             {t('refresh')}
           </Button>
-          {proposal.data &&
-            [
-              ...new Set(
-                proposal.data.diffs
-                  .filter((diff) => diff.resource === 'processes')
-                  .map((diff) => diff.entityId),
-              ),
-            ].map((processId) => (
-              <Link
-                key={processId}
-                to={`/projects/${proposal.data!.projectId}/processes/${processId}`}
-              >
-                {t('target')}
-              </Link>
-            ))}
           <Button
             disabled={
               !proposal.data?.policy?.canReturn ||
@@ -165,6 +152,7 @@ function Decision({ id, onClose }: { id: string; onClose: () => void }) {
         <>
           <ProposalDetails proposal={proposal.data} />
           <TextAreaField
+            ref={reasonInput}
             label={t('decisionReason')}
             value={reason}
             onChange={setReason}

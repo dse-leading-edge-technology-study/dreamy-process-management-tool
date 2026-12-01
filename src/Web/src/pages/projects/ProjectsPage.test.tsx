@@ -53,6 +53,12 @@ function setup(
   return { api, list, query }
 }
 describe('project list controls', () => {
+  it('explains which screen will open when a navigation target is pending', async () => {
+    setup('/projects?target=wbs')
+    expect(
+      await screen.findByText('開く案件を選択してください（WBS）'),
+    ).toBeVisible()
+  })
   it('creates and reloads a project using API defaults and multiple related numbers', async () => {
     const { api } = setup()
     api.setScenario({})
