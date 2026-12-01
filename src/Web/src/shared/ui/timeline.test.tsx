@@ -102,6 +102,162 @@ describe('Timeline', () => {
     fireEvent.pointerUp(right, { pointerId: 3, clientX: -100 })
     expect(onResize).toHaveBeenLastCalledWith('1', '2026-11-03', '2026-11-03')
   })
+  it('shows the proposed position and dates while a bar is being moved', () => {
+    const onMove = vi.fn()
+    const row = {
+      id: '1',
+      label: 'Task',
+      start: '2026-11-03',
+      end: '2026-11-05',
+    }
+    const { container } = render(
+      <Timeline
+        start="2026-11-01"
+        end="2026-11-30"
+        dateFormat="yyyy-MM-dd"
+        rows={[row]}
+        onMove={onMove}
+      />,
+    )
+    const bar = screen.getByRole('button', { name: /Task:/ })
+    fireEvent.pointerDown(bar, { pointerId: 1, clientX: 100 })
+    fireEvent.pointerMove(bar, { pointerId: 1, clientX: 172 })
+
+    expect(screen.getByRole('status')).toHaveTextContent(
+      '2026-11-05 – 2026-11-07',
+    )
+    expect(container.querySelector('[data-gesture-preview]')).toHaveStyle({
+      left: '144px',
+      width: '108px',
+    })
+    expect(bar.parentElement).toHaveStyle({ left: '72px', width: '108px' })
+    expect(onMove).not.toHaveBeenCalled()
+    expect(row.start).toBe('2026-11-03')
+
+    fireEvent.pointerUp(bar, { pointerId: 1, clientX: 172 })
+    expect(onMove).toHaveBeenCalledExactlyOnceWith(
+      '1',
+      '2026-11-05',
+      '2026-11-07',
+    )
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    expect(container.querySelector('[data-gesture-preview]')).toBeNull()
+  })
+  it.each([
+    {
+      handle: 0,
+      delta: 36,
+      start: '2026-11-04',
+      end: '2026-11-05',
+      left: '108px',
+      width: '72px',
+    },
+    {
+      handle: 1,
+      delta: 72,
+      start: '2026-11-03',
+      end: '2026-11-07',
+      left: '72px',
+      width: '180px',
+    },
+    {
+      handle: 0,
+      delta: 180,
+      start: '2026-11-05',
+      end: '2026-11-05',
+      left: '144px',
+      width: '36px',
+    },
+  ])(
+    'shows the clamped proposed period while resizing handle $handle',
+    ({ handle, delta, start, end, left, width }) => {
+      const onResize = vi.fn()
+      const { container } = render(
+        <Timeline
+          start="2026-11-01"
+          end="2026-11-30"
+          dateFormat="yyyy-MM-dd"
+          rows={[
+            { id: '1', label: 'Task', start: '2026-11-03', end: '2026-11-05' },
+          ]}
+          onResize={onResize}
+        />,
+      )
+      const endpoint = screen.getAllByRole('button', { name: /期間変更/ })[
+        handle
+      ]
+      fireEvent.pointerDown(endpoint, { pointerId: 1, clientX: 100 })
+      fireEvent.pointerMove(endpoint, { pointerId: 1, clientX: 100 + delta })
+
+      expect(screen.getByRole('status')).toHaveTextContent(`${start} – ${end}`)
+      expect(container.querySelector('[data-gesture-preview]')).toHaveStyle({
+        left,
+        width,
+      })
+      expect(onResize).not.toHaveBeenCalled()
+
+      fireEvent.pointerUp(endpoint, { pointerId: 1, clientX: 100 + delta })
+      expect(onResize).toHaveBeenCalledExactlyOnceWith('1', start, end)
+      expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    },
+  )
+  it('uses the compressed calendar for the preview and the released dates', () => {
+    const onMove = vi.fn()
+    const { container } = render(
+      <Timeline
+        start="2026-11-01"
+        end="2026-11-30"
+        dateFormat="yyyy-MM-dd"
+        rows={[
+          { id: '1', label: 'Task', start: '2026-11-06', end: '2026-11-09' },
+        ]}
+        compressHolidays
+        onMove={onMove}
+      />,
+    )
+    const bar = screen.getByRole('button', { name: /Task:/ })
+    fireEvent.pointerDown(bar, { pointerId: 1, clientX: 100 })
+    fireEvent.pointerMove(bar, { pointerId: 1, clientX: 142 })
+    expect(screen.getByRole('status')).toHaveTextContent(
+      '2026-11-08 – 2026-11-11',
+    )
+    expect(container.querySelector('[data-gesture-preview]')).toHaveStyle({
+      left: '192px',
+      width: '114px',
+    })
+    fireEvent.pointerUp(bar, { pointerId: 1, clientX: 142 })
+    expect(onMove).toHaveBeenCalledExactlyOnceWith(
+      '1',
+      '2026-11-08',
+      '2026-11-11',
+    )
+  })
+  it.each(['pointerCancel', 'lostPointerCapture'] as const)(
+    'discards the live preview without changing dates on %s',
+    (event) => {
+      const onMove = vi.fn()
+      const { container } = render(
+        <Timeline
+          start="2026-11-01"
+          end="2026-11-30"
+          rows={[
+            { id: '1', label: 'Task', start: '2026-11-03', end: '2026-11-05' },
+          ]}
+          onMove={onMove}
+        />,
+      )
+      const bar = screen.getByRole('button', { name: /Task:/ })
+      fireEvent.pointerDown(bar, { pointerId: 1, clientX: 100 })
+      fireEvent.pointerMove(bar, { pointerId: 1, clientX: 136 })
+      expect(screen.getByRole('status')).toBeVisible()
+
+      fireEvent[event](bar, { pointerId: 1 })
+      expect(screen.queryByRole('status')).not.toBeInTheDocument()
+      expect(container.querySelector('[data-gesture-preview]')).toBeNull()
+      fireEvent.pointerUp(bar, { pointerId: 1, clientX: 136 })
+      expect(onMove).not.toHaveBeenCalled()
+    },
+  )
   it('ignores stationary or cancelled gestures and keeps protected bars selectable', () => {
     const onMove = vi.fn(),
       onRowClick = vi.fn(),
