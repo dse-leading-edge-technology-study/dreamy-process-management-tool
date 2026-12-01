@@ -201,7 +201,10 @@ export function Timeline({
       if (mode === 'start')
         return {
           delta,
-          start: addDays(rowStart, Math.min(delta, daysBetween(rowStart, rowEnd))),
+          start: addDays(
+            rowStart,
+            Math.min(delta, daysBetween(rowStart, rowEnd)),
+          ),
           end: rowEnd,
         }
       return {
