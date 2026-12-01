@@ -47,6 +47,24 @@
 .hidden {
   display: none;
 }
+/* Keep list rows at the Gantt row height (40px) so both panes stay aligned. */
+.pane table th {
+  height: 40px;
+  padding-block: 0;
+}
+.pane table td {
+  padding-block: 2px;
+  white-space: nowrap;
+}
+.pane table td button {
+  min-height: 30px;
+  height: 30px;
+  padding-block: 2px;
+  vertical-align: middle;
+}
+.pane table td input {
+  vertical-align: middle;
+}
 .form {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -90,6 +108,11 @@
 }
 .treeName button {
   flex-shrink: 0;
+}
+.typeIcon {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--color-text-muted, #64748b);
 }
 .rowActions {
   display: flex;

@@ -216,7 +216,10 @@ export function Timeline({
     <div
       ref={container}
       className={styles.viewport}
-      style={{ height }}
+      // Shrink to the rows so short plans do not leave a large blank area.
+      style={{
+        height: Math.min(height, 40 + rowVirtualizer.getTotalSize() + 18),
+      }}
       role="region"
       aria-label={t('timeline')}
       tabIndex={0}

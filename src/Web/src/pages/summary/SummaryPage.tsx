@@ -304,7 +304,9 @@ export default function SummaryPage() {
                   {metric.value === null
                     ? '—'
                     : display.formatNumber(metric.value)}
-                  {metric.unit && <small> {metric.unit}</small>}
+                  {metric.value !== null && metric.unit && (
+                    <small> {metric.unit}</small>
+                  )}
                 </dd>
               </div>
             ))}
@@ -397,7 +399,7 @@ export default function SummaryPage() {
                   },
                   {
                     key: 'dueDate',
-                    label: t('end'),
+                    label: t('dueDate'),
                     render: (item) => {
                       const date = item.record
                         ? item.record.dueDate
