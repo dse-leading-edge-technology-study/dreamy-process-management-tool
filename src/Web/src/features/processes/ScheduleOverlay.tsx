@@ -206,7 +206,7 @@ export function ScheduleOverlay({
               sourceDirection !== targetSide &&
               (entryX - exitX) * sourceDirection >= 0
             // Route overlapping endpoints through the gap between rows.
-            const gapY = y1 + (y2 > y1 ? rowHeight / 2 : -rowHeight / 2)
+            const gapY = y2 - (y2 > y1 ? rowHeight / 2 : -rowHeight / 2)
             const path = direct
               ? `M${x1},${y1} H${exitX} V${y2} H${x2}`
               : `M${x1},${y1} H${exitX} V${gapY} H${entryX} V${y2} H${x2}`
