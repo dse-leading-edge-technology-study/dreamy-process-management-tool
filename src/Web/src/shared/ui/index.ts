@@ -30,5 +30,6 @@ export type {
   TimelineProps,
   TimelineRow,
   TimelineMilestone,
+  TimelineGesturePreview,
   TimelineScale,
 } from './Timeline'

@@ -1,6 +1,6 @@
 import { useId } from 'react'
 import type { Process, Version, Change, PlanDraft } from '../../shared/api'
-import type { TimelineRow } from '../../shared/ui'
+import type { TimelineGesturePreview, TimelineRow } from '../../shared/ui'
 import { addDays } from '../../shared/lib/dateOnly'
 import styles from './processes.module.css'
 
@@ -14,6 +14,7 @@ export function ScheduleOverlay({
   drafts,
   today,
   showDependencies,
+  gesturePreview,
   plans = [],
   showKeyPlans = false,
 }: {
@@ -26,6 +27,7 @@ export function ScheduleOverlay({
   drafts: Change[]
   today: string
   showDependencies: boolean
+  gesturePreview?: TimelineGesturePreview | null
   plans?: PlanDraft[]
   showKeyPlans?: boolean
 }) {
@@ -188,13 +190,19 @@ export function ScheduleOverlay({
               )?.type ?? 'FS'
             const sourceStart = type === 'SS' || type === 'SF'
             const targetFinish = type === 'FF' || type === 'SF'
+            const sourcePreview =
+              gesturePreview?.id === predecessorId ? gesturePreview : null
+            const targetPreview =
+              gesturePreview?.id === process.id ? gesturePreview : null
             const x1 = position(
               sourceStart
-                ? predecessor.startDate
-                : addDays(predecessor.endDate, 1),
+                ? (sourcePreview?.start ?? predecessor.startDate)
+                : addDays(sourcePreview?.end ?? predecessor.endDate, 1),
             )
             const x2 = position(
-              targetFinish ? addDays(process.endDate, 1) : process.startDate,
+              targetFinish
+                ? addDays(targetPreview?.end ?? process.endDate, 1)
+                : (targetPreview?.start ?? process.startDate),
             )
             const y1 = predecessorIndex * rowHeight + rowHeight / 2,
               y2 = y + rowHeight / 2

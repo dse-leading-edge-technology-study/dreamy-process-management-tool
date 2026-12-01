@@ -37,6 +37,11 @@ export interface TimelineMilestone {
   date: DateOnly
   label: string
 }
+export interface TimelineGesturePreview {
+  id: string
+  start: DateOnly
+  end: DateOnly
+}
 export interface TimelineProps {
   rows: readonly TimelineRow[]
   start: DateOnly
@@ -63,6 +68,7 @@ export interface TimelineProps {
     position: (date: DateOnly) => number
     rowHeight: number
     width: number
+    gesturePreview: TimelineGesturePreview | null
   }) => ReactNode
 }
 export function Timeline({
@@ -96,11 +102,8 @@ export function Timeline({
   const container = useRef<HTMLDivElement>(null)
   const suppressClick = useRef<string | null>(null)
   const activeGesture = useRef<(() => void) | null>(null)
-  const [gesturePreview, setGesturePreview] = useState<{
-    id: string
-    start: DateOnly
-    end: DateOnly
-  } | null>(null)
+  const [gesturePreview, setGesturePreview] =
+    useState<TimelineGesturePreview | null>(null)
   const length = daysBetween(start, end) + 1
   const dayWidth = scale === 'day' ? 36 : scale === 'week' ? 18 : 8
   const holidaySet = new Set(holidays)
@@ -331,7 +334,13 @@ export function Timeline({
         >
           {renderOverlay && (
             <div className={styles.featureOverlay} style={{ left: 240, width }}>
-              {renderOverlay({ rows, position, rowHeight: 40, width })}
+              {renderOverlay({
+                rows,
+                position,
+                rowHeight: 40,
+                width,
+                gesturePreview,
+              })}
             </div>
           )}
           {rowVirtualizer.getVirtualItems().map((item) => {
