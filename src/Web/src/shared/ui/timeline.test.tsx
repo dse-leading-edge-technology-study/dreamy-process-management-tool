@@ -195,6 +195,32 @@ describe('Timeline', () => {
     )
     expect(screen.getByRole('button', { name: /Wide task:/ })).toBeVisible()
   })
+  it('keeps compressed holiday dates available without overlapping day labels', () => {
+    const props = {
+      start: '2026-11-06',
+      end: '2026-11-11',
+      rows: [],
+      dateFormat: 'yyyy-MM-dd' as const,
+      holidays: ['2026-11-10'],
+    }
+    const { rerender } = render(<Timeline {...props} compressHolidays />)
+
+    expect(screen.getByTitle('2026-11-06')).not.toHaveStyle({ fontSize: '0px' })
+    for (const date of ['2026-11-07', '2026-11-08', '2026-11-10']) {
+      const holiday = screen.getByTitle(date)
+      expect(holiday).toHaveTextContent(date.slice(5))
+      expect(holiday).toHaveStyle({ fontSize: '0px' })
+    }
+    expect(screen.getByTitle('2026-11-09')).not.toHaveStyle({ fontSize: '0px' })
+
+    rerender(<Timeline {...props} />)
+    expect(screen.getByTitle('2026-11-07')).not.toHaveStyle({ fontSize: '0px' })
+
+    rerender(
+      <Timeline {...props} scale="week" weekStartsOn={0} compressHolidays />,
+    )
+    expect(screen.getByTitle('2026-11-08')).not.toHaveStyle({ fontSize: '0px' })
+  })
   it('clamps keyboard endpoint proposals and handles empty ranges', () => {
     const onResize = vi.fn(),
       onMove = vi.fn()
