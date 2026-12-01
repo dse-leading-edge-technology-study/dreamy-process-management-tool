@@ -14,11 +14,14 @@ afterEach(async () => {
   for (const api of clients.splice(0)) await api.dispose()
 })
 describe('alerts controls', () => {
-  it('offers named target processes from subsequent authorized pages', async () => {
+  it('offers deleted target processes from subsequent authorized pages', async () => {
     const api = createStubApi({ databaseName: crypto.randomUUID() })
     clients.push(api)
     const processes = await api.list('processes')
-    const target = processes.items[1]
+    const target = {
+      ...processes.items[1],
+      deletedAt: '2026-01-01T00:00:00.000Z',
+    }
     const original = api.list.bind(api)
     const list = vi
       .spyOn(api, 'list')
@@ -47,6 +50,11 @@ describe('alerts controls', () => {
     await screen.findByRole('option', {
       name: `${target.code} — ${target.names.ja}`,
     })
+    expect(list).toHaveBeenCalledWith(
+      'processes',
+      expect.objectContaining({ includeDeleted: true }),
+      expect.anything(),
+    )
     const user = userEvent.setup()
     await user.selectOptions(screen.getByLabelText('対象工程'), target.id)
     await user.click(screen.getByRole('button', { name: '絞り込む' }))

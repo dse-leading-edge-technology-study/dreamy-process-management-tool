@@ -71,7 +71,8 @@ export default function AlertsPage() {
   ]
   const processes = useQuery({
     queryKey: ['workspace', 'alert-processes'],
-    queryFn: ({ signal }) => collectAll(api, 'processes', {}, signal),
+    queryFn: ({ signal }) =>
+      collectAll(api, 'processes', { includeDeleted: true }, signal),
   })
   const session = useSession()
   const userNames = new Map(
