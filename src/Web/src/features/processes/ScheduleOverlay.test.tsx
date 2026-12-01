@@ -54,8 +54,9 @@ function expectConnection(
   dayWidth: number,
   type: DependencyType,
   reverseRows: boolean,
+  includeIntermediate = false,
 ) {
-  const [first, second] = seedData().processes.slice(1, 3)
+  const [first, second, third] = seedData().processes.slice(1, 4)
   const predecessor: Process = {
     ...first,
     startDate: '2026-11-08',
@@ -72,9 +73,17 @@ function expectConnection(
     dependencyLinks:
       type === 'FS' ? undefined : [{ processId: predecessor.id, type, lag: 0 }],
   }
+  const intermediate: Process = {
+    ...third,
+    startDate: '2026-11-09',
+    endDate: '2026-11-10',
+    dependencies: [],
+    dependencyLinks: [],
+  }
+  const between = includeIntermediate ? [intermediate] : []
   const processes = reverseRows
-    ? [successor, predecessor]
-    : [predecessor, successor]
+    ? [successor, ...between, predecessor]
+    : [predecessor, ...between, successor]
   const rows = processes.map((process) => ({
     id: process.id,
     label: process.name,
@@ -148,5 +157,10 @@ describe('schedule dependency arrows', () => {
       for (const reverseRows of [false, true])
         expectConnection(0, 36, type, reverseRows)
     },
+  )
+
+  it.each([false, true])(
+    'avoids an intervening task when the row order is reversed: %s',
+    (reverseRows) => expectConnection(0, 36, 'FS', reverseRows, true),
   )
 })
