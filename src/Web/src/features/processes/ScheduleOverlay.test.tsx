@@ -1,8 +1,9 @@
-import { render } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { fireEvent, render, screen } from '@testing-library/react'
+import { describe, expect, it, vi } from 'vitest'
 import type { Process } from '../../shared/api'
 import { seedData } from '../../shared/api/seed'
 import { addDays, daysBetween } from '../../shared/lib/dateOnly'
+import { Timeline } from '../../shared/ui'
 import { ScheduleOverlay } from './ScheduleOverlay'
 
 type Point = { x: number; y: number }
@@ -47,6 +48,81 @@ function crossesInterior(from: Point, to: Point, box: Box): boolean {
         Math.min(Math.max(from.x, to.x), box.right)
     )
   throw new Error('Dependency lines must be orthogonal')
+}
+
+function interactiveTimeline(type: DependencyType, compressHolidays = false) {
+  const [first, second, third] = seedData().processes.slice(1, 4)
+  const processes: Process[] = [
+    {
+      ...first,
+      name: 'Predecessor',
+      startDate: '2026-11-03',
+      endDate: '2026-11-05',
+      dependencies: [],
+      actualStartDate: null,
+      actualEndDate: null,
+    },
+    {
+      ...second,
+      name: 'Moving',
+      startDate: '2026-11-06',
+      endDate: '2026-11-09',
+      dependencies: [first.id],
+      dependencyLinks: [{ processId: first.id, type, lag: 0 }],
+      actualStartDate: null,
+      actualEndDate: null,
+    },
+    {
+      ...third,
+      name: 'Successor',
+      startDate: '2026-11-10',
+      endDate: '2026-11-12',
+      dependencies: [second.id],
+      dependencyLinks: [{ processId: second.id, type, lag: 0 }],
+      actualStartDate: null,
+      actualEndDate: null,
+    },
+  ]
+  const rows = processes.map((process) => ({
+    id: process.id,
+    label: process.name,
+    start: process.startDate,
+    end: process.endDate,
+  }))
+  const onMove = vi.fn()
+  const onResize = vi.fn()
+  const { container } = render(
+    <Timeline
+      rows={rows}
+      start="2026-11-01"
+      end="2026-11-30"
+      compressHolidays={compressHolidays}
+      onMove={onMove}
+      onResize={onResize}
+      renderOverlay={(context) => (
+        <ScheduleOverlay
+          {...context}
+          processes={processes}
+          drafts={[]}
+          today="2026-11-30"
+          showDependencies
+        />
+      )}
+    />,
+  )
+  const paths = () =>
+    Array.from(container.querySelectorAll('path[marker-end]'), (path) =>
+      pathPoints(path.getAttribute('d') ?? ''),
+    )
+  const previewEdges = () => {
+    const preview = container.querySelector<HTMLElement>(
+      '[data-gesture-preview]',
+    )
+    expect(preview).not.toBeNull()
+    const left = Number.parseFloat(preview!.style.left)
+    return { left, right: left + Number.parseFloat(preview!.style.width) }
+  }
+  return { container, onMove, onResize, paths, previewEdges, processes }
 }
 
 function expectConnection(
@@ -162,5 +238,71 @@ describe('schedule dependency arrows', () => {
   it.each([false, true])(
     'avoids an intervening task when the row order is reversed: %s',
     (reverseRows) => expectConnection(0, 36, 'FS', reverseRows, true),
+  )
+
+  it.each([
+    { type: 'FS', compressed: false },
+    { type: 'SS', compressed: true },
+    { type: 'FF', compressed: false },
+    { type: 'SF', compressed: true },
+  ] as const)(
+    'follows a moving bar at both $type dependency endpoints',
+    ({ type, compressed }) => {
+      const { onMove, paths, previewEdges, processes } = interactiveTimeline(
+        type,
+        compressed,
+      )
+      const originalPaths = paths()
+      expect(originalPaths).toHaveLength(2)
+      const bar = screen.getByRole('button', { name: /Moving:/ })
+      fireEvent.pointerDown(bar, { pointerId: 1, clientX: 100 })
+
+      for (const clientX of [142, 214]) {
+        fireEvent.pointerMove(bar, { pointerId: 1, clientX })
+        const { left, right } = previewEdges()
+        const [incoming, outgoing] = paths()
+        expect(incoming.at(-1)).toEqual({
+          x: type === 'FF' || type === 'SF' ? right : left,
+          y: 60,
+        })
+        expect(outgoing[0]).toEqual({
+          x: type === 'SS' || type === 'SF' ? left : right,
+          y: 60,
+        })
+        expect(incoming[0]).toEqual(originalPaths[0][0])
+        expect(outgoing.at(-1)).toEqual(originalPaths[1].at(-1))
+      }
+      expect(processes[1].startDate).toBe('2026-11-06')
+      expect(onMove).not.toHaveBeenCalled()
+
+      fireEvent.pointerCancel(bar, { pointerId: 1 })
+      expect(paths()).toEqual(originalPaths)
+      expect(onMove).not.toHaveBeenCalled()
+    },
+  )
+
+  it.each([0, 1])(
+    'follows a resized bar and restores committed arrows on release: handle %s',
+    (handle) => {
+      const { onResize, paths, previewEdges, processes } =
+        interactiveTimeline('FS')
+      const originalPaths = paths()
+      const endpoint = screen.getAllByRole('button', { name: /期間変更: Moving/ })[
+        handle
+      ]
+      fireEvent.pointerDown(endpoint, { pointerId: 1, clientX: 100 })
+      fireEvent.pointerMove(endpoint, { pointerId: 1, clientX: 172 })
+
+      const { left, right } = previewEdges()
+      const [incoming, outgoing] = paths()
+      expect(incoming.at(-1)).toEqual({ x: left, y: 60 })
+      expect(outgoing[0]).toEqual({ x: right, y: 60 })
+      expect(onResize).not.toHaveBeenCalled()
+
+      fireEvent.pointerUp(endpoint, { pointerId: 1, clientX: 172 })
+      expect(onResize).toHaveBeenCalledOnce()
+      expect(processes[1].startDate).toBe('2026-11-06')
+      expect(paths()).toEqual(originalPaths)
+    },
   )
 })
