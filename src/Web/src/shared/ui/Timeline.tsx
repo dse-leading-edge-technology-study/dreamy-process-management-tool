@@ -184,6 +184,7 @@ export function Timeline({
     event.preventDefault()
     event.stopPropagation()
     const element = event.currentTarget
+    const ownerDocument = element.ownerDocument
     const initial = event.clientX
     const pointerId = event.pointerId
     const datesAt = (clientX: number) => {
@@ -217,7 +218,7 @@ export function Timeline({
       element.removeEventListener('pointermove', move)
       element.removeEventListener('pointerup', finish)
       element.removeEventListener('pointercancel', cancel)
-      element.removeEventListener('lostpointercapture', cancel)
+      ownerDocument.removeEventListener('lostpointercapture', loseCapture, true)
       activeGesture.current = null
       if (element.hasPointerCapture(pointerId))
         element.releasePointerCapture(pointerId)
@@ -246,13 +247,17 @@ export function Timeline({
       cleanup()
       setGesturePreview(null)
     }
+    const loseCapture = (pointer: globalThis.PointerEvent) => {
+      if (pointer.target === element || pointer.target === ownerDocument)
+        cancel(pointer)
+    }
     element.setPointerCapture(pointerId)
     activeGesture.current = cleanup
     setGesturePreview({ id: row.id, start: rowStart, end: rowEnd })
     element.addEventListener('pointermove', move)
     element.addEventListener('pointerup', finish)
     element.addEventListener('pointercancel', cancel)
-    element.addEventListener('lostpointercapture', cancel)
+    ownerDocument.addEventListener('lostpointercapture', loseCapture, true)
   }
   if (length <= 0) return <div role="status">{t('empty')}</div>
   return (
