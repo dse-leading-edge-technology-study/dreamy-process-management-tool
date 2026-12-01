@@ -249,7 +249,15 @@ export function Timeline({
                   className={styles.axisDay}
                   data-holiday={day.holiday}
                   key={day.date}
-                  style={{ left: offsets[item.index], width: item.size }}
+                  style={{
+                    left: offsets[item.index],
+                    width: item.size,
+                    // Keep the date in the tooltip and accessibility tree when the cell is too narrow.
+                    fontSize:
+                      scale === 'day' && compressHolidays && day.holiday
+                        ? 0
+                        : undefined,
+                  }}
                   title={displayDate(day.date)}
                 >
                   {showLabel &&
