@@ -186,22 +186,34 @@ export function ScheduleOverlay({
               process.dependencyLinks?.find(
                 (link) => link.processId === predecessorId,
               )?.type ?? 'FS'
+            const sourceStart = type === 'SS' || type === 'SF'
+            const targetFinish = type === 'FF' || type === 'SF'
             const x1 = position(
-              type === 'SS' || type === 'SF'
+              sourceStart
                 ? predecessor.startDate
                 : addDays(predecessor.endDate, 1),
             )
             const x2 = position(
-              type === 'FF' || type === 'SF'
-                ? addDays(process.endDate, 1)
-                : process.startDate,
+              targetFinish ? addDays(process.endDate, 1) : process.startDate,
             )
             const y1 = predecessorIndex * rowHeight + rowHeight / 2,
               y2 = y + rowHeight / 2
+            const sourceDirection = sourceStart ? -1 : 1
+            const targetSide = targetFinish ? 1 : -1
+            const exitX = x1 + sourceDirection * 10
+            const entryX = x2 + targetSide * 10
+            const direct =
+              sourceDirection !== targetSide &&
+              (entryX - exitX) * sourceDirection >= 0
+            // Route overlapping endpoints through the gap between rows.
+            const gapY = y1 + (y2 > y1 ? rowHeight / 2 : -rowHeight / 2)
+            const path = direct
+              ? `M${x1},${y1} H${exitX} V${y2} H${x2}`
+              : `M${x1},${y1} H${exitX} V${gapY} H${entryX} V${y2} H${x2}`
             result.push(
               <path
                 key={`${predecessorId}-${process.id}`}
-                d={`M${x1},${y1} H${x1 + 10} V${y2} H${x2}`}
+                d={path}
                 markerEnd={`url(#${markerId})`}
               />,
             )
