@@ -1,6 +1,7 @@
 import {
   useEffect,
   useRef,
+  useState,
   type CSSProperties,
   type PointerEvent,
   type ReactNode,
@@ -94,6 +95,12 @@ export function Timeline({
       : formatDateOnly(value, locale)
   const container = useRef<HTMLDivElement>(null)
   const suppressClick = useRef<string | null>(null)
+  const activeGesture = useRef<(() => void) | null>(null)
+  const [gesturePreview, setGesturePreview] = useState<{
+    id: string
+    start: DateOnly
+    end: DateOnly
+  } | null>(null)
   const length = daysBetween(start, end) + 1
   const dayWidth = scale === 'day' ? 36 : scale === 'week' ? 18 : 8
   const holidaySet = new Set(holidays)
@@ -143,6 +150,7 @@ export function Timeline({
     if (scrollTop !== undefined && element.scrollTop !== scrollTop)
       element.scrollTop = scrollTop
   }, [scrollLeft, scrollTop])
+  useEffect(() => () => activeGesture.current?.(), [])
   const position = (date: DateOnly) => {
     const index = daysBetween(start, date)
     if (index < 0) return index * dayWidth
@@ -164,6 +172,7 @@ export function Timeline({
   ) => {
     suppressClick.current = null
     if (
+      activeGesture.current ||
       row.disabled ||
       !row.start ||
       !row.end ||
@@ -176,40 +185,71 @@ export function Timeline({
     event.stopPropagation()
     const element = event.currentTarget
     const initial = event.clientX
-    element.setPointerCapture(event.pointerId)
-    const finish = (up: globalThis.PointerEvent) => {
-      element.removeEventListener('pointerup', finish)
-      element.removeEventListener('pointercancel', cancel)
-      if (element.hasPointerCapture(up.pointerId))
-        element.releasePointerCapture(up.pointerId)
+    const pointerId = event.pointerId
+    const datesAt = (clientX: number) => {
       const anchor = mode === 'end' ? rowEnd : rowStart
       const delta = daysBetween(
         anchor,
-        dateAt(position(anchor) + up.clientX - initial),
+        dateAt(position(anchor) + clientX - initial),
       )
-      if (!delta) return
-      if (mode === 'move') suppressClick.current = row.id
       if (mode === 'move')
-        onMove?.(row.id, addDays(rowStart, delta), addDays(rowEnd, delta))
-      else if (mode === 'start')
-        onResize?.(
-          row.id,
-          addDays(rowStart, Math.min(delta, daysBetween(rowStart, rowEnd))),
-          rowEnd,
-        )
-      else
-        onResize?.(
-          row.id,
-          rowStart,
-          addDays(rowEnd, Math.max(delta, -daysBetween(rowStart, rowEnd))),
-        )
+        return {
+          delta,
+          start: addDays(rowStart, delta),
+          end: addDays(rowEnd, delta),
+        }
+      if (mode === 'start')
+        return {
+          delta,
+          start: addDays(rowStart, Math.min(delta, daysBetween(rowStart, rowEnd))),
+          end: rowEnd,
+        }
+      return {
+        delta,
+        start: rowStart,
+        end: addDays(rowEnd, Math.max(delta, -daysBetween(rowStart, rowEnd))),
+      }
     }
-    const cancel = () => {
+    const cleanup = () => {
+      element.removeEventListener('pointermove', move)
       element.removeEventListener('pointerup', finish)
       element.removeEventListener('pointercancel', cancel)
+      element.removeEventListener('lostpointercapture', cancel)
+      activeGesture.current = null
+      if (element.hasPointerCapture(pointerId))
+        element.releasePointerCapture(pointerId)
     }
+    const move = (pointer: globalThis.PointerEvent) => {
+      if (pointer.pointerId !== pointerId) return
+      const { start, end } = datesAt(pointer.clientX)
+      setGesturePreview((current) =>
+        current?.id === row.id && current.start === start && current.end === end
+          ? current
+          : { id: row.id, start, end },
+      )
+    }
+    const finish = (up: globalThis.PointerEvent) => {
+      if (up.pointerId !== pointerId) return
+      const { delta, start, end } = datesAt(up.clientX)
+      cleanup()
+      setGesturePreview(null)
+      if (!delta) return
+      if (mode === 'move') suppressClick.current = row.id
+      if (mode === 'move') onMove?.(row.id, start, end)
+      else onResize?.(row.id, start, end)
+    }
+    const cancel = (pointer: globalThis.PointerEvent) => {
+      if (pointer.pointerId !== pointerId) return
+      cleanup()
+      setGesturePreview(null)
+    }
+    element.setPointerCapture(pointerId)
+    activeGesture.current = cleanup
+    setGesturePreview({ id: row.id, start: rowStart, end: rowEnd })
+    element.addEventListener('pointermove', move)
     element.addEventListener('pointerup', finish)
     element.addEventListener('pointercancel', cancel)
+    element.addEventListener('lostpointercapture', cancel)
   }
   if (length <= 0) return <div role="status">{t('empty')}</div>
   return (
@@ -294,6 +334,14 @@ export function Timeline({
             const right = rowEnd
               ? Math.min(width, position(addDays(rowEnd, 1)))
               : 0
+            const preview =
+              gesturePreview?.id === row.id ? gesturePreview : null
+            const previewLeft = preview
+              ? Math.max(0, position(preview.start))
+              : 0
+            const previewRight = preview
+              ? Math.min(width, position(addDays(preview.end, 1)))
+              : 0
             const selected = selectedIds.includes(row.id)
             return (
               <div
@@ -322,17 +370,25 @@ export function Timeline({
                       }
                     />
                   )}
-                  {row.group ? (
-                    <strong title={row.label}>{row.label}</strong>
-                  ) : (
-                    <button
-                      onClick={() => onRowClick?.(row)}
-                      disabled={!onRowClick}
-                      title={row.label}
-                    >
-                      {row.label}
-                    </button>
-                  )}
+                  <div className={styles.labelText}>
+                    {row.group ? (
+                      <strong title={row.label}>{row.label}</strong>
+                    ) : (
+                      <button
+                        onClick={() => onRowClick?.(row)}
+                        disabled={!onRowClick}
+                        title={row.label}
+                      >
+                        {row.label}
+                      </button>
+                    )}
+                    {preview && (
+                      <span className={styles.gestureDates} role="status">
+                        {t('datePreview')}: {displayDate(preview.start)} –{' '}
+                        {displayDate(preview.end)}
+                      </span>
+                    )}
+                  </div>
                 </div>
                 <div className={styles.track} style={{ width }}>
                   {axisVirtualizer
@@ -352,6 +408,7 @@ export function Timeline({
                     <div
                       className={styles.bar}
                       data-status={row.status}
+                      data-gesture-active={Boolean(preview)}
                       style={{
                         left,
                         width: right - left,
@@ -402,6 +459,7 @@ export function Timeline({
                       )}
                       <button
                         className={styles.barLabel}
+                        data-movable={Boolean(onMove && !row.disabled)}
                         aria-label={`${row.label}: ${displayDate(rowStart)} – ${displayDate(rowEnd)}`}
                         onClick={() => {
                           if (suppressClick.current === row.id) {
@@ -466,6 +524,17 @@ export function Timeline({
                         />
                       )}
                     </div>
+                  )}
+                  {preview && previewRight > previewLeft && (
+                    <div
+                      className={styles.gesturePreview}
+                      data-gesture-preview
+                      aria-hidden="true"
+                      style={{
+                        left: previewLeft,
+                        width: previewRight - previewLeft,
+                      }}
+                    />
                   )}
                   {milestones
                     .filter(

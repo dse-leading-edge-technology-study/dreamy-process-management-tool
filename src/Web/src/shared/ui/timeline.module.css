@@ -109,6 +109,18 @@
 .label button:disabled {
   opacity: 1;
 }
+.labelText {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+}
+.gestureDates {
+  color: var(--text);
+  font-size: 0.68rem;
+  line-height: 1.15;
+  white-space: nowrap;
+}
 .track {
   position: relative;
   overflow: hidden;
@@ -135,6 +147,20 @@
   background: var(--success);
   color: var(--surface);
 }
+.bar[data-gesture-active='true'] {
+  opacity: 0.35;
+}
+.gesturePreview {
+  position: absolute;
+  top: 7px;
+  height: 26px;
+  border: 2px dashed var(--primary);
+  border-radius: 4px;
+  background: var(--selected);
+  opacity: 0.85;
+  pointer-events: none;
+  z-index: 1;
+}
 .barLabel {
   color: inherit;
   background: none;
@@ -147,8 +173,14 @@
   min-width: 0;
   text-align: left;
   font-size: 0.8rem;
-  cursor: grab;
+  cursor: pointer;
   touch-action: pan-y;
+}
+.barLabel[data-movable='true'] {
+  cursor: grab;
+}
+.bar[data-gesture-active='true'] .barLabel[data-movable='true'] {
+  cursor: grabbing;
 }
 .handle {
   width: 8px;
