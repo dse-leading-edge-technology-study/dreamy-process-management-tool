@@ -159,7 +159,11 @@ function VersionsWorkspace({ projectId }: { projectId: string }) {
     <>
       <PageHeader
         title={t('title')}
-        subtitle={project.data?.name}
+        subtitle={
+          project.data &&
+          (project.data.names[i18n.language === 'en' ? 'en' : 'ja'] ||
+            project.data.name)
+        }
         actions={<Button onClick={reload}>{t('refresh')}</Button>}
       >
         <Toolbar>

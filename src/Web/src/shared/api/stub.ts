@@ -1848,7 +1848,8 @@ class PersistentWorkspaceApi implements StubApi {
         await this.syncWbsProcesses(null, entity as ResourceMap['wbs'])
         await this.reconcileWbs((entity as ResourceMap['wbs']).projectId)
       }
-      await this.record(resource, entity)
+      if (!['activities', 'alerts'].includes(resource))
+        await this.record(resource, entity)
       return resource === 'projects' ||
         resource === 'wbs' ||
         resource === 'processes'

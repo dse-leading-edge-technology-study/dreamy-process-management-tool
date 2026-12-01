@@ -57,6 +57,18 @@ async function preview() {
   )
 }
 describe('schedule change approval dialog', () => {
+  it('names dependent processes outside the selection and shows empty exclusions', async () => {
+    setup()
+    await preview()
+    expect(screen.getAllByRole('cell', { name: 'Testing' })).not.toHaveLength(0)
+    expect(
+      screen.queryByRole('cell', { name: 'process-1-4' }),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByRole('heading', { name: 'Excluded processes & stop reasons' })
+        .nextElementSibling,
+    ).toHaveTextContent('None')
+  })
   it('previews and submits due-date bulk changes without directly changing canonical dates', async () => {
     const { accepted } = setup()
     await userEvent.click(screen.getByLabelText('Change method'))

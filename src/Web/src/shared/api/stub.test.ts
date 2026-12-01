@@ -592,6 +592,26 @@ describe('configured WBS and generation behavior', () => {
 })
 
 describe('persistent workspace adapter', () => {
+  it('records a project view without adding an edit or a version', async () => {
+    const api = client()
+    const count = async () => ({
+      edited: (await api.list('activities', { limit: 1000 })).items.filter(
+        (item) => item.kind === 'edited',
+      ).length,
+      versions: (await api.list('versions', { limit: 1000 })).items.length,
+    })
+    const before = await count()
+    await api.create('activities', {
+      userId: 'user-local',
+      projectId: 'project-1',
+      entityId: 'project-1',
+      resource: 'projects',
+      kind: 'viewed',
+      title: 'Viewed project',
+      draft: null,
+    })
+    expect(await count()).toEqual(before)
+  })
   it('persists real edits, guards versions, restores deletion and preserves zero/null', async () => {
     const name = crypto.randomUUID()
     const api = client(name)

@@ -681,7 +681,7 @@ export default function ProcessesPage() {
             ? permittedProjects
                 .map((project) => project.names[locale] || project.names.ja)
                 .join(' / ')
-            : project.data?.name
+            : project.data && (project.data.names[locale] || project.data.name)
         }
         actions={
           <>

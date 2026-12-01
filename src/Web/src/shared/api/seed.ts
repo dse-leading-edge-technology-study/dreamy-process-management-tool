@@ -192,6 +192,9 @@ export function seedData(): SeedData {
         en: n === 2 ? 'Capacity exceeded' : 'Schedule review',
       },
       notificationStatus: n === 3 ? 'failed' : 'sent',
+      condition: n === 2 ? '負荷率 > 100%' : '完了予定日 < 本日',
+      recipientIds: [syntheticUser.id],
+      occurredAt: `2026-11-2${n}T00:00:00.000Z`,
     })
     data.versions.push({
       ...named(`version-${n}-1`, '初期計画', 'Initial plan'),
@@ -453,13 +456,18 @@ export function seedData(): SeedData {
       projectId: 'project-1',
       kind: 'export',
       status: status as ResourceMap['jobs']['status'],
-      name: 'Project output',
+      name: '案件一覧出力',
       format: 'csv',
       progress: status === 'completed' ? 100 : 0,
       rows: [],
+      rowCount: status === 'completed' ? 1 : 0,
+      createdAt: now,
+      completedAt: status === 'completed' || status === 'failed' ? now : null,
       errors: status === 'failed' ? ['output-failed'] : [],
       content:
-        status === 'completed' ? 'code,name\nPJ-2026-001,精密設備更新' : null,
+        status === 'completed'
+          ? 'code,name\nPJ-2026-001,東工場 生産ライン更新'
+          : null,
       fileName: 'project.csv',
       mediaType: 'text/csv',
       scanStatus: 'clean',

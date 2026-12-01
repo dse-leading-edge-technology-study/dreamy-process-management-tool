@@ -160,10 +160,10 @@ export default function MyWorkPage() {
             columns={[
               {
                 key: 'name',
-                label: t('name'),
+                label: t('projectName'),
                 render: (project) => project.names[locale] || project.names.ja,
               },
-              { key: 'code', label: t('project') },
+              { key: 'code', label: t('projectCode') },
             ]}
             rows={assigned}
             rowKey={(project) => project.id}

@@ -41,7 +41,11 @@ export default function AlertsPage() {
   const [status, setStatus] = useState<Alert['status']>('acknowledged')
   const api = useApi(),
     queryClient = useQueryClient()
-  const alerts = useCollection('alerts', alertFilters(params, cursors.at(-1)))
+  const display = useDisplayPreferences()
+  const alerts = useCollection(
+    'alerts',
+    alertFilters(params, cursors.at(-1), display.timeZone),
+  )
   const definitions = useQuery({
     queryKey: ['workspace', 'master-definitions'],
     queryFn: () => api.getMasterDefinitions(),
@@ -66,8 +70,14 @@ export default function AlertsPage() {
     ...[...typeLabels].map(([value, label]) => ({ value, label })),
   ]
   const processes = useCollection('processes', { limit: 1000 })
-  const session = useSession(),
-    display = useDisplayPreferences()
+  const session = useSession()
+  const userNames = new Map(
+    (definitions.data ?? [])
+      .flatMap((definition) => definition.users ?? [])
+      .map((user) => [user.id, user.name]),
+  )
+  if (session.data?.user)
+    userNames.set(session.data.user.id, session.data.user.name)
   const refresh = () =>
     queryClient.invalidateQueries({ queryKey: ['workspace'] })
   const transition = useMutation({
@@ -280,7 +290,12 @@ export default function AlertsPage() {
             {
               key: 'recipientIds',
               label: t('recipient'),
-              render: (alert) => alert.recipientIds?.join(', ') ?? '—',
+              render: (alert) =>
+                alert.recipientIds?.length
+                  ? alert.recipientIds
+                      .map((id) => userNames.get(id) ?? id)
+                      .join(', ')
+                  : '—',
             },
             {
               key: 'status',
