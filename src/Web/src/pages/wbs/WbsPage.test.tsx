@@ -75,6 +75,9 @@ describe('WbsPage', () => {
     expect(
       screen.queryByRole('textbox', { name: /課題名/ }),
     ).not.toBeInTheDocument()
+    for (const button of screen.getAllByRole('button').filter((button) => button.hasAttribute('disabled'))) {
+      expect(button).toHaveAccessibleDescription()
+    }
   })
   it('shows predecessor task codes and deliverables in the WBS table', async () => {
     const api = createStubApi({

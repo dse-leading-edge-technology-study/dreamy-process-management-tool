@@ -49,6 +49,12 @@ it('starts without comparison selections and does not compare identical versions
   )
   expect(await screen.findByRole('button', { name: 'Compare' })).toBeDisabled()
   expect(screen.getByRole('button', { name: 'Export Excel' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Compare' })).toHaveAccessibleDescription(
+    'Select two different versions.',
+  )
+  expect(screen.getByRole('button', { name: 'Export Excel' })).toHaveAccessibleDescription(
+    'Compare the selected versions first.',
+  )
   await screen.findByRole('table')
   await userEvent
     .setup()
