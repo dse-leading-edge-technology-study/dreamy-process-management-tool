@@ -275,9 +275,18 @@ describe('schedule dependency arrows', () => {
       expect(processes[1].startDate).toBe('2026-11-06')
       expect(onMove).not.toHaveBeenCalled()
 
-      fireEvent.pointerCancel(bar, { pointerId: 1 })
+      if (type === 'FS') {
+        fireEvent.pointerUp(bar, { pointerId: 1, clientX: 214 })
+        expect(onMove).toHaveBeenCalledExactlyOnceWith(
+          processes[1].id,
+          '2026-11-09',
+          '2026-11-12',
+        )
+      } else {
+        fireEvent.pointerCancel(bar, { pointerId: 1 })
+        expect(onMove).not.toHaveBeenCalled()
+      }
       expect(paths()).toEqual(originalPaths)
-      expect(onMove).not.toHaveBeenCalled()
     },
   )
 
@@ -287,9 +296,9 @@ describe('schedule dependency arrows', () => {
       const { onResize, paths, previewEdges, processes } =
         interactiveTimeline('FS')
       const originalPaths = paths()
-      const endpoint = screen.getAllByRole('button', { name: /期間変更: Moving/ })[
-        handle
-      ]
+      const endpoint = screen.getAllByRole('button', {
+        name: /期間変更: Moving/,
+      })[handle]
       fireEvent.pointerDown(endpoint, { pointerId: 1, clientX: 100 })
       fireEvent.pointerMove(endpoint, { pointerId: 1, clientX: 172 })
 
