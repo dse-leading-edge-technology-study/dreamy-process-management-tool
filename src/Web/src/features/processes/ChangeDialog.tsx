@@ -348,6 +348,7 @@ export function ChangeDialog({
         <>
           <Button
             disabled={busy}
+            disabledReason={t('common:disabledReasons.pending')}
             onClick={() => {
               if (isDirty) setConfirmCancel(true)
               else onClose()
@@ -365,6 +366,9 @@ export function ChangeDialog({
             variant="primary"
             pending={submit.isPending}
             disabled={!eligiblePreview || unknown || busy}
+            disabledReason={t(
+              `common:disabledReasons.${busy ? 'pending' : unknown ? 'receipt' : 'preview'}`,
+            )}
             onClick={() => submit.mutate()}
           >
             {t('submit')}

@@ -89,6 +89,9 @@ export function PlanDrafts({
         <Button
           variant="primary"
           disabled={readOnly || !policy.data?.canCreate}
+          disabledReason={t(
+            `common:disabledReasons.${readOnly ? 'readOnly' : policy.data ? 'permission' : 'loading'}`,
+          )}
           onClick={() => setEditing({ mode: 'create' })}
         >
           {t('createDraft')}
@@ -143,6 +146,9 @@ export function PlanDrafts({
                       promotionPending(draft) ||
                       draft.status === 'promoted'
                     }
+                    disabledReason={t(
+                      `common:disabledReasons.${readOnly ? 'readOnly' : draft.status === 'promoted' ? 'promoted' : promotionPending(draft) ? 'promotionPending' : 'permission'}`,
+                    )}
                     onClick={() => setEditing({ mode: 'edit', id: draft.id })}
                   >
                     {t('editDraft')}
@@ -154,6 +160,9 @@ export function PlanDrafts({
                       promotionPending(draft) ||
                       draft.status === 'promoted'
                     }
+                    disabledReason={t(
+                      `common:disabledReasons.${readOnly ? 'readOnly' : draft.status === 'promoted' ? 'promoted' : promotionPending(draft) ? 'promotionPending' : 'permission'}`,
+                    )}
                     onClick={() => setEditing({ mode: 'share', id: draft.id })}
                   >
                     {t('shareDraft')}
@@ -165,6 +174,9 @@ export function PlanDrafts({
                       promotionPending(draft) ||
                       draft.status === 'promoted'
                     }
+                    disabledReason={t(
+                      `common:disabledReasons.${readOnly ? 'readOnly' : draft.status === 'promoted' ? 'promoted' : promotionPending(draft) ? 'promotionPending' : 'permission'}`,
+                    )}
                     onClick={() =>
                       setEditing({ mode: 'promote', id: draft.id })
                     }
@@ -347,6 +359,9 @@ function DraftEditor({
             variant="primary"
             pending={save.isPending}
             disabled={unknown || (mode === 'promote' && !canonical.isSuccess)}
+            disabledReason={t(
+              `common:disabledReasons.${unknown ? 'receipt' : 'loading'}`,
+            )}
             onClick={() => void submitForm()}
           >
             {mode === 'promote'

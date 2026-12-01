@@ -11,22 +11,30 @@ describe('Timeline', () => {
       <Timeline
         start="2026-11-01"
         end="2026-11-30"
-        rows={[{
-          id: 'locked',
-          label: 'Approved task',
-          start: '2026-11-03',
-          end: '2026-11-05',
-          disabled: true,
-          disabledReason: 'Approved schedules cannot be changed.',
-        }]}
+        rows={[
+          {
+            id: 'locked',
+            label: 'Approved task',
+            start: '2026-11-03',
+            end: '2026-11-05',
+            disabled: true,
+            disabledReason: 'Approved schedules cannot be changed.',
+          },
+        ]}
         onResize={onResize}
       />,
     )
-    expect(screen.queryByRole('button', { name: 'Approved task' })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Approved task' }),
+    ).not.toBeInTheDocument()
     const actions = screen.getAllByRole('group', { name: /Approved task/ })
     expect(actions).toHaveLength(2)
-    actions[0].focus()
-    expect(screen.getByRole('tooltip')).toHaveTextContent('Approved schedules cannot be changed.')
+    await user.tab()
+    await user.tab()
+    expect(actions[0]).toHaveFocus()
+    expect(screen.getByRole('tooltip')).toHaveTextContent(
+      'Approved schedules cannot be changed.',
+    )
     await user.keyboard('{ArrowRight}{Enter}')
     expect(onResize).not.toHaveBeenCalled()
   })

@@ -161,12 +161,17 @@ export function InlineProcessEdit({
         {t('save')}
       </Button>
       {field === 'barColor' && (
-        <Button disabled={mutation.isPending} onClick={() => setValue(null)}>
+        <Button
+          disabled={mutation.isPending}
+          disabledReason={t('common:disabledReasons.pending')}
+          onClick={() => setValue(null)}
+        >
           {t('defaultColor')}
         </Button>
       )}
       <Button
         disabled={mutation.isPending}
+        disabledReason={t('common:disabledReasons.pending')}
         onClick={() => {
           if (dirty) setConfirmCancel(true)
           else onClose()

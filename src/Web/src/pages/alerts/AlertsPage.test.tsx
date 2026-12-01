@@ -20,23 +20,33 @@ describe('alerts controls', () => {
     const processes = await api.list('processes')
     const target = processes.items[1]
     const original = api.list.bind(api)
-    const list = vi.spyOn(api, 'list').mockImplementation((resource, query, signal) =>
-      resource === 'processes'
-        ? Promise.resolve({
-            ...processes,
-            items: [query?.cursor ? target : processes.items[0]],
-            nextCursor: query?.cursor ? null : 'next-process-page',
-          })
-        : original(resource, query, signal),
-    )
+    const list = vi
+      .spyOn(api, 'list')
+      .mockImplementation((resource, query, signal) =>
+        resource === 'processes'
+          ? Promise.resolve({
+              ...processes,
+              items: [query?.cursor ? target : processes.items[0]],
+              nextCursor: query?.cursor ? null : 'next-process-page',
+            })
+          : original(resource, query, signal),
+      )
     render(
-      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
         <ApiProvider api={api}>
-          <MemoryRouter><AlertsPage /></MemoryRouter>
+          <MemoryRouter>
+            <AlertsPage />
+          </MemoryRouter>
         </ApiProvider>
       </QueryClientProvider>,
     )
-    await screen.findByRole('option', { name: `${target.code} — ${target.names.ja}` })
+    await screen.findByRole('option', {
+      name: `${target.code} — ${target.names.ja}`,
+    })
     const user = userEvent.setup()
     await user.selectOptions(screen.getByLabelText('対象工程'), target.id)
     await user.click(screen.getByRole('button', { name: '絞り込む' }))

@@ -461,7 +461,11 @@ export function WbsEditor({
       dirty={form.formState.isDirty}
       footer={
         <>
-          <Button disabled={pending} onClick={() => setHierarchyOpen(true)}>
+          <Button
+            disabled={pending}
+            disabledReason={t('common:disabledReasons.pending')}
+            onClick={() => setHierarchyOpen(true)}
+          >
             {t('hierarchy')}
           </Button>
           <Button
@@ -1000,6 +1004,9 @@ export function WbsEditor({
               variant="primary"
               pending={requestDates.isPending}
               disabled={!datePreview || !datePreview.diffs.length}
+              disabledReason={t(
+                `common:disabledReasons.${!datePreview ? 'preview' : 'noDiff'}`,
+              )}
               onClick={() => requestDates.mutate()}
             >
               {t('requestChange')}

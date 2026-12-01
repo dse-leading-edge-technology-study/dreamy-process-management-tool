@@ -88,7 +88,11 @@ export function RestoreDialog({
       dirty={Boolean(reason || scope) && !accepted}
       footer={
         <>
-          <Button disabled={busy} onClick={reload}>
+          <Button
+            disabled={busy}
+            disabledReason={t('common:disabledReasons.pending')}
+            onClick={reload}
+          >
             {t('refresh')}
           </Button>
           <Button
@@ -98,6 +102,9 @@ export function RestoreDialog({
               Boolean(accepted) ||
               Boolean(submit.error)
             }
+            disabledReason={t(
+              `common:disabledReasons.${busy ? 'pending' : accepted ? 'approved' : submit.error ? 'receipt' : 'restore'}`,
+            )}
             onClick={previewRestore}
           >
             {t('previewRestore')}
@@ -108,6 +115,9 @@ export function RestoreDialog({
             disabled={
               !preview || busy || Boolean(accepted) || Boolean(submit.error)
             }
+            disabledReason={t(
+              `common:disabledReasons.${busy ? 'pending' : accepted ? 'approved' : submit.error ? 'receipt' : 'preview'}`,
+            )}
             onClick={() => submit.mutate()}
           >
             {t('request')}

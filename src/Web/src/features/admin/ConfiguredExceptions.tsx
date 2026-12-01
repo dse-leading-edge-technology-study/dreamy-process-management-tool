@@ -15,6 +15,7 @@ export function ConfiguredExceptionsEditor({
   projects,
   processTypes,
   disabled,
+  disabledReason,
   onChange,
 }: {
   exceptions: ConfiguredException[]
@@ -26,9 +27,11 @@ export function ConfiguredExceptionsEditor({
   projects: Scope[]
   processTypes: Scope[]
   disabled: boolean
+  disabledReason?: string
   onChange: (rows: ConfiguredException[]) => void
 }) {
   const { t, i18n } = useTranslation('admin')
+  const unavailable = disabledReason ?? t('common:disabledReasons.permission')
   const locale = i18n.resolvedLanguage === 'en' ? 'en' : 'ja'
   const update = (index: number, patch: Partial<ConfiguredException>) =>
     onChange(
@@ -64,7 +67,10 @@ export function ConfiguredExceptionsEditor({
       <fieldset disabled={disabled}>
         <legend>{t('configuredExceptions')}</legend>
         <Button
-          disabled={!defaults}
+          disabled={disabled || !defaults}
+          disabledReason={
+            disabled ? unavailable : t('common:disabledReasons.loading')
+          }
           onClick={() => {
             if (defaults)
               onChange([
@@ -146,6 +152,8 @@ export function ConfiguredExceptionsEditor({
             {scope(index, 'processTypeIds', processTypes)}
             <Button
               variant="danger"
+              disabled={disabled}
+              disabledReason={unavailable}
               onClick={() =>
                 onChange(exceptions.filter((_, position) => position !== index))
               }

@@ -49,12 +49,12 @@ it('starts without comparison selections and does not compare identical versions
   )
   expect(await screen.findByRole('button', { name: 'Compare' })).toBeDisabled()
   expect(screen.getByRole('button', { name: 'Export Excel' })).toBeDisabled()
-  expect(screen.getByRole('button', { name: 'Compare' })).toHaveAccessibleDescription(
-    'Select two different versions.',
-  )
-  expect(screen.getByRole('button', { name: 'Export Excel' })).toHaveAccessibleDescription(
-    'Compare the selected versions first.',
-  )
+  expect(
+    screen.getByRole('button', { name: 'Compare' }),
+  ).toHaveAccessibleDescription('Select two different versions.')
+  expect(
+    screen.getByRole('button', { name: 'Export Excel' }),
+  ).toHaveAccessibleDescription('Compare the selected versions first.')
   await screen.findByRole('table')
   await userEvent
     .setup()
@@ -249,6 +249,7 @@ it('saves baseline metadata without rewriting either localized names or old snap
     )[0],
   )
   const dialog = await screen.findByRole('dialog')
+  expect(within(dialog).getByText(/The initial tag identifies/)).toBeVisible()
   const tags = await within(dialog).findByRole('textbox', { name: 'Tags' })
   await user.clear(tags)
   await user.type(tags, 'reviewed')
@@ -260,6 +261,7 @@ it('saves baseline metadata without rewriting either localized names or old snap
   )
   const result = await api.get('versions', original.id)
   expect(result.tags).toContain('reviewed')
+  expect(await screen.findByText('reviewed')).toBeVisible()
   expect(result.baseline).toBe(true)
   expect(result.snapshot).toEqual(original.snapshot)
   expect(result.names).toEqual(original.names)

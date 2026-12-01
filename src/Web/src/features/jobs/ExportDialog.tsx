@@ -153,6 +153,7 @@ export function ExportDialog({
               else onClose()
             }}
             disabled={submit.isPending}
+            disabledReason={t('common:disabledReasons.pending')}
           >
             {t('cancel')}
           </Button>
@@ -162,6 +163,7 @@ export function ExportDialog({
             variant="primary"
             pending={submit.isPending}
             disabled={submit.isError && !!operationId}
+            disabledReason={t('common:disabledReasons.receipt')}
           >
             {t('export')}
           </Button>

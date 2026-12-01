@@ -423,6 +423,9 @@ function GenerationForm({
               variant="primary"
               pending={trial.isPending}
               disabled={!template || !generationRules.data}
+              disabledReason={t(
+                `common:disabledReasons.${!templates.length ? 'noTemplate' : !template ? 'template' : 'loading'}`,
+              )}
             >
               {t('trial')}
             </Button>
@@ -434,6 +437,9 @@ function GenerationForm({
                 apply.isPending ||
                 Boolean(preview && expiredId === preview.change.id)
               }
+              disabledReason={t(
+                `common:disabledReasons.${trial.isPending || apply.isPending ? 'pending' : preview && expiredId === preview.change.id ? 'expired' : !current ? 'preview' : 'noDiff'}`,
+              )}
               onClick={() => {
                 setConfirmation(true)
                 if (!operationKey) setOperationKey(crypto.randomUUID())
@@ -573,6 +579,9 @@ function GenerationForm({
             variant="primary"
             pending={apply.isPending}
             disabled={!current || !reason.trim()}
+            disabledReason={t(
+              `common:disabledReasons.${!current ? 'preview' : 'reason'}`,
+            )}
             onClick={() => {
               if (
                 preview &&

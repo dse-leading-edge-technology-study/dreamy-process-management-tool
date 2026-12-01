@@ -65,7 +65,7 @@ it('shows authorized lookup failure without leaking the raw project ID and allow
   lookup.mockRestore()
   await userEvent
     .setup()
-    .click(within(dialog).getByRole('button', { name: /再/ }))
+    .click(within(dialog).getByRole('button', { name: '再試行' }))
   await within(dialog).findByText(project.names.ja)
 }, 15000)
 describe.each(['ja', 'en'] as const)(

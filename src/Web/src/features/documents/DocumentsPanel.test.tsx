@@ -193,7 +193,7 @@ describe('document controls', () => {
       issuedAt: '2026-11-26',
       issueInfo: '外部システムの承認済み文書',
     })
-    await user.click(screen.getByRole('button', { name: '状態を更新' }))
+    await user.click(screen.getByRole('button', { name: '最新の情報に更新' }))
     await user.click(screen.getByRole('button', { name: '戻る' }))
     expect(onBack).toHaveBeenCalled()
   })

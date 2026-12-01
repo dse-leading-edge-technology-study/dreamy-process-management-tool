@@ -183,11 +183,13 @@ function PreferencesForm({ preferences }: { preferences: Preferences }) {
             variant="primary"
             pending={save.isPending}
             disabled={!dirty}
+            disabledReason={t('common:disabledReasons.unchanged')}
           >
             {t(save.isPending ? 'saving' : 'save')}
           </Button>
           <Button
             disabled={save.isPending}
+            disabledReason={t('common:disabledReasons.pending')}
             onClick={() => {
               if (dirty) setConfirmCancel(true)
               else navigate('/projects')

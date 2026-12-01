@@ -45,6 +45,38 @@
 .button:disabled {
   opacity: 0.55;
 }
+.action {
+  display: contents;
+}
+.disabledAction {
+  position: relative;
+  display: inline-flex;
+  max-width: 100%;
+  cursor: not-allowed;
+}
+.disabledAction > button {
+  pointer-events: none;
+}
+.disabledAction:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+.disabledReason {
+  position: fixed;
+  z-index: 100;
+  width: max-content;
+  max-width: min(320px, 80vw);
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-raised);
+  color: var(--text);
+  box-shadow: var(--shadow);
+  white-space: normal;
+  font-size: 0.9rem;
+  font-weight: normal;
+}
 .spinner {
   width: 14px;
   height: 14px;

@@ -75,7 +75,9 @@ describe('WbsPage', () => {
     expect(
       screen.queryByRole('textbox', { name: /課題名/ }),
     ).not.toBeInTheDocument()
-    for (const button of screen.getAllByRole('button').filter((button) => button.hasAttribute('disabled'))) {
+    for (const button of screen
+      .getAllByRole('button')
+      .filter((button) => button.hasAttribute('disabled'))) {
       expect(button).toHaveAccessibleDescription()
     }
   })

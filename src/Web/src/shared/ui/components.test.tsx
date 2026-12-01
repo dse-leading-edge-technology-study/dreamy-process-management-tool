@@ -32,7 +32,9 @@ describe('controlled foundation components', () => {
     expect(button).toBeDisabled()
     expect(button).toHaveAccessibleDescription('Select a process first')
     await user.tab()
-    expect(screen.getByRole('tooltip')).toHaveTextContent('Select a process first')
+    expect(screen.getByRole('tooltip')).toHaveTextContent(
+      'Select a process first',
+    )
     await user.keyboard('{Enter} ')
     expect(click).not.toHaveBeenCalled()
     await user.keyboard('{Escape}')
@@ -46,7 +48,9 @@ describe('controlled foundation components', () => {
         Edit process
       </Button>,
     )
-    expect(button).not.toHaveAccessibleDescription()
+    expect(
+      screen.getByRole('button', { name: 'Edit process' }),
+    ).not.toHaveAccessibleDescription()
     await user.click(screen.getByRole('button', { name: 'Edit process' }))
     expect(click).toHaveBeenCalledOnce()
   })
@@ -54,7 +58,9 @@ describe('controlled foundation components', () => {
     render(<Button pending>Save</Button>)
     const button = screen.getByRole('button', { name: 'Save' })
     expect(button).toBeDisabled()
-    expect(button).toHaveAccessibleDescription('処理中です。完了するまでお待ちください。')
+    expect(button).toHaveAccessibleDescription(
+      '処理中です。完了するまでお待ちください。',
+    )
   })
   it('supports native selects and labelled text/checkbox values', async () => {
     const select = vi.fn(),

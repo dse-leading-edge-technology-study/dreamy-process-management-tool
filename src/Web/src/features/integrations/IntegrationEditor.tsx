@@ -283,6 +283,7 @@ export function IntegrationEditor({
             pending={save.isPending || secretPending}
             variant="primary"
             disabled={busy}
+            disabledReason={t('common:disabledReasons.pending')}
             onClick={() => void submit()}
             data-control="integrations.T02"
           >
@@ -290,6 +291,9 @@ export function IntegrationEditor({
           </Button>
           <Button
             disabled={busy || !base || unsaved}
+            disabledReason={t(
+              `common:disabledReasons.${busy ? 'pending' : 'saveFirst'}`,
+            )}
             onClick={() => {
               setTrialOpen(true)
               setError(null)
@@ -301,6 +305,9 @@ export function IntegrationEditor({
           <Button
             pending={connectionTest.isPending}
             disabled={busy || !base || unsaved}
+            disabledReason={t(
+              `common:disabledReasons.${busy ? 'pending' : 'saveFirst'}`,
+            )}
             onClick={() => connectionTest.mutate()}
           >
             {t('testConnection')}
@@ -308,6 +315,9 @@ export function IntegrationEditor({
           <Button
             pending={run.isPending}
             disabled={busy || !base || unsaved}
+            disabledReason={t(
+              `common:disabledReasons.${busy ? 'pending' : 'saveFirst'}`,
+            )}
             onClick={() => run.mutate()}
             data-control="integrations.T03"
           >
@@ -315,6 +325,7 @@ export function IntegrationEditor({
           </Button>
           <Button
             disabled={busy}
+            disabledReason={t('common:disabledReasons.pending')}
             onClick={() => (unsaved ? setDiscard(true) : onClose())}
           >
             {t('close')}
@@ -515,6 +526,7 @@ export function IntegrationEditor({
           actions={
             <Button
               disabled={busy}
+              disabledReason={t('common:disabledReasons.pending')}
               onClick={() => {
                 setColumns([
                   ...columns,
@@ -622,6 +634,8 @@ export function IntegrationEditor({
               </div>
               <Button
                 variant="danger"
+                disabled={busy}
+                disabledReason={t('common:disabledReasons.pending')}
                 onClick={() => {
                   setColumns(
                     columns.filter((_, position) => position !== index),
@@ -651,6 +665,7 @@ export function IntegrationEditor({
             </Button>
             <Button
               disabled={mappingTrial.isPending}
+              disabledReason={t('common:disabledReasons.pending')}
               onClick={() => setTrialOpen(false)}
             >
               {t('close')}

@@ -146,6 +146,7 @@ export function JobPreview({
         <>
           <Button
             disabled={commit.isPending || retry.isPending}
+            disabledReason={t('common:disabledReasons.pending')}
             onClick={() => {
               if (Object.keys(repairs).length) setConfirming(true)
               else onClose()
@@ -161,6 +162,9 @@ export function JobPreview({
                 Object.keys(repairErrors).length > 0 ||
                 (retry.isError && !!operationId)
               }
+              disabledReason={t(
+                `common:disabledReasons.${Object.keys(repairErrors).length ? 'repair' : 'receipt'}`,
+              )}
               onClick={() => retry.mutate()}
             >
               {t('revalidate')}
@@ -172,6 +176,9 @@ export function JobPreview({
               disabled={
                 !rows.some((row) => row.status === 'valid') || commit.isError
               }
+              disabledReason={t(
+                `common:disabledReasons.${commit.isError ? 'receipt' : 'noDiff'}`,
+              )}
               onClick={() => commit.mutate()}
             >
               {t('apply')}
@@ -215,6 +222,7 @@ export function JobPreview({
           <Toolbar>
             <Button
               disabled={!rows.some((row) => row.status === 'failed')}
+              disabledReason={t('common:disabledReasons.noFailed')}
               onClick={() => {
                 setRepair(true)
                 retry.reset()
@@ -418,6 +426,12 @@ export function JobPreview({
                     </div>
                     <Button
                       pending={latest.isPending}
+                      disabled={
+                        retry.isPending || (retry.isError && !!operationId)
+                      }
+                      disabledReason={t(
+                        `common:disabledReasons.${retry.isPending ? 'pending' : 'receipt'}`,
+                      )}
                       onClick={() => latest.mutate(row)}
                     >
                       {t('latest')}

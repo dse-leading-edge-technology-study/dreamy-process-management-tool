@@ -132,6 +132,9 @@ export function ProcessRelations({
             render: (row) => (
               <Button
                 disabled={!canEdit || mutation.isPending}
+                disabledReason={t(
+                  `common:disabledReasons.${mutation.isPending ? 'pending' : 'permission'}`,
+                )}
                 onClick={() =>
                   mutation.mutate(
                     (process.relationships ?? []).filter(
@@ -148,6 +151,9 @@ export function ProcessRelations({
       />
       <Button
         disabled={!canEdit || candidates.isPending}
+        disabledReason={t(
+          `common:disabledReasons.${candidates.isPending ? 'loading' : 'permission'}`,
+        )}
         onClick={() => {
           mutation.reset()
           setRelationId(crypto.randomUUID())

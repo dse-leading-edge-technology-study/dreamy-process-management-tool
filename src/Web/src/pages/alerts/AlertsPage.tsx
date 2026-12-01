@@ -69,7 +69,10 @@ export default function AlertsPage() {
     { value: '', label: t('all') },
     ...[...typeLabels].map(([value, label]) => ({ value, label })),
   ]
-  const processes = useCollection('processes', { limit: 1000 })
+  const processes = useQuery({
+    queryKey: ['workspace', 'alert-processes'],
+    queryFn: ({ signal }) => collectAll(api, 'processes', {}, signal),
+  })
   const session = useSession()
   const userNames = new Map(
     (definitions.data ?? [])
@@ -173,10 +176,18 @@ export default function AlertsPage() {
                 onChange={(value) => changeDraft(field, value)}
               />
             ))}
-            <Field
+            <SelectField
+              native
               label={t('target')}
               value={draft.processId ?? ''}
               onChange={(value) => changeDraft('processId', value)}
+              options={[
+                { value: '', label: t('all') },
+                ...(processes.data?.items.map((process) => ({
+                  value: process.id,
+                  label: `${process.code} — ${process.names[locale] || process.name}`,
+                })) ?? []),
+              ]}
             />
             <Field
               label={t('from')}
@@ -209,7 +220,7 @@ export default function AlertsPage() {
         </form>
       </Card>
       {alerts.isPending && <p role="status">{t('loading')}</p>}
-      {[definitions, alertTypes].map(
+      {[definitions, alertTypes, processes].map(
         (query, index) =>
           query.error && (
             <ErrorState
@@ -341,6 +352,7 @@ export default function AlertsPage() {
                   <Button
                     size="compact"
                     disabled={session.data?.user?.roles.includes('guest')}
+                    disabledReason={t('common:disabledReasons.permission')}
                     onClick={() => {
                       transition.reset()
                       setSelected(alert)
@@ -358,6 +370,9 @@ export default function AlertsPage() {
                         alert.status === 'resolved' ||
                         session.data?.user?.roles.includes('guest')
                       }
+                      disabledReason={t(
+                        `common:disabledReasons.${alert.status === 'resolved' ? 'resolved' : 'permission'}`,
+                      )}
                       pending={resend.isPending}
                       onClick={() => resend.mutate(alert)}
                     >
@@ -373,12 +388,14 @@ export default function AlertsPage() {
       <Toolbar>
         <Button
           disabled={!cursors.length}
+          disabledReason={t('common:disabledReasons.previous')}
           onClick={() => setCursors((current) => current.slice(0, -1))}
         >
           {t('previous')}
         </Button>
         <Button
           disabled={!alerts.data?.nextCursor}
+          disabledReason={t('common:disabledReasons.next')}
           onClick={() =>
             setCursors((current) => [...current, alerts.data!.nextCursor!])
           }
@@ -396,6 +413,7 @@ export default function AlertsPage() {
           <>
             <Button
               disabled={transition.isPending}
+              disabledReason={t('common:disabledReasons.pending')}
               onClick={() => setSelected(null)}
             >
               {t('cancel')}

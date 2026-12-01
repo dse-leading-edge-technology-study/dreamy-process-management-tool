@@ -269,6 +269,9 @@ export function DocumentsPanel({
                 session.data?.user?.roles.includes('guest') ||
                 (register.isError && !!operationId)
               }
+              disabledReason={t(
+                `common:disabledReasons.${readOnly || session.data?.user?.roles.includes('guest') ? 'permission' : 'receipt'}`,
+              )}
             >
               {t('register')}
             </Button>
@@ -405,6 +408,7 @@ export function DocumentsPanel({
                       <Button
                         size="compact"
                         disabled={job.scanStatus !== 'clean'}
+                        disabledReason={t('common:disabledReasons.cleanFile')}
                         pending={
                           download.isPending &&
                           download.variables?.id === job.id
@@ -435,12 +439,14 @@ export function DocumentsPanel({
       <Toolbar>
         <Button
           disabled={!cursors.length}
+          disabledReason={t('common:disabledReasons.previous')}
           onClick={() => setCursors((current) => current.slice(0, -1))}
         >
           {t('previous')}
         </Button>
         <Button
           disabled={!documents.data?.nextCursor}
+          disabledReason={t('common:disabledReasons.next')}
           onClick={() =>
             setCursors((current) => [...current, documents.data!.nextCursor!])
           }

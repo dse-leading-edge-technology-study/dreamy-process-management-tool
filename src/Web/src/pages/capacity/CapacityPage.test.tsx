@@ -91,7 +91,7 @@ describe('CapacityPage', () => {
       fireEvent.click(screen.getByRole('button', { name: /寄与工程/ }))
       expect(await screen.findByText('許可された工程')).toBeInTheDocument()
       fireEvent.click(screen.getByRole('button', { name: '閉じる' }))
-      fireEvent.click(screen.getByRole('button', { name: '再表示' }))
+      fireEvent.click(screen.getByRole('button', { name: '最新の情報に更新' }))
       await waitFor(() => expect(getCapacity).toHaveBeenCalledTimes(2))
       expect(
         screen.queryByRole('button', { name: '資源・休日設定' }),

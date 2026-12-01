@@ -157,6 +157,7 @@ function ResourceBranch({
                   variant="ghost"
                   onClick={() => showContributions(row)}
                   disabled={row.processIds.length === 0}
+                  disabledReason={t('common:disabledReasons.noContributions')}
                 >
                   {t('contribution')} ({row.processIds.length})
                 </Button>
@@ -263,6 +264,7 @@ export default function CapacityPage() {
               onClick={() => void query.refetch()}
               pending={query.isFetching}
               disabled={invalidDates}
+              disabledReason={t('common:disabledReasons.date')}
             >
               {t('refresh')}
             </Button>

@@ -688,6 +688,9 @@ export default function ProcessesPage() {
             <Button
               variant="primary"
               disabled={!canCreate}
+              disabledReason={t(
+                `common:disabledReasons.${cross ? 'readOnly' : 'permission'}`,
+              )}
               onClick={() => setCreating(true)}
             >
               {t('new')}
@@ -752,24 +755,34 @@ export default function ProcessesPage() {
           />
           <Button
             disabled={!selectedProcess}
+            disabledReason={t('common:disabledReasons.process')}
             onClick={() => selectedProcess && setDetailId(selectedProcess.id)}
           >
             {t('detail')}
           </Button>
           <Button
             disabled={!canEdit || !selected.length}
+            disabledReason={t(
+              `common:disabledReasons.${!selected.length ? 'process' : cross ? 'readOnly' : 'permission'}`,
+            )}
             onClick={() => openChange()}
           >
             {t('bulk')}
           </Button>
           <Button
             disabled={!canEdit || !selected.length}
+            disabledReason={t(
+              `common:disabledReasons.${!selected.length ? 'process' : cross ? 'readOnly' : 'permission'}`,
+            )}
             onClick={() => openChange()}
           >
             {t('schedule')}
           </Button>
           <Button
             disabled={!canEdit || !selectedProcess}
+            disabledReason={t(
+              `common:disabledReasons.${!selectedProcess ? 'process' : cross ? 'readOnly' : 'permission'}`,
+            )}
             onClick={() =>
               selectedProcess &&
               setInline({ id: selectedProcess.id, field: 'barColor' })
@@ -1151,6 +1164,7 @@ export default function ProcessesPage() {
                       name: column.names?.[locale] || t(column.id),
                     })}
                     disabled={settings.columns.indexOf(column.id) <= 0}
+                    disabledReason={t('common:disabledReasons.first')}
                     onClick={() =>
                       setSettings((current) => {
                         const columns = [...current.columns],
@@ -1173,6 +1187,7 @@ export default function ProcessesPage() {
                       settings.columns.indexOf(column.id) >=
                       settings.columns.length - 1
                     }
+                    disabledReason={t('common:disabledReasons.last')}
                     onClick={() =>
                       setSettings((current) => {
                         const columns = [...current.columns],

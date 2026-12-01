@@ -45,7 +45,12 @@ describe('integrated process workspace', () => {
   it('explains selection requirements for unavailable toolbar actions', async () => {
     setup()
     await screen.findByLabelText('Display start')
-    for (const name of ['Process details', 'Bulk change', 'Schedule change', 'Bar color']) {
+    for (const name of [
+      'Process details',
+      'Bulk change',
+      'Schedule change',
+      'Bar color',
+    ]) {
       expect(screen.getByRole('button', { name })).toHaveAccessibleDescription(
         'Select a process first.',
       )

@@ -153,6 +153,7 @@ export function ProcessAllocations({
               <>
                 <Button
                   disabled={!canEdit}
+                  disabledReason={t('common:disabledReasons.permission')}
                   onClick={() => {
                     setEditing(row)
                     mutation.reset()
@@ -163,6 +164,9 @@ export function ProcessAllocations({
                 </Button>
                 <Button
                   disabled={!canEdit || mutation.isPending}
+                  disabledReason={t(
+                    `common:disabledReasons.${mutation.isPending ? 'pending' : 'permission'}`,
+                  )}
                   onClick={() =>
                     mutation.mutate(
                       (process.resourceAllocations ?? []).filter(
@@ -180,6 +184,9 @@ export function ProcessAllocations({
       />
       <Button
         disabled={!canEdit || resources.isPending}
+        disabledReason={t(
+          `common:disabledReasons.${resources.isPending ? 'loading' : 'permission'}`,
+        )}
         onClick={() => {
           setEditing(undefined)
           mutation.reset()

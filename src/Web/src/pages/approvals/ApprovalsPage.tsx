@@ -97,7 +97,11 @@ function Decision({ id, onClose }: { id: string; onClose: () => void }) {
       dirty={Boolean(reason)}
       footer={
         <>
-          <Button disabled={decision.isPending} onClick={reload}>
+          <Button
+            disabled={decision.isPending}
+            disabledReason={t('common:disabledReasons.pending')}
+            onClick={reload}
+          >
             {t('refresh')}
           </Button>
           <Button
@@ -107,6 +111,9 @@ function Decision({ id, onClose }: { id: string; onClose: () => void }) {
               decision.isPending ||
               Boolean(decision.error)
             }
+            disabledReason={t(
+              `common:disabledReasons.${decision.isPending ? 'pending' : decision.error ? 'reload' : !proposal.data ? 'loading' : proposal.data.status !== 'pending' ? 'approved' : 'permission'}`,
+            )}
             variant="danger"
             onClick={() => openConfirmation('return')}
           >
@@ -119,6 +126,9 @@ function Decision({ id, onClose }: { id: string; onClose: () => void }) {
               decision.isPending ||
               Boolean(decision.error)
             }
+            disabledReason={t(
+              `common:disabledReasons.${decision.isPending ? 'pending' : decision.error ? 'reload' : !proposal.data ? 'loading' : proposal.data.status !== 'pending' ? 'approved' : 'permission'}`,
+            )}
             variant="primary"
             onClick={() => openConfirmation('approve')}
           >
