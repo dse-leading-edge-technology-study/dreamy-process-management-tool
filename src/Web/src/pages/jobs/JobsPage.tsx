@@ -289,11 +289,11 @@ export default function JobsPage() {
     value ? display.formatDateTime(value) : '—'
   // Dialog mutations can resolve after the dialog that started them is gone.
   const onCreated = (job: Job, token: number) => {
+    void refresh()
     if (token !== currentDialogToken.current) return
     setImportOpen(false)
     setExportOpen(false)
     setSelected({ id: job.id, kind: job.kind })
-    void refresh()
   }
   return (
     <>

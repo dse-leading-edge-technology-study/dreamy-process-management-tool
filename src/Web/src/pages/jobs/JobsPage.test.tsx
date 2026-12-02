@@ -504,12 +504,12 @@ describe('job controls', () => {
         </>
       )
     }
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
     render(
-      <QueryClientProvider
-        client={
-          new QueryClient({ defaultOptions: { queries: { retry: false } } })
-        }
-      >
+      <QueryClientProvider client={queryClient}>
         <ApiProvider api={api}>
           <MemoryRouter
             initialEntries={[
@@ -540,6 +540,7 @@ describe('job controls', () => {
     )
     await user.click(await screen.findByRole('button', { name: '出力条件' }))
     await user.type(screen.getByLabelText('処理名'), 'draft-export')
+    invalidate.mockClear()
     release()
     await waitFor(async () =>
       expect(
@@ -550,6 +551,7 @@ describe('job controls', () => {
     )
     await new Promise((resolve) => setTimeout(resolve, 100))
     expect(screen.getByLabelText('処理名')).toHaveValue('draft-export')
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['workspace'] })
   })
   it.each(['新規取込', '出力条件'])(
     'closes the %s dialog when history changes the project',
