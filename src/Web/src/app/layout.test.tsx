@@ -195,6 +195,26 @@ describe('workspace shell', () => {
       screen.getByRole('heading', { name: '工程一覧・ガント' }),
     ).toBeVisible()
   })
+  it.each([
+    ['/projects/p/processes/new', '工程の登録'],
+    ['/projects/p/processes/process-1', '工程詳細'],
+  ])('labels %s in the breadcrumb as %s', (path, label) => {
+    render(
+      <AppProviders>
+        <MemoryRouter initialEntries={[path]}>
+          <Routes>
+            <Route path="/projects/:id" element={<AppLayout />}>
+              <Route path="processes/:processId" element={null} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </AppProviders>,
+    )
+    const current = within(
+      screen.getByRole('navigation', { name: 'パンくず' }),
+    ).getByText(label)
+    expect(current).toHaveAttribute('aria-current', 'page')
+  })
   it('resets project-scoped page state when switching projects', async () => {
     function ScopedEditor() {
       const [value, setValue] = useState('')

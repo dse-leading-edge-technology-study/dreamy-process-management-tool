@@ -66,14 +66,17 @@ function ProjectNavigation({
     ? location.pathname.slice(base.length)
     : ''
   const processPage = suffix === '/gantt' || suffix.startsWith('/processes')
-  const currentKey = suffix.startsWith('/processes/')
-    ? 'processDetail'
-    : processPage
-      ? 'processWorkspace'
-      : location.pathname === '/jobs'
-        ? 'jobs'
-        : (projectNavigation.find(([path]) => path === suffix)?.[1] ??
-          'overview')
+  const currentKey =
+    suffix === '/processes/new'
+      ? 'processCreate'
+      : suffix.startsWith('/processes/')
+        ? 'processDetail'
+        : processPage
+          ? 'processWorkspace'
+          : location.pathname === '/jobs'
+            ? 'jobs'
+            : (projectNavigation.find(([path]) => path === suffix)?.[1] ??
+              'overview')
   const name = project.isError
     ? undefined
     : (projectName ?? (project.data?.names[locale] || project.data?.names.ja))
