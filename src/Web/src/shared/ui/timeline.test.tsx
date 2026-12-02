@@ -53,6 +53,27 @@ describe('Timeline', () => {
     expect(screen.getByTitle('2026/12/28')).toHaveTextContent('12月 第5週')
     expect(screen.getByTitle('2027/01/04')).toHaveTextContent('1月 第2週')
   })
+  it('groups ISO weeks from Monday even when the display week starts on Sunday', async () => {
+    render(
+      <Timeline
+        start="2027-01-03"
+        end="2027-01-16"
+        scale="week"
+        weekStartsOn={0}
+        rows={[]}
+        locale="ja-JP"
+      />,
+    )
+    expect(screen.getByTitle('2027/01/10')).toHaveTextContent('1/10')
+    await userEvent.selectOptions(
+      screen.getByRole('combobox', { name: '週の表示' }),
+      'iso',
+    )
+    expect(screen.getByTitle('2026/12/28')).toHaveTextContent('第53週')
+    expect(screen.getByTitle('2027/01/04')).toHaveTextContent('第1週')
+    expect(screen.getByTitle('2027/01/11')).toHaveTextContent('第2週')
+    expect(screen.queryByTitle('2027/01/10')).not.toBeInTheDocument()
+  })
   it('renders month labels over the entire month rather than one day', () => {
     render(
       <Timeline
@@ -141,6 +162,49 @@ describe('Timeline', () => {
     fireEvent.pointerDown(left, { pointerId: 2, clientX: 100 })
     fireEvent.pointerUp(left, { pointerId: 2, clientX: 20 })
     expect(onResize).toHaveBeenLastCalledWith('1', '2026-10-30', '2026-11-30')
+    unmount()
+    vi.unstubAllGlobals()
+  })
+  it('keeps dates unchanged when gestures on fractional monthly widths do not move', () => {
+    const observers = stubResizeObserver()
+    const onMove = vi.fn()
+    const onResize = vi.fn()
+    const rows = Array.from({ length: 15 }, (_, index) => {
+      const date = `2026-11-${String(index * 2 + 2).padStart(2, '0')}`
+      return { id: date, label: date, start: date, end: date }
+    })
+    const { unmount } = render(
+      <Timeline
+        start="2026-11-01"
+        end="2026-11-30"
+        scale="month"
+        rows={rows}
+        height={2000}
+        onMove={onMove}
+        onResize={onResize}
+      />,
+    )
+    const viewport = screen.getByRole('region')
+    Object.defineProperty(viewport, 'clientWidth', {
+      configurable: true,
+      value: 1000,
+    })
+    act(() => observers.at(-1)?.resize())
+    let pointerId = 0
+    for (const target of [
+      ...screen.getAllByRole('button', { name: /期間変更/ }),
+      ...rows.map((row) =>
+        screen.getByRole('button', { name: new RegExp(`^${row.label}:`) }),
+      ),
+    ]) {
+      for (const clientX of [0, 37, 100, 1000]) {
+        pointerId++
+        fireEvent.pointerDown(target, { pointerId, clientX })
+        fireEvent.pointerUp(target, { pointerId, clientX })
+      }
+    }
+    expect(onMove).not.toHaveBeenCalled()
+    expect(onResize).not.toHaveBeenCalled()
     unmount()
     vi.unstubAllGlobals()
   })
