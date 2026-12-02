@@ -631,11 +631,12 @@ export default function ProcessesPage() {
         progress: `${display.formatNumber(row.progress)}%`,
         assignees:
           row.assigneeIds
-            .map(
-              (id) =>
-                metadata.data?.assignees?.find((person) => person.id === id)
-                  ?.names[locale] ?? id,
-            )
+            .map((id) => {
+              const person = metadata.data?.assignees?.find(
+                (candidate) => candidate.id === id,
+              )
+              return person?.names[locale] || person?.names.ja || id
+            })
             .join(', ') || '—',
       },
       start: row.startDate || null,

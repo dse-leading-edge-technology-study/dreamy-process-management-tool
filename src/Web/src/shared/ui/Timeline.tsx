@@ -73,6 +73,7 @@ export interface TimelineProps {
     rowHeight: number
     width: number
     gesturePreview: TimelineGesturePreview | null
+    milestoneRowIds: ReadonlySet<string>
   }) => ReactNode
   labelWidth?: number
   labelResizeDisabled?: boolean
@@ -140,6 +141,9 @@ export function Timeline({
   const [gesturePreview, setGesturePreview] =
     useState<TimelineGesturePreview | null>(null)
   const [resizingWidth, setResizingWidth] = useState<number | null>(null)
+  const milestoneRowIds = new Set(
+    milestones.map((milestone) => milestone.rowId),
+  )
   const clampWidth = (value: number) => Math.max(160, Math.min(960, value))
   const paneWidth = clampWidth(resizingWidth ?? labelWidth)
   const rowHeight = 40
@@ -472,6 +476,7 @@ export function Timeline({
                 rowHeight,
                 width,
                 gesturePreview,
+                milestoneRowIds,
               })}
             </div>
           )}
@@ -498,9 +503,7 @@ export function Timeline({
                 className={styles.row}
                 data-selected={selected}
                 data-group={row.group}
-                data-has-milestones={milestones.some(
-                  (milestone) => milestone.rowId === row.id,
-                )}
+                data-has-milestones={milestoneRowIds.has(row.id)}
                 style={{
                   top: item.start - 40,
                   height: item.size,
