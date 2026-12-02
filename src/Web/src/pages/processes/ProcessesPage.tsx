@@ -71,7 +71,10 @@ import { SearchDrawer } from '../../features/processes/SearchDrawer'
 import { getOptionalColumns } from '../../features/processes/columns'
 import type { DisplaySettings } from '../../features/processes/SearchDrawer'
 import { ProcessDetail } from '../../features/processes/ProcessDetail'
-import { useProcessDetail } from '../../features/processes/queries'
+import {
+  useProcessDetail,
+  useProcessOptions,
+} from '../../features/processes/queries'
 import { ProcessEditor } from '../../features/processes/ProcessEditor'
 import { ChangeDialog } from '../../features/processes/ChangeDialog'
 import { InlineProcessEdit } from '../../features/processes/InlineProcessEdit'
@@ -210,7 +213,7 @@ export default function ProcessesPage() {
       timelineSave.mutate({ ...preferences.data, timeline: next })
   }
   const projects = useCollection('projects')
-  const resources = useCollection(
+  const resources = useProcessOptions(
     'resources',
     cross ? { projectIds } : { projectId: primaryProject },
   )

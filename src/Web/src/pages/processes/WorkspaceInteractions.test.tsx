@@ -254,11 +254,11 @@ describe('workspace display and scheduling interactions', () => {
     vi.spyOn(api, 'list').mockImplementation((async (
       ...args: Parameters<typeof api.list>
     ) => {
+      if (args[0] === 'resources' && args[1]?.cursor === 'resources-page-2')
+        return { items: [pagedPerson], nextCursor: null }
       const result = await list(...args)
       if (args[0] === 'resources')
-        return args[1]?.cursor === 'resources-page-2'
-          ? { ...result, items: [pagedPerson], nextCursor: null }
-          : { ...result, nextCursor: 'resources-page-2' }
+        return { ...result, nextCursor: 'resources-page-2' }
       if (args[0] === 'processes')
         return {
           ...result,
