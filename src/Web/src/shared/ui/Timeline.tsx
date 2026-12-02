@@ -75,6 +75,7 @@ export interface TimelineProps {
     gesturePreview: TimelineGesturePreview | null
   }) => ReactNode
   labelWidth?: number
+  labelResizeDisabled?: boolean
   onLabelWidthChange?: (width: number) => void
   labelColumns?: readonly { id: string; label: string }[]
   labelControls?: ReactNode
@@ -89,8 +90,7 @@ function BarText({ children }: { children: string }) {
         if (!element) return
         const observer = new ResizeObserver(() => {
           const button = element.parentElement
-          if (button)
-            setOutside(element.scrollWidth + 16 > button.clientWidth)
+          if (button) setOutside(element.scrollWidth + 16 > button.clientWidth)
         })
         observer.observe(element)
         if (element.parentElement) observer.observe(element.parentElement)
@@ -124,6 +124,7 @@ export function Timeline({
   onVisibleRangeChange,
   renderOverlay,
   labelWidth = 240,
+  labelResizeDisabled = false,
   onLabelWidthChange,
   labelColumns,
   labelControls,
@@ -193,7 +194,7 @@ export function Timeline({
   }, [scrollLeft, scrollTop])
   useEffect(() => () => activeGesture.current?.(), [])
   const resizePane = (event: PointerEvent<HTMLDivElement>) => {
-    if (!onLabelWidthChange || activeGesture.current) return
+    if (!onLabelWidthChange || labelResizeDisabled || activeGesture.current) return
     event.preventDefault()
     const element = event.currentTarget
     const initial = event.clientX
@@ -346,11 +347,13 @@ export function Timeline({
       ref={container}
       className={styles.viewport}
       // Shrink to the rows so short plans do not leave a large blank area.
-      style={{
-        height: Math.min(height, 40 + rowVirtualizer.getTotalSize() + 18),
-        '--label-width': `${paneWidth}px`,
-        '--label-columns': `repeat(${labelColumns?.length || 1}, minmax(0, 1fr))`,
-      } as CSSProperties}
+      style={
+        {
+          height: Math.min(height, 40 + rowVirtualizer.getTotalSize() + 18),
+          '--label-width': `${paneWidth}px`,
+          '--label-columns': `repeat(${labelColumns?.length || 1}, minmax(0, 1fr))`,
+        } as CSSProperties
+      }
       role="region"
       aria-label={t('timeline')}
       tabIndex={0}
@@ -368,10 +371,14 @@ export function Timeline({
             {labelColumns ? (
               <div className={styles.labelColumns}>
                 {labelColumns.map((column) => (
-                  <span key={column.id} title={column.label}>{column.label}</span>
+                  <span key={column.id} title={column.label}>
+                    {column.label}
+                  </span>
                 ))}
               </div>
-            ) : t('timeline')}
+            ) : (
+              t('timeline')
+            )}
             {onLabelWidthChange && (
               <div
                 className={styles.paneHandle}
@@ -381,13 +388,22 @@ export function Timeline({
                 aria-valuemin={160}
                 aria-valuemax={960}
                 aria-valuenow={paneWidth}
+                aria-disabled={labelResizeDisabled || undefined}
+                title={labelResizeDisabled ? t('loading') : undefined}
                 tabIndex={0}
                 onPointerDown={resizePane}
                 onKeyDown={(event) => {
-                  const value = event.key === 'Home' ? 160
-                    : event.key === 'End' ? 960
-                    : event.key === 'ArrowLeft' ? paneWidth - 20
-                    : event.key === 'ArrowRight' ? paneWidth + 20 : null
+                  if (labelResizeDisabled) return
+                  const value =
+                    event.key === 'Home'
+                      ? 160
+                      : event.key === 'End'
+                        ? 960
+                        : event.key === 'ArrowLeft'
+                          ? paneWidth - 20
+                          : event.key === 'ArrowRight'
+                            ? paneWidth + 20
+                            : null
                   if (value !== null) {
                     event.preventDefault()
                     onLabelWidthChange(clampWidth(value))
@@ -445,7 +461,10 @@ export function Timeline({
           style={{ height: rowVirtualizer.getTotalSize() }}
         >
           {renderOverlay && (
-            <div className={styles.featureOverlay} style={{ left: paneWidth, width }}>
+            <div
+              className={styles.featureOverlay}
+              style={{ left: paneWidth, width }}
+            >
               {renderOverlay({
                 rows,
                 position,
@@ -478,7 +497,9 @@ export function Timeline({
                 className={styles.row}
                 data-selected={selected}
                 data-group={row.group}
-                data-has-milestones={milestones.some((milestone) => milestone.rowId === row.id)}
+                data-has-milestones={milestones.some(
+                  (milestone) => milestone.rowId === row.id,
+                )}
                 style={{
                   top: item.start - 40,
                   height: item.size,
@@ -506,12 +527,17 @@ export function Timeline({
                     ) : labelColumns && row.labelValues ? (
                       <div className={styles.labelColumns}>
                         {labelColumns.map((column) => (
-                          <span key={column.id} title={row.labelValues?.[column.id]}>
+                          <span
+                            key={column.id}
+                            title={row.labelValues?.[column.id]}
+                          >
                             {onRowClick && column.id === 'name' ? (
                               <button onClick={() => onRowClick(row)}>
                                 {row.labelValues?.[column.id]}
                               </button>
-                            ) : row.labelValues?.[column.id]}
+                            ) : (
+                              row.labelValues?.[column.id]
+                            )}
                           </span>
                         ))}
                       </div>

@@ -56,6 +56,9 @@
 .timelineColumns > summary {
   cursor: pointer;
   white-space: nowrap;
+  list-style: none;
+  display: flex;
+  width: 16px;
 }
 .timelineColumns[open] > summary {
   position: static;

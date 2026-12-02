@@ -83,12 +83,20 @@ describe('workspace display and scheduling interactions', () => {
     await userEvent.click(
       screen.getByRole('button', { name: i18n.t('processes:gantt') }),
     )
-    expect(screen.getByRole('separator')).toHaveAttribute('aria-valuenow', '440')
+    expect(screen.getByRole('separator')).toHaveAttribute(
+      'aria-valuenow',
+      '440',
+    )
     await choose('Saved views', 'Task owners')
-    expect(await screen.findByRole('separator')).toHaveAttribute('aria-valuenow', '560')
+    expect(await screen.findByRole('separator')).toHaveAttribute(
+      'aria-valuenow',
+      '560',
+    )
     const timeline = within(screen.getByRole('region', { name: 'Timeline' }))
     expect(timeline.getByText('Assignees', { exact: true })).toBeVisible()
-    expect(timeline.queryByText('Progress', { exact: true })).not.toBeInTheDocument()
+    expect(
+      timeline.queryByText('Progress', { exact: true }),
+    ).not.toBeInTheDocument()
   })
   it('creates a process through the workspace and selects its server-generated identity', async () => {
     setup()

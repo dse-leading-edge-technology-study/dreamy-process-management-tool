@@ -38,6 +38,7 @@ it('retains sorting in saved display settings while hierarchy temporarily suppre
             aggregate: 'none',
             sorts: [{ field: 'name', direction: 'asc' }],
             expandedIds: ['process-1-1'],
+            timeline: { labelWidth: 540, columns: ['name', 'assignees'] },
           }}
           metadata={undefined}
           mode="list"
@@ -55,6 +56,7 @@ it('retains sorting in saved display settings while hierarchy temporarily suppre
     )
     expect(view?.sorts).toEqual([{ field: 'name', direction: 'asc' }])
     expect(view?.filters.sorts).toEqual([])
+    expect(view?.timeline).toEqual({ labelWidth: 540, columns: ['name', 'assignees'] })
   })
 })
 it('blocks saving until preferences are available', async () => {

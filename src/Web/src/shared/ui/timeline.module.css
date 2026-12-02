@@ -24,7 +24,7 @@
   position: sticky;
   left: 0;
   z-index: 6;
-  padding: 10px 14px;
+  padding: 6px 12px;
   border-right: 1px solid var(--border);
   background: var(--surface-subtle);
   font-weight: 650;
@@ -149,6 +149,9 @@
 .paneHandle:focus-visible {
   background: var(--primary);
 }
+.paneHandle[aria-disabled='true'] {
+  cursor: progress;
+}
 .gestureDates {
   color: var(--text);
   font-size: 0.8rem;
@@ -187,6 +190,10 @@
 .row[data-has-milestones='true'] .bar {
   top: 2px;
   height: 20px;
+}
+.row[data-has-milestones='true'] .gesturePreview {
+  top: 1px;
+  height: 22px;
 }
 .gesturePreview {
   position: absolute;
