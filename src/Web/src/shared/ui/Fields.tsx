@@ -1,12 +1,18 @@
 import {
   useContext,
+  useEffect,
   useId,
+  useRef,
   useState,
   type ComponentPropsWithRef,
   type Ref,
 } from 'react'
 import { useTranslation } from '../i18n'
-import { formatPreferenceDate, parsePreferenceDate } from '../lib/dateOnly'
+import {
+  formatPreferenceDate,
+  parsePreferenceDate,
+  type DateFormat,
+} from '../lib/dateOnly'
 import { DateFormatContext } from './dateFormatContext'
 import {
   Select,
@@ -30,6 +36,8 @@ export interface FieldProps extends Omit<
   value: string
   onChange: (value: string) => void
   error?: string
+  /** Reports whether a date field holds non-empty text that is not a valid date. */
+  onInvalidChange?: (invalid: boolean) => void
 }
 function assignRef<T>(ref: Ref<T> | undefined, node: T | null) {
   if (typeof ref === 'function') ref(node)
@@ -40,6 +48,7 @@ export function Field({
   value,
   onChange,
   error,
+  onInvalidChange,
   id,
   className = '',
   ...props
@@ -48,15 +57,20 @@ export function Field({
   const inputId = id ?? generated
   const { t } = useTranslation('common')
   const dateFormat = useContext(DateFormatContext)
-  const [draft, setDraft] = useState<{ text: string; value: string } | null>(
-    null,
-  )
+  const [draft, setDraft] = useState<{
+    text: string
+    value: string
+    format: DateFormat
+  } | null>(null)
   const isDate = props.type === 'date'
   const { min, max, ref, ...rest } = props
-  // A draft only survives while the controlled value is the one it produced.
-  if (draft && draft.value !== value) setDraft(null)
+  // A draft only survives while it was typed in the current format and the
+  // controlled value is still the one it produced.
+  if (draft && (draft.value !== value || draft.format !== dateFormat))
+    setDraft(null)
   let shown = value
   let message: string | undefined
+  let unparsable = false
   if (isDate) {
     if (draft) shown = draft.text
     else if (value) {
@@ -73,13 +87,22 @@ export function Field({
         return date
       }
     }
-    if (shown.trim() && !parsePreferenceDate(shown, dateFormat))
+    if (shown.trim() && !parsePreferenceDate(shown, dateFormat)) {
+      unparsable = true
       message = t('dateInvalid', { format: dateFormat })
-    else if (value && typeof min === 'string' && min && value < min)
+    } else if (value && typeof min === 'string' && min && value < min)
       message = t('dateBeforeMin', { date: display(min) })
     else if (value && typeof max === 'string' && max && value > max)
       message = t('dateAfterMax', { date: display(max) })
   }
+  const reportInvalid = useRef(onInvalidChange)
+  useEffect(() => {
+    reportInvalid.current = onInvalidChange
+  })
+  useEffect(() => {
+    reportInvalid.current?.(unparsable)
+  }, [unparsable])
+  useEffect(() => () => reportInvalid.current?.(false), [])
   const shownError = error ?? message
   const inputProps = isDate
     ? { ...rest, type: 'text', placeholder: dateFormat }
@@ -101,8 +124,11 @@ export function Field({
         value={shown}
         onChange={(event) => {
           if (!isDate) return onChange(event.target.value)
-          const next = parsePreferenceDate(event.target.value, dateFormat) ?? ''
-          setDraft({ text: event.target.value, value: next })
+          const text = event.target.value
+          const next = parsePreferenceDate(text, dateFormat) ?? ''
+          // Report before emitting so form validation sees the new state.
+          onInvalidChange?.(!!text.trim() && !next)
+          setDraft({ text, value: next, format: dateFormat })
           onChange(next)
         }}
         aria-invalid={!!shownError}

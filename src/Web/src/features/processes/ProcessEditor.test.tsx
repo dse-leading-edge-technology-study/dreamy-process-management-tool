@@ -54,6 +54,20 @@ describe('process editing dialog', () => {
     expect(canonical.version).toBe(process.version)
     expect(canonical.startDate).toBe(process.startDate)
   })
+  it('does not save an unparsable date as an empty value', async () => {
+    setup()
+    const start = await screen.findByLabelText('Planned start')
+    await userEvent.clear(start)
+    await userEvent.type(start, '2026-02-30')
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(await screen.findByText(/Enter a valid date/)).toBeVisible()
+    expect(
+      screen.queryByRole('dialog', { name: 'Change preview & request' }),
+    ).toBeNull()
+    const canonical = await api.get('processes', process.id)
+    expect(canonical.version).toBe(process.version)
+    expect(canonical.startDate).toBe(process.startDate)
+  })
   it('validates required name and reversed dates without saving', async () => {
     setup()
     await screen.findByLabelText(/Process name/)

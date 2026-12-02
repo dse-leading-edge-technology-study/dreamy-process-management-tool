@@ -32,6 +32,24 @@ describe('preference-formatted date field', () => {
     expect(screen.getByTestId('value')).toHaveTextContent('2026-11-03')
   })
 
+  it('re-renders from the ISO value when the date format changes', async () => {
+    const view = render(
+      <DateFormatContext.Provider value="dd/MM/yyyy">
+        <Harness initial="" />
+      </DateFormatContext.Provider>,
+    )
+    const input = screen.getByLabelText('Start')
+    await userEvent.type(input, '03/11/2026')
+    expect(screen.getByTestId('value')).toHaveTextContent('2026-11-03')
+    view.rerender(
+      <DateFormatContext.Provider value="MM/dd/yyyy">
+        <Harness initial="" />
+      </DateFormatContext.Provider>,
+    )
+    expect(screen.getByLabelText('Start')).toHaveValue('11/03/2026')
+    expect(screen.getByTestId('value')).toHaveTextContent('2026-11-03')
+  })
+
   it('emits an empty value for incomplete or impossible dates', async () => {
     render(<Harness initial="" />)
     const input = screen.getByLabelText('Start')

@@ -296,7 +296,18 @@ export function ProcessEditor({
     enabled: conflicting && Boolean(base),
     queryFn: ({ signal }) => api.get('processes', base!.id, signal),
   })
+  const [invalidDates, setInvalidDates] = useState<string[]>([])
+  const trackInvalid = (name: string) => (invalid: boolean) =>
+    setInvalidDates((current) =>
+      current.includes(name) === invalid
+        ? current
+        : invalid
+          ? [...current, name]
+          : current.filter((item) => item !== name),
+    )
   const submit = handleSubmit((form) => {
+    // Unparsable date text is emitted as '' and must not be saved as empty.
+    if (invalidDates.length > 0) return
     let invalid = false
     for (const definition of attributes) {
       if (!definition.editable || !editable('attributes')) continue
@@ -370,6 +381,7 @@ export function ProcessEditor({
           value={field.value}
           onChange={field.onChange}
           type={options.type ?? 'text'}
+          onInvalidChange={trackInvalid(name)}
           required={options.required}
           disabled={options.disabled ?? fieldDisabled(name)}
           error={fieldState.error?.message}
@@ -485,6 +497,7 @@ export function ProcessEditor({
                     type="date"
                     value={field.value}
                     onChange={field.onChange}
+                    onInvalidChange={trackInvalid(definition.id)}
                     required={definition.required}
                     disabled={
                       !definition.editable ||
