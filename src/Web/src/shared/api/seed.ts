@@ -150,6 +150,25 @@ function addLargePlan(
       responsibleId: owner ? syntheticUser.id : null,
       dependencyLinks: [],
     } as ResourceMap['processes'])
+    if (delayed && effort !== null) {
+      data.alerts.push({
+        id: `alert-${id}`,
+        version: 1,
+        updatedAt: '2026-11-26T00:00:00.000Z',
+        deletedAt: null,
+        projectId,
+        processId: id,
+        type: 'delay',
+        severity: 'warning',
+        status: 'open',
+        message: '',
+        names: { ja: '日程の確認', en: 'Schedule review' },
+        notificationStatus: 'sent',
+        condition: '完了予定日 < 本日',
+        recipientIds: [syntheticUser.id],
+        occurredAt: '2026-11-26T00:00:00.000Z',
+      })
+    }
   }
   let seq = 0
   phases.forEach(([phaseJa, phaseEn], p) => {
@@ -269,6 +288,8 @@ export function seedData(): SeedData {
       attributes: { quantity: n, orderNumber: `0000${n}` },
     }
     data.projects.push(project)
+    // project-3 は 12 月開始のため、工程・WBS も案件期間へ合わせる。
+    const shift = (date: string) => (n === 3 ? addDays(date, 35) : date)
     const steps = [
       ['設計', 'Design'],
       ['調達', 'Procurement'],
@@ -286,16 +307,17 @@ export function seedData(): SeedData {
         parentId: i === 0 ? null : `process-${n}-1`,
         wbsId,
         order: i,
-        status: i === 0 ? 'in-progress' : 'not-started',
-        startDate: `2026-11-${String(2 + i * 4).padStart(2, '0')}`,
-        endDate:
+        status: i === 0 && n !== 3 ? 'in-progress' : 'not-started',
+        startDate: shift(`2026-11-${String(2 + i * 4).padStart(2, '0')}`),
+        endDate: shift(
           i === 0
             ? '2026-11-21'
             : `2026-11-${String(5 + i * 4).padStart(2, '0')}`,
-        actualStartDate: i === 0 ? '2026-11-02' : null,
+        ),
+        actualStartDate: i === 0 && n !== 3 ? '2026-11-02' : null,
         actualEndDate: null,
         fixed: i === 1,
-        progress: i === 0 ? 70 : 0,
+        progress: i === 0 && n !== 3 ? 70 : 0,
         effort: i === 0 || i === 4 ? null : 16,
         unit: 'h',
         resourceIds: i === 0 || i === 4 ? [] : [`resource-${n}`],
@@ -320,13 +342,14 @@ export function seedData(): SeedData {
         parentId: i === 0 ? null : `wbs-${n}-1`,
         order: i,
         kind: i === 4 ? 'milestone' : 'task',
-        status: i === 0 ? 'in-progress' : 'open',
-        startDate: `2026-11-${String(2 + i * 4).padStart(2, '0')}`,
-        endDate:
+        status: i === 0 && n !== 3 ? 'in-progress' : 'open',
+        startDate: shift(`2026-11-${String(2 + i * 4).padStart(2, '0')}`),
+        endDate: shift(
           i === 0
             ? '2026-11-21'
             : `2026-11-${String(5 + i * 4).padStart(2, '0')}`,
-        progress: i === 0 ? 70 : 0,
+        ),
+        progress: i === 0 && n !== 3 ? 70 : 0,
         assigneeIds: [syntheticUser.id],
         processIds: [id],
         progressBasis: '',

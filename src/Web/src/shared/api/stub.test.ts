@@ -1710,6 +1710,53 @@ describe('persistent workspace adapter', () => {
       api.delete('versions', before.id, changed.version),
     ).rejects.toMatchObject({ problem: { code: 'immutable-history' } })
   })
+  it('exposes the realistic seed through the stub read APIs', async () => {
+    const api = client()
+    const meta = await api.getProcessMetadata('project-4')
+    const assignees = meta.assignees ?? []
+    const ids = assignees.map((a) => a.id)
+    for (let i = 1; i <= 10; i++) expect(ids).toContain(`resource-person-${i}`)
+    expect(assignees.find((a) => a.id === 'resource-person-1')).toMatchObject({
+      names: { ja: '佐藤 一郎' },
+    })
+    const rows = (
+      await api.list('processes', { projectId: 'project-4', limit: 500 })
+    ).items
+    expect(
+      rows.every((row) => row.assigneeIds.every((id) => ids.includes(id))),
+    ).toBe(true)
+    const overdue = rows.filter(
+      (row) =>
+        row.effort !== null &&
+        row.endDate! < '2026-11-26' &&
+        row.progress < 100,
+    )
+    expect(overdue.length).toBeGreaterThan(0)
+    const warned = (
+      await api.list('processes', {
+        projectId: 'project-4',
+        limit: 500,
+        conditions: [{ field: 'hasWarning', operator: 'eq', value: true }],
+      })
+    ).items
+    expect(new Set(warned.map((row) => row.id))).toEqual(
+      new Set(overdue.map((row) => row.id)),
+    )
+    const summary = await api.getProjectSummary('project-4')
+    expect(summary.metrics.find((m) => m.id === 'delayed')?.value).toBe(
+      overdue.length,
+    )
+    const p3 = await api.get('projects', 'project-3')
+    const p3rows = (await api.list('processes', { projectId: 'project-3' }))
+      .items
+    expect(p3rows.length).toBeGreaterThan(0)
+    for (const row of p3rows) {
+      expect(row.startDate! >= p3.startDate!).toBe(true)
+      expect(row.endDate! <= p3.endDate!).toBe(true)
+    }
+    const p3wbs = (await api.list('wbs', { projectId: 'project-3' })).items
+    expect(p3wbs.every((row) => row.startDate! >= p3.startDate!)).toBe(true)
+  })
   it('applies typed AND/OR search, date windows, warning existence and stable multi-sort before pagination', async () => {
     const api = client()
     const filtered = await api.list('processes', {
