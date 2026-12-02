@@ -210,6 +210,68 @@ describe('workspace display and scheduling interactions', () => {
     ).toBeChecked()
   })
 
+  it('suspends baseline conditions in list searches without dropping them', async () => {
+    const list = vi.spyOn(api, 'list')
+    const baseline = (
+      await api.list('versions', { projectId: 'project-1' })
+    ).items.find((version) => version.baseline)!
+    const condition = { field: 'baselineStartDelta', operator: 'gte', value: 0 }
+    setup(
+      `/projects/project-1/processes?from=2026-11-01&to=2026-11-30&conditions=${encodeURIComponent(JSON.stringify([condition]))}`,
+    )
+    await screen.findByRole('button', { name: 'Search & display' })
+    await waitFor(() =>
+      expect(list).toHaveBeenCalledWith(
+        'processes',
+        expect.objectContaining({ conditions: [], limit: 60 }),
+        expect.anything(),
+      ),
+    )
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Search & display' }),
+    )
+    expect(
+      screen.queryByRole('button', { name: /Field 1/ }),
+    ).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Apply' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Gantt only' }))
+    await choose('Baseline', baseline.names.en || baseline.names.ja)
+    await waitFor(() =>
+      expect(list).toHaveBeenCalledWith(
+        'processes',
+        expect.objectContaining({
+          baselineId: baseline.id,
+          conditions: [condition],
+          limit: 60,
+        }),
+        expect.anything(),
+      ),
+    )
+  })
+
+  it.each(['process-1-1', 'process-1-2'])(
+    'disables dependency entry for protected process %s',
+    async (processId) => {
+      const process = await api.get('processes', processId)
+      setup()
+      const row = (
+        await screen.findByRole('button', { name: process.code })
+      ).closest('tr')!
+      await waitFor(() =>
+        expect(
+          screen.getByRole('button', { name: 'New process' }),
+        ).toBeEnabled(),
+      )
+      fireEvent.contextMenu(row)
+      expect(
+        await screen.findByRole('menuitem', { name: 'Add dependency' }),
+      ).toHaveAttribute('aria-disabled', 'true')
+      expect(
+        screen.getByRole('menuitem', { name: 'Edit' }),
+      ).not.toHaveAttribute('aria-disabled', 'true')
+    },
+  )
+
   it('keeps only frequent actions in the toolbar and hides Gantt-only settings in list mode', async () => {
     setup()
     const process = await api.get('processes', 'process-1-3')
