@@ -248,6 +248,23 @@ describe('integrated process workspace', () => {
     ).toBeChecked()
   })
 
+  it('matches the list header to the gantt axis height in split modes', async () => {
+    setup()
+    const list = await screen.findByRole('region', { name: 'Process list' })
+    const headerHeight = () =>
+      list.style.getPropertyValue('--timeline-header-height')
+    expect(headerHeight()).toBe('')
+    await userEvent.click(screen.getByRole('button', { name: 'Side by side' }))
+    expect(headerHeight()).toBe('84px')
+    await userEvent.click(
+      screen.getByLabelText('Scale', { selector: 'button' }),
+    )
+    await userEvent.click(screen.getByRole('option', { name: 'Month' }))
+    expect(headerHeight()).toBe('56px')
+    await userEvent.click(screen.getByRole('button', { name: 'Stacked' }))
+    expect(headerHeight()).toBe('56px')
+  })
+
   it('does not apply draft search on close; applies it only through Apply', async () => {
     setup()
     await screen.findByRole('button', { name: 'Search & display' })

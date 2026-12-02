@@ -3,6 +3,26 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { Timeline, type TimelineProps } from './Timeline'
 
+function stubResizeObserver() {
+  const observers: { target?: Element; resize: () => void }[] = []
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      private entry: { target?: Element; resize: () => void }
+      constructor(callback: ResizeObserverCallback) {
+        this.entry = { resize: () => callback([], this) }
+        observers.push(this.entry)
+      }
+      observe(target: Element) {
+        this.entry.target = target
+      }
+      unobserve() {}
+      disconnect() {}
+    },
+  )
+  return observers
+}
+
 describe('Timeline', () => {
   it('groups the axis by year and month across a year boundary', () => {
     render(
@@ -90,6 +110,63 @@ describe('Timeline', () => {
     )
     unmount()
     vi.unstubAllGlobals()
+  })
+  it('keeps the fitted monthly scale when gestures cross the displayed range', () => {
+    const observers = stubResizeObserver()
+    const onResize = vi.fn()
+    const props: TimelineProps = {
+      start: '2026-11-01',
+      end: '2026-11-30',
+      scale: 'month',
+      rows: [
+        { id: '1', label: 'Task', start: '2026-11-01', end: '2026-11-30' },
+      ],
+      onResize,
+    }
+    const { rerender, unmount } = render(
+      <Timeline {...props} start="2026-11-30" end="2026-11-01" />,
+    )
+    rerender(<Timeline {...props} />)
+    const viewport = screen.getByRole('region')
+    expect(observers.at(-1)?.target).toBe(viewport)
+    Object.defineProperty(viewport, 'clientWidth', {
+      configurable: true,
+      value: 1440,
+    })
+    act(() => observers.at(-1)?.resize())
+    const [left, right] = screen.getAllByRole('button', { name: /期間変更/ })
+    fireEvent.pointerDown(right, { pointerId: 1, clientX: 100 })
+    fireEvent.pointerUp(right, { pointerId: 1, clientX: 180 })
+    expect(onResize).toHaveBeenLastCalledWith('1', '2026-11-01', '2026-12-02')
+    fireEvent.pointerDown(left, { pointerId: 2, clientX: 100 })
+    fireEvent.pointerUp(left, { pointerId: 2, clientX: 20 })
+    expect(onResize).toHaveBeenLastCalledWith('1', '2026-10-30', '2026-11-30')
+    unmount()
+    vi.unstubAllGlobals()
+  })
+  it('abbreviates or hides labels of narrow partial periods without losing their names', () => {
+    const { rerender } = render(
+      <Timeline start="2028-12-31" end="2029-01-10" rows={[]} locale="ja-JP" />,
+    )
+    const year = screen.getByTitle('2028年')
+    expect(year.querySelector('[aria-hidden="true"]')).toHaveTextContent('28')
+    expect(year).toHaveTextContent('2028年')
+    rerender(
+      <Timeline
+        start="2028-12-31"
+        end="2029-01-08"
+        scale="week"
+        rows={[]}
+        locale="ja-JP"
+      />,
+    )
+    expect(
+      screen.getByTitle('2028年').querySelector('[aria-hidden="true"]'),
+    ).toBeNull()
+    expect(screen.getByTitle('2028年')).toHaveTextContent('2028年')
+    expect(
+      screen.getByTitle('2029/01/08').querySelector('[aria-hidden="true"]'),
+    ).toHaveTextContent('8')
   })
   it('explains unavailable resize actions without presenting inert row links', async () => {
     const user = userEvent.setup()

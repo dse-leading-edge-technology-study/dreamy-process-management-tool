@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { axisPeriods, weekLabel } from './timelineAxis'
+import {
+  axisPeriods,
+  fittingLabel,
+  timelineHeaderHeight,
+  weekLabel,
+} from './timelineAxis'
 
 describe('calendar axis periods', () => {
   it('keeps partial months and leap days in contiguous calendar periods', () => {
@@ -37,5 +42,13 @@ describe('calendar axis periods', () => {
     expect(weekLabel('2026-11-08', 'month', 'en-US', undefined, 0).number).toBe(
       2,
     )
+  })
+  it('chooses the first label that fits a period and sizes the header per scale', () => {
+    expect(fittingLabel(['2028年', '28'], 60)).toBe('2028年')
+    expect(fittingLabel(['2028年', '28'], 36)).toBe('28')
+    expect(fittingLabel(['2028年', '28'], 18)).toBeUndefined()
+    expect(timelineHeaderHeight('month')).toBe(56)
+    expect(timelineHeaderHeight('week')).toBe(84)
+    expect(timelineHeaderHeight('day')).toBe(84)
   })
 })
