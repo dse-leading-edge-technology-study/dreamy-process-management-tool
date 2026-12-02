@@ -69,6 +69,27 @@ test('Gantt bars open details, editing and contextual workflows without checkbox
   await page.screenshot({ path: path.join(folder, '04-context-workflows.png') })
 })
 
+test('a late Gantt bar remains clickable as details open during a double-click', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 700 })
+  await page.goto('/projects/project-1/gantt?from=2026-10-24&to=2026-11-30')
+  await page.getByRole('button', { name: /尺度/ }).click()
+  await page.getByRole('option', { name: '日', exact: true }).click()
+  const bar = page.getByRole('button', { name: /PJ-2026-001-3.*:.*–/ })
+  await expect(bar).toBeInViewport()
+  const box = (await bar.boundingBox())!
+  const x = box.x + box.width / 2
+  const y = box.y + box.height / 2
+  expect(x).toBeGreaterThan(896)
+  expect(x).toBeLessThan(1416)
+  expect(y).toBeGreaterThan(130)
+  await page.mouse.dblclick(x, y)
+  await expect(
+    page.getByRole('dialog', { name: '工程の編集', exact: true }),
+  ).toBeVisible()
+})
+
 test('View options are mode-aware and preserve the Gantt period', async ({
   page,
 }) => {
