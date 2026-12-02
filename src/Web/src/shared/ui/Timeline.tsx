@@ -19,12 +19,44 @@ import {
 } from '../lib/dateOnly'
 import { getLocale, useTranslation } from '../i18n'
 import { Button } from './Button'
+import { SelectField } from './Fields'
+import {
+  axisPeriods,
+  fittingLabel,
+  timelineHeaderHeight,
+  weekLabel,
+  type WeekLabelMode,
+} from './timelineAxis'
 import styles from './timeline.module.css'
 
 export type TimelineScale = 'day' | 'week' | 'month'
+// Narrow periods use an abbreviated label, or keep the full label only for assistive technology.
+function PeriodLabel({
+  labels,
+  width,
+}: {
+  labels: readonly string[]
+  width: number
+}) {
+  const visible = fittingLabel(labels, width)
+  if (visible === labels[0])
+    return <span className={styles.periodLabel}>{visible}</span>
+  return (
+    <>
+      {visible && (
+        <span className={styles.periodLabel} aria-hidden="true">
+          {visible}
+        </span>
+      )}
+      <span className={styles.visuallyHidden}>{labels[0]}</span>
+    </>
+  )
+}
 export interface TimelineRow {
   id: string
   label: string
+  barLabel?: string
+  labelValues?: Record<string, string>
   start: DateOnly | null
   end: DateOnly | null
   status?: string
@@ -75,7 +107,34 @@ export interface TimelineProps {
     rowHeight: number
     width: number
     gesturePreview: TimelineGesturePreview | null
+    milestoneRowIds: ReadonlySet<string>
   }) => ReactNode
+  labelWidth?: number
+  labelResizeDisabled?: boolean
+  onLabelWidthChange?: (width: number) => void
+  labelColumns?: readonly { id: string; label: string }[]
+  labelControls?: ReactNode
+}
+function BarText({ children }: { children: string }) {
+  const [outside, setOutside] = useState(false)
+  return (
+    <span
+      className={styles.barText}
+      data-outside={outside}
+      ref={(element) => {
+        if (!element) return
+        const observer = new ResizeObserver(() => {
+          const button = element.parentElement
+          if (button) setOutside(element.scrollWidth + 16 > button.clientWidth)
+        })
+        observer.observe(element)
+        if (element.parentElement) observer.observe(element.parentElement)
+        return () => observer.disconnect()
+      }}
+    >
+      {children}
+    </span>
+  )
 }
 export function Timeline({
   rows,
@@ -102,6 +161,11 @@ export function Timeline({
   onScrollChange,
   onVisibleRangeChange,
   renderOverlay,
+  labelWidth = 240,
+  labelResizeDisabled = false,
+  onLabelWidthChange,
+  labelColumns,
+  labelControls,
 }: TimelineProps) {
   const { t } = useTranslation('common')
   const displayDate = (value: DateOnly) =>
@@ -113,9 +177,20 @@ export function Timeline({
   const activeGesture = useRef<(() => void) | null>(null)
   const [gesturePreview, setGesturePreview] =
     useState<TimelineGesturePreview | null>(null)
+  const [resizingWidth, setResizingWidth] = useState<number | null>(null)
+  const [weekLabelMode, setWeekLabelMode] = useState<WeekLabelMode>('start')
+  const [viewportWidth, setViewportWidth] = useState(0)
+  const milestoneRowIds = new Set(
+    milestones.map((milestone) => milestone.rowId),
+  )
+  const clampWidth = (value: number) => Math.max(160, Math.min(960, value))
+  const paneWidth = clampWidth(resizingWidth ?? labelWidth)
+  const rowHeight = 40
   const length = daysBetween(start, end) + 1
+  const headerHeight = timelineHeaderHeight(scale)
   const dayWidth = scale === 'day' ? 36 : scale === 'week' ? 18 : 8
   const holidaySet = new Set(holidays)
+  const holidayKey = holidays.join(',')
   const days = Array.from({ length: Math.max(0, length) }, (_, index) => {
     const date = addDays(start, index)
     const weekday = toUTCDate(date).getUTCDay()
@@ -124,18 +199,46 @@ export function Timeline({
       holiday: holidaySet.has(date) || weekday === 0 || weekday === 6,
     }
   })
-  const widths = days.map((day) =>
+  const dates = days.map((day) => day.date)
+  const years = axisPeriods(dates, 'year', weekStartsOn)
+  const months = axisPeriods(dates, 'month', weekStartsOn)
+  // ISO week numbers only describe Monday-to-Sunday periods.
+  const weeks = axisPeriods(
+    dates,
+    'week',
+    weekLabelMode === 'iso' ? 1 : weekStartsOn,
+  )
+  const baseWidths: number[] = days.map((day) =>
     day.holiday && compressHolidays ? 6 : dayWidth,
   )
+  const widths = [...baseWidths]
+  if (scale === 'month') {
+    for (const month of months) {
+      const periodWidth = widths
+        .slice(month.startIndex, month.endIndex)
+        .reduce((sum, value) => sum + value, 0)
+      const factor = Math.max(1, 90 / periodWidth)
+      for (let index = month.startIndex; index < month.endIndex; index++)
+        widths[index] *= factor
+    }
+    const total = widths.reduce((sum, value) => sum + value, 0)
+    const factor = total ? Math.max(1, (viewportWidth - paneWidth) / total) : 1
+    widths.forEach((value, index) => (widths[index] = value * factor))
+  }
   const offsets = [0]
   widths.forEach((width) => offsets.push(offsets[offsets.length - 1] + width))
   const width = offsets[offsets.length - 1]
+  // Dates outside the range follow the fitted scale of the nearest displayed day.
+  const outsideDayWidth = (index: number) =>
+    days.length ? (dayWidth * widths[index]) / baseWidths[index] : dayWidth
+  const leadingDayWidth = outsideDayWidth(0)
+  const trailingDayWidth = outsideDayWidth(days.length - 1)
   const rowVirtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => container.current,
-    estimateSize: () => 40,
+    estimateSize: () => rowHeight,
     overscan: 8,
-    scrollMargin: 40,
+    scrollMargin: headerHeight,
     initialRect: { width: 1000, height },
   })
   const axisVirtualizer = useVirtualizer({
@@ -144,13 +247,36 @@ export function Timeline({
     getScrollElement: () => container.current,
     estimateSize: (index) => widths[index],
     overscan: 10,
-    paddingStart: 240,
+    paddingStart: paneWidth,
     initialRect: { width: 1000, height },
   })
   const visibleStart = rowVirtualizer.range?.startIndex ?? 0
   const visibleEnd =
     rowVirtualizer.range?.endIndex ??
-    Math.min(rows.length - 1, Math.ceil(height / 40) - 1)
+    Math.min(rows.length - 1, Math.ceil(height / rowHeight) - 1)
+  const hasDays = length > 0
+  useEffect(() => {
+    const element = container.current
+    if (!element) return
+    const observer = new ResizeObserver(() =>
+      setViewportWidth(element.clientWidth),
+    )
+    setViewportWidth(element.clientWidth)
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [hasDays])
+  useEffect(() => {
+    axisVirtualizer.measure()
+  }, [
+    axisVirtualizer,
+    scale,
+    compressHolidays,
+    viewportWidth,
+    paneWidth,
+    start,
+    end,
+    holidayKey,
+  ])
   useEffect(() => {
     if (rows.length) onVisibleRangeChange?.(visibleStart, visibleEnd)
   }, [visibleStart, visibleEnd, rows.length, onVisibleRangeChange])
@@ -163,18 +289,64 @@ export function Timeline({
       element.scrollTop = scrollTop
   }, [scrollLeft, scrollTop])
   useEffect(() => () => activeGesture.current?.(), [])
+  const resizePane = (event: PointerEvent<HTMLDivElement>) => {
+    if (!onLabelWidthChange || labelResizeDisabled || activeGesture.current)
+      return
+    event.preventDefault()
+    const element = event.currentTarget
+    const initial = event.clientX
+    const initialWidth = paneWidth
+    const pointerId = event.pointerId
+    const nextWidth = (clientX: number) =>
+      clampWidth(initialWidth + clientX - initial)
+    const cleanup = () => {
+      element.removeEventListener('pointermove', move)
+      element.removeEventListener('pointerup', finish)
+      element.removeEventListener('pointercancel', cancel)
+      element.removeEventListener('lostpointercapture', cancel)
+      activeGesture.current = null
+      if (element.hasPointerCapture(pointerId))
+        element.releasePointerCapture(pointerId)
+    }
+    const move = (pointer: globalThis.PointerEvent) => {
+      if (pointer.pointerId === pointerId)
+        setResizingWidth(nextWidth(pointer.clientX))
+    }
+    const finish = (pointer: globalThis.PointerEvent) => {
+      if (pointer.pointerId !== pointerId) return
+      cleanup()
+      setResizingWidth(null)
+      onLabelWidthChange(nextWidth(pointer.clientX))
+    }
+    const cancel = (pointer: globalThis.PointerEvent) => {
+      if (pointer.pointerId !== pointerId) return
+      cleanup()
+      setResizingWidth(null)
+    }
+    element.setPointerCapture(pointerId)
+    element.addEventListener('pointermove', move)
+    element.addEventListener('pointerup', finish)
+    element.addEventListener('pointercancel', cancel)
+    element.addEventListener('lostpointercapture', cancel)
+    activeGesture.current = cleanup
+  }
   const position = (date: DateOnly) => {
     const index = daysBetween(start, date)
-    if (index < 0) return index * dayWidth
-    if (index >= days.length) return width + (index - days.length) * dayWidth
+    if (index < 0) return index * leadingDayWidth
+    if (index >= days.length)
+      return width + (index - days.length) * trailingDayWidth
     return offsets[index]
   }
-  const dateAt = (pixel: number) => {
-    if (pixel < 0) return addDays(start, Math.floor(pixel / dayWidth))
+  const dateAt = (value: number) => {
+    // Absorb floating-point error from fractional monthly widths at day boundaries.
+    const pixel = value + 1e-6
+    if (pixel < 0) return addDays(start, Math.floor(pixel / leadingDayWidth))
     const index = offsets.findIndex((offset) => offset > pixel) - 1
     return addDays(
       start,
-      index < 0 ? days.length + Math.floor((pixel - width) / dayWidth) : index,
+      index < 0
+        ? days.length + Math.floor((pixel - width) / trailingDayWidth)
+        : index,
     )
   }
   const gesture = (
@@ -203,10 +375,10 @@ export function Timeline({
     const pointerId = event.pointerId
     const datesAt = (clientX: number) => {
       const anchor = mode === 'end' ? rowEnd : rowStart
-      const delta = daysBetween(
-        anchor,
-        dateAt(position(anchor) + clientX - initial),
-      )
+      const delta =
+        clientX === initial
+          ? 0
+          : daysBetween(anchor, dateAt(position(anchor) + (clientX - initial)))
       if (mode === 'move')
         return {
           delta,
@@ -279,9 +451,16 @@ export function Timeline({
       ref={container}
       className={styles.viewport}
       // Shrink to the rows so short plans do not leave a large blank area.
-      style={{
-        height: Math.min(height, 40 + rowVirtualizer.getTotalSize() + 18),
-      }}
+      style={
+        {
+          height: Math.min(
+            height,
+            headerHeight + rowVirtualizer.getTotalSize() + 18,
+          ),
+          '--label-width': `${paneWidth}px`,
+          '--label-columns': `repeat(${labelColumns?.length || 1}, minmax(0, 1fr))`,
+        } as CSSProperties
+      }
       role="region"
       aria-label={t('timeline')}
       tabIndex={0}
@@ -292,51 +471,178 @@ export function Timeline({
         })
       }
     >
-      <div style={{ width: width + 240, minWidth: '100%' }}>
-        <div className={styles.axis}>
-          <div className={styles.corner}>{t('timeline')}</div>
+      <div style={{ width: width + paneWidth, minWidth: '100%' }}>
+        <div className={styles.axis} style={{ height: headerHeight }}>
+          <div className={styles.corner}>
+            {labelControls}
+            {labelColumns ? (
+              <div className={styles.labelColumns}>
+                {labelColumns.map((column) => (
+                  <span key={column.id} title={column.label}>
+                    {column.label}
+                  </span>
+                ))}
+              </div>
+            ) : (
+              t('timeline')
+            )}
+            {scale === 'week' && (
+              <SelectField
+                native
+                label={t('weekDisplay')}
+                value={weekLabelMode}
+                onChange={(value) => {
+                  if (value === 'start' || value === 'iso' || value === 'month')
+                    setWeekLabelMode(value)
+                }}
+                options={[
+                  { value: 'start', label: t('weekStartDate') },
+                  { value: 'iso', label: t('isoWeekNumber') },
+                  { value: 'month', label: t('monthWeekNumber') },
+                ]}
+              />
+            )}
+            {onLabelWidthChange && (
+              <div
+                className={styles.paneHandle}
+                role="separator"
+                aria-label={t('timelineLabelWidth')}
+                aria-orientation="vertical"
+                aria-valuemin={160}
+                aria-valuemax={960}
+                aria-valuenow={paneWidth}
+                aria-disabled={labelResizeDisabled || undefined}
+                title={labelResizeDisabled ? t('loading') : undefined}
+                tabIndex={0}
+                onPointerDown={resizePane}
+                onKeyDown={(event) => {
+                  if (labelResizeDisabled) return
+                  const value =
+                    event.key === 'Home'
+                      ? 160
+                      : event.key === 'End'
+                        ? 960
+                        : event.key === 'ArrowLeft'
+                          ? paneWidth - 20
+                          : event.key === 'ArrowRight'
+                            ? paneWidth + 20
+                            : null
+                  if (value !== null) {
+                    event.preventDefault()
+                    onLabelWidthChange(clampWidth(value))
+                  }
+                }}
+              />
+            )}
+          </div>
           <div className={styles.axisDays} style={{ width }}>
-            {axisVirtualizer.getVirtualItems().map((item) => {
-              const day = days[item.index]
-              const previous = days[item.index - 1]
-              const showLabel =
-                scale === 'day' ||
-                (scale === 'week' &&
-                  toUTCDate(day.date).getUTCDay() === weekStartsOn) ||
-                (scale === 'month' &&
-                  (!previous ||
-                    previous.date.slice(0, 7) !== day.date.slice(0, 7)))
-              return (
-                <div
-                  className={styles.axisDay}
-                  data-holiday={day.holiday}
-                  key={day.date}
-                  style={{
-                    left: offsets[item.index],
-                    width: item.size,
-                    // Keep the date in the tooltip and accessibility tree when the cell is too narrow.
-                    fontSize:
-                      scale === 'day' && compressHolidays && day.holiday
-                        ? 0
-                        : undefined,
-                  }}
-                  title={displayDate(day.date)}
-                >
-                  {showLabel &&
-                    (dateFormat && scale !== 'month'
-                      ? formatPreferenceDate(day.date, dateFormat, {
-                          includeYear: false,
-                        })
-                      : formatDateOnly(
-                          day.date,
-                          locale,
-                          scale === 'month'
-                            ? { month: 'short', year: 'numeric' }
-                            : { month: 'numeric', day: 'numeric' },
-                        ))}
-                </div>
-              )
-            })}
+            {[
+              { unit: 'year' as const, periods: years },
+              { unit: 'month' as const, periods: months },
+            ].map(({ unit, periods }, tier) => (
+              <div
+                className={styles.axisTier}
+                key={unit}
+                style={{ top: tier * 28 }}
+              >
+                {periods.map((period) => {
+                  const label = formatDateOnly(
+                    period.date,
+                    locale,
+                    unit === 'year' ? { year: 'numeric' } : { month: 'short' },
+                  )
+                  const compact =
+                    unit === 'year'
+                      ? period.date.slice(2, 4)
+                      : String(Number(period.date.slice(5, 7)))
+                  const periodWidth =
+                    offsets[period.endIndex] - offsets[period.startIndex]
+                  return (
+                    <div
+                      className={styles.axisPeriod}
+                      key={period.date}
+                      style={{
+                        left: offsets[period.startIndex],
+                        width: periodWidth,
+                      }}
+                      title={label}
+                    >
+                      <PeriodLabel
+                        labels={[label, compact]}
+                        width={periodWidth}
+                      />
+                    </div>
+                  )
+                })}
+              </div>
+            ))}
+            {scale === 'week' && (
+              <div className={styles.axisTier} style={{ top: 56 }}>
+                {weeks.map((period) => {
+                  const week = weekLabel(
+                    period.date,
+                    weekLabelMode,
+                    locale,
+                    dateFormat,
+                    weekStartsOn,
+                  )
+                  const label =
+                    weekLabelMode === 'start'
+                      ? week.label
+                      : weekLabelMode === 'iso'
+                        ? t('weekNumber', { number: week.number })
+                        : t('weekOfMonth', {
+                            month: week.month,
+                            number: week.number,
+                          })
+                  const compact =
+                    weekLabelMode === 'start'
+                      ? String(Number(period.date.slice(8)))
+                      : String(week.number)
+                  const periodWidth =
+                    offsets[period.endIndex] - offsets[period.startIndex]
+                  return (
+                    <div
+                      className={styles.axisPeriod}
+                      key={period.date}
+                      style={{
+                        left: offsets[period.startIndex],
+                        width: periodWidth,
+                      }}
+                      title={displayDate(period.date)}
+                    >
+                      <PeriodLabel
+                        labels={[label, compact]}
+                        width={periodWidth}
+                      />
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+            {scale === 'day' &&
+              axisVirtualizer.getVirtualItems().map((item) => {
+                const day = days[item.index]
+                return (
+                  <div
+                    className={styles.axisDay}
+                    data-holiday={day.holiday}
+                    key={day.date}
+                    style={{
+                      left: offsets[item.index],
+                      width: item.size,
+                      // Keep the date in the tooltip and accessibility tree when the cell is too narrow.
+                      fontSize: compressHolidays && day.holiday ? 0 : undefined,
+                    }}
+                    title={displayDate(day.date)}
+                  >
+                    <span>{Number(day.date.slice(8))}</span>
+                    <span>
+                      {formatDateOnly(day.date, locale, { weekday: 'short' })}
+                    </span>
+                  </div>
+                )
+              })}
           </div>
         </div>
         <div
@@ -344,13 +650,17 @@ export function Timeline({
           style={{ height: rowVirtualizer.getTotalSize() }}
         >
           {renderOverlay && (
-            <div className={styles.featureOverlay} style={{ left: 240, width }}>
+            <div
+              className={styles.featureOverlay}
+              style={{ left: paneWidth, width }}
+            >
               {renderOverlay({
                 rows,
                 position,
-                rowHeight: 40,
+                rowHeight,
                 width,
                 gesturePreview,
+                milestoneRowIds,
               })}
             </div>
           )}
@@ -377,6 +687,7 @@ export function Timeline({
                 className={styles.row}
                 data-selected={selected}
                 data-group={row.group}
+                data-has-milestones={milestoneRowIds.has(row.id)}
                 onDoubleClick={(event) => {
                   if (!row.group && !(event.target instanceof HTMLInputElement))
                     onRowDoubleClick?.(row)
@@ -398,9 +709,9 @@ export function Timeline({
                   }
                 }}
                 style={{
-                  top: item.start - 40,
+                  top: item.start - headerHeight,
                   height: item.size,
-                  width: width + 240,
+                  width: width + paneWidth,
                 }}
               >
                 <div className={styles.label}>
@@ -421,6 +732,25 @@ export function Timeline({
                   <div className={styles.labelText}>
                     {row.group ? (
                       <strong title={row.label}>{row.label}</strong>
+                    ) : labelColumns && row.labelValues ? (
+                      <div className={styles.labelColumns}>
+                        {labelColumns.map((column) => (
+                          <span
+                            key={column.id}
+                            title={row.labelValues?.[column.id]}
+                          >
+                            {onRowClick && column.id === 'name' ? (
+                              <button
+                                onClick={(event) => onRowClick(row, event)}
+                              >
+                                {row.labelValues?.[column.id]}
+                              </button>
+                            ) : (
+                              row.labelValues?.[column.id]
+                            )}
+                          </span>
+                        ))}
+                      </div>
                     ) : onRowClick ? (
                       <button
                         onClick={(event) => onRowClick?.(row, event)}
@@ -521,6 +851,7 @@ export function Timeline({
                         className={styles.barLabel}
                         data-movable={Boolean(onMove && !row.disabled)}
                         aria-label={`${row.label}: ${displayDate(rowStart)} – ${displayDate(rowEnd)}`}
+                        title={`${row.label}: ${displayDate(rowStart)} – ${displayDate(rowEnd)}`}
                         onClick={(event) => {
                           if (suppressClick.current === row.id) {
                             suppressClick.current = null
@@ -552,7 +883,7 @@ export function Timeline({
                           }
                         }}
                       >
-                        {row.label}
+                        <BarText>{row.barLabel ?? row.label}</BarText>
                       </button>
                       {onResize && (
                         <Button

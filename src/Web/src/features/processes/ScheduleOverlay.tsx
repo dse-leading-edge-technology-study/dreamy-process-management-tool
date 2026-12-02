@@ -4,6 +4,19 @@ import type { TimelineGesturePreview, TimelineRow } from '../../shared/ui'
 import { addDays } from '../../shared/lib/dateOnly'
 import styles from './processes.module.css'
 
+const DEFAULT_LANES = {
+  keyPlan: { y: 4, height: 5 },
+  actual: { y: 29, height: 3 },
+  baseline: { y: 32, height: 5 },
+  draft: { y: 34, height: 4 },
+}
+const MILESTONE_ROW_LANES = {
+  keyPlan: { y: 0, height: 3 },
+  actual: { y: 21, height: 2 },
+  baseline: { y: 23, height: 3 },
+  draft: { y: 26, height: 3 },
+}
+
 export function ScheduleOverlay({
   rows,
   processes,
@@ -15,6 +28,7 @@ export function ScheduleOverlay({
   today,
   showDependencies,
   gesturePreview,
+  milestoneRowIds,
   plans = [],
   showKeyPlans = false,
 }: {
@@ -28,6 +42,7 @@ export function ScheduleOverlay({
   today: string
   showDependencies: boolean
   gesturePreview?: TimelineGesturePreview | null
+  milestoneRowIds?: ReadonlySet<string>
   plans?: PlanDraft[]
   showKeyPlans?: boolean
 }) {
@@ -68,6 +83,10 @@ export function ScheduleOverlay({
         const rowIndex = index.get(process.id)
         if (rowIndex == null) return []
         const y = rowIndex * rowHeight
+        // Milestone rows move the bar up and reserve the bottom for labels.
+        const lanes = milestoneRowIds?.has(process.id)
+          ? MILESTONE_ROW_LANES
+          : DEFAULT_LANES
         const baselineRow = baseline?.snapshot.processes.find(
           (row) => row.id === process.id,
         )
@@ -77,13 +96,13 @@ export function ScheduleOverlay({
             <rect
               key={`baseline-${process.id}`}
               x={position(baselineRow.startDate)}
-              y={y + 32}
+              y={y + lanes.baseline.y}
               width={Math.max(
                 2,
                 position(addDays(baselineRow.endDate, 1)) -
                   position(baselineRow.startDate),
               )}
-              height={5}
+              height={lanes.baseline.height}
             />,
           )
         if (process.actualStartDate)
@@ -91,13 +110,13 @@ export function ScheduleOverlay({
             <rect
               key={`actual-${process.id}`}
               x={position(process.actualStartDate)}
-              y={y + 29}
+              y={y + lanes.actual.y}
               width={Math.max(
                 3,
                 position(addDays(process.actualEndDate ?? process.endDate, 1)) -
                   position(process.actualStartDate),
               )}
-              height={3}
+              height={lanes.actual.height}
             />,
           )
         for (const draft of drafts) {
@@ -115,12 +134,12 @@ export function ScheduleOverlay({
               <rect
                 key={`${draft.id}-${process.id}`}
                 x={position(diff.startDate)}
-                y={y + 34}
+                y={y + lanes.draft.y}
                 width={Math.max(
                   2,
                   position(addDays(diff.endDate, 1)) - position(diff.startDate),
                 )}
-                height={4}
+                height={lanes.draft.height}
                 style={{
                   fill: 'var(--color-warning-text, var(--warning))',
                   opacity: 0.8,
@@ -135,13 +154,13 @@ export function ScheduleOverlay({
               <rect
                 key={`plan-${plan.id}-${process.id}`}
                 x={position(planned.startDate)}
-                y={y + 34}
+                y={y + lanes.draft.y}
                 width={Math.max(
                   2,
                   position(addDays(planned.endDate, 1)) -
                     position(planned.startDate),
                 )}
-                height={4}
+                height={lanes.draft.height}
                 style={{
                   fill: 'var(--color-warning-text, var(--warning))',
                   opacity: 0.8,
@@ -155,12 +174,12 @@ export function ScheduleOverlay({
               <rect
                 key={`key-plan-${plan.id}-${process.id}`}
                 x={position(plan.startDate)}
-                y={y + 4}
+                y={y + lanes.keyPlan.y}
                 width={Math.max(
                   2,
                   position(addDays(plan.endDate, 1)) - position(plan.startDate),
                 )}
-                height={5}
+                height={lanes.keyPlan.height}
                 style={{
                   fill:
                     plan.source === 'generated'

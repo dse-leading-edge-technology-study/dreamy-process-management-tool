@@ -7,7 +7,6 @@
   font-variant-numeric: tabular-nums;
 }
 .axis {
-  height: 40px;
   display: flex;
   position: sticky;
   top: 0;
@@ -16,12 +15,16 @@
   border-bottom: 1px solid var(--border);
 }
 .corner {
-  width: 240px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  width: var(--label-width, 240px);
   flex-shrink: 0;
   position: sticky;
   left: 0;
   z-index: 6;
-  padding: 10px 14px;
+  padding: 6px 12px;
   border-right: 1px solid var(--border);
   background: var(--surface-subtle);
   font-weight: 650;
@@ -29,18 +32,62 @@
 .axisDays {
   position: relative;
 }
-.axisDay {
+.axisTier {
   position: absolute;
-  top: 0;
-  height: 40px;
+  width: 100%;
+  height: 28px;
+}
+.axisPeriod {
+  position: absolute;
+  height: 28px;
+  display: flex;
   border-right: 1px solid var(--border);
-  padding: 10px 3px;
+  border-bottom: 1px solid var(--border);
   white-space: nowrap;
   font-size: 0.78rem;
-  color: var(--muted);
+}
+.periodLabel {
+  position: sticky;
+  left: var(--label-width, 240px);
+  align-self: center;
+  padding: 0 4px;
+  max-width: 100%;
+  overflow: hidden;
+}
+.visuallyHidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.corner label {
+  font-size: 0.7rem;
+}
+.corner select {
+  min-height: 24px;
+  padding: 0 4px;
+  font-size: 0.75rem;
+}
+.axisDay {
+  position: absolute;
+  top: 56px;
+  height: 28px;
+  border-right: 1px solid var(--border);
+  padding: 0 2px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  white-space: nowrap;
+  font-size: 0.78rem;
+  color: var(--text);
 }
 .axisDay[data-holiday='true'] {
   background: var(--surface-subtle);
+  color: var(--danger);
 }
 .body {
   position: relative;
@@ -83,7 +130,7 @@
 .label {
   position: sticky;
   left: 0;
-  width: 240px;
+  width: var(--label-width, 240px);
   flex-shrink: 0;
   display: flex;
   align-items: center;
@@ -114,6 +161,44 @@
   flex-direction: column;
   min-width: 0;
   overflow: hidden;
+  flex: 1;
+}
+.label input[type='checkbox'] {
+  flex-shrink: 0;
+  margin: 0;
+}
+.labelColumns {
+  display: grid;
+  grid-template-columns: var(--label-columns);
+  gap: 8px;
+  min-width: 0;
+  font-size: 0.8rem;
+  flex: 1;
+}
+.labelColumns > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.labelColumns > span > button {
+  display: block;
+  max-width: 100%;
+}
+.paneHandle {
+  position: absolute;
+  right: -4px;
+  top: 0;
+  bottom: 0;
+  width: 8px;
+  cursor: col-resize;
+  touch-action: none;
+}
+.paneHandle:hover,
+.paneHandle:focus-visible {
+  background: var(--primary);
+}
+.paneHandle[aria-disabled='true'] {
+  cursor: progress;
 }
 .gestureDates {
   color: var(--text);
@@ -123,7 +208,7 @@
 }
 .track {
   position: relative;
-  overflow: hidden;
+  flex-shrink: 0;
 }
 .holiday {
   position: absolute;
@@ -150,6 +235,20 @@
 .bar[data-gesture-active='true'] {
   opacity: 0.35;
 }
+.row[data-has-milestones='true'] .bar {
+  top: 3px;
+  height: 18px;
+}
+.row[data-has-milestones='true'] .barLabel {
+  line-height: 16px;
+}
+.row[data-has-milestones='true'] .barText[data-outside='true'] {
+  top: 1px;
+}
+.row[data-has-milestones='true'] .gesturePreview {
+  top: 2px;
+  height: 20px;
+}
 .gesturePreview {
   position: absolute;
   top: 7px;
@@ -166,8 +265,7 @@
   background: none;
   border: 0;
   padding: 1px 8px;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow: visible;
   white-space: nowrap;
   flex: 1;
   min-width: 0;
@@ -175,6 +273,18 @@
   font-size: 0.8rem;
   cursor: pointer;
   touch-action: pan-y;
+}
+.barText {
+  display: inline-block;
+  width: max-content;
+}
+.barText[data-outside='true'] {
+  position: absolute;
+  left: calc(100% + 8px);
+  top: 3px;
+  color: var(--text);
+  background: var(--surface);
+  padding-inline: 4px;
 }
 .barLabel[data-movable='true'] {
   cursor: grab;
@@ -196,9 +306,10 @@
 }
 .milestone {
   position: absolute;
-  top: 6px;
+  top: 29px;
   color: var(--warning);
-  font-size: 20px;
+  font-size: 11px;
+  line-height: 11px;
   transform: translateX(-50%);
   text-shadow: 0 1px var(--surface);
 }

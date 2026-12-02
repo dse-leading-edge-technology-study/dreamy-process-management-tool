@@ -159,7 +159,9 @@ describe('workspace display and scheduling interactions', () => {
   it('restores focus to a process name after opening and closing its editor', async () => {
     const process = await api.get('processes', 'process-1-3')
     setup()
-    const name = await screen.findByRole('button', { name: process.name })
+    const name = await within(
+      await screen.findByRole('region', { name: 'Process list' }),
+    ).findByRole('button', { name: process.name })
     fireEvent.click(name)
     const panel = await screen.findByRole('complementary', {
       name: 'Process details',
@@ -226,7 +228,12 @@ describe('workspace display and scheduling interactions', () => {
     expect(
       screen.queryByRole('complementary', { name: 'Process details' }),
     ).not.toBeInTheDocument()
-    await userEvent.dblClick(screen.getByRole('button', { name: process.name }))
+    await userEvent.dblClick(
+      within(screen.getByRole('region', { name: 'Process list' })).getByRole(
+        'button',
+        { name: process.name },
+      ),
+    )
     expect(
       await screen.findByRole('dialog', { name: 'Edit process' }),
     ).toBeVisible()
@@ -358,6 +365,253 @@ describe('workspace display and scheduling interactions', () => {
     ).toHaveAttribute('title')
   })
 
+  it('persists gantt width across remounts and restores task columns from saved views', async () => {
+    const preferences = await api.getPreferences()
+    await api.savePreferences({
+      ...preferences,
+      timeline: { labelWidth: 420, columns: ['code', 'name', 'progress'] },
+      views: [
+        ...preferences.views,
+        {
+          id: 'gantt-columns',
+          name: 'Task owners',
+          resource: 'processes',
+          mode: 'gantt',
+          filters: {},
+          columns: [],
+          timeline: { labelWidth: 560, columns: ['name', 'assignees'] },
+        },
+      ],
+    })
+    setup()
+    await screen.findByRole('button', { name: 'PJ-2026-001-1' })
+    await userEvent.click(
+      screen.getByRole('button', { name: i18n.t('processes:gantt') }),
+    )
+    const separator = await screen.findByRole('separator')
+    expect(separator).toHaveAttribute('aria-valuenow', '420')
+    fireEvent.keyDown(separator, { key: 'ArrowRight' })
+    await waitFor(async () =>
+      expect((await api.getPreferences()).timeline?.labelWidth).toBe(440),
+    )
+    cleanup()
+    setup()
+    await screen.findByRole('button', { name: 'PJ-2026-001-1' })
+    await userEvent.click(
+      screen.getByRole('button', { name: i18n.t('processes:gantt') }),
+    )
+    expect(await screen.findByRole('separator')).toHaveAttribute(
+      'aria-valuenow',
+      '440',
+    )
+    await choose('Saved views', 'Task owners')
+    expect(await screen.findByRole('separator')).toHaveAttribute(
+      'aria-valuenow',
+      '560',
+    )
+    const timeline = within(
+      await screen.findByRole('region', { name: 'Timeline' }),
+    )
+    expect(timeline.getByText('Assignees', { exact: true })).toBeVisible()
+    expect(
+      timeline.queryByText('Progress', { exact: true }),
+    ).not.toBeInTheDocument()
+  })
+  it('keeps the required process name column when saved gantt columns omit it', async () => {
+    const preferences = await api.getPreferences()
+    await api.savePreferences({
+      ...preferences,
+      timeline: { labelWidth: 560, columns: ['code', 'assignees'] },
+    })
+    setup()
+    await screen.findByRole('button', { name: 'PJ-2026-001-1' })
+    await userEvent.click(
+      screen.getByRole('button', { name: i18n.t('processes:gantt') }),
+    )
+    const timeline = within(
+      await screen.findByRole('region', { name: 'Timeline' }),
+    )
+    const nameLabel = i18n.t('processes:name')
+    expect(timeline.getByText(nameLabel, { exact: true })).toBeVisible()
+    await userEvent.click(timeline.getByTitle('Columns'))
+    const menu = within(
+      await timeline.findByRole('group', { name: 'Gantt only' }),
+    )
+    const name = menu.getByRole('checkbox', { name: nameLabel })
+    expect(name).toBeChecked()
+    expect(name).toBeDisabled()
+  })
+  it('places the gantt column menu in the viewport so a short timeline cannot clip it', async () => {
+    setup()
+    await screen.findByRole('button', { name: 'PJ-2026-001-1' })
+    await userEvent.click(
+      screen.getByRole('button', { name: i18n.t('processes:gantt') }),
+    )
+    const timeline = within(
+      await screen.findByRole('region', { name: 'Timeline' }),
+    )
+    const summary = timeline.getByTitle('Columns')
+    vi.spyOn(summary, 'getBoundingClientRect').mockReturnValue(
+      DOMRect.fromRect({ x: 120, y: 200, width: 16, height: 24 }),
+    )
+    await userEvent.click(summary)
+    const menu = await timeline.findByRole('group', { name: 'Gantt only' })
+    expect(menu).toHaveStyle({ top: '224px', left: '120px' })
+  })
+  it.each([
+    { blankJapanese: false, expected: 'Japanese name' },
+    { blankJapanese: true, expected: 'ID' },
+  ])(
+    'falls back to the $expected for blank localized gantt assignee names',
+    async ({ blankJapanese }) => {
+      const records = (await api.list('processes', { projectId: 'project-1' }))
+        .items
+      const assigneeId = records.find((row) => row.assigneeIds.length > 0)!
+        .assigneeIds[0]
+      const original = api.getProcessMetadata.bind(api)
+      const person = (await original('project-1')).assignees!.find(
+        (candidate) => candidate.id === assigneeId,
+      )!
+      vi.spyOn(api, 'getProcessMetadata').mockImplementation(
+        async (...args) => {
+          const metadata = await original(...args)
+          return {
+            ...metadata,
+            assignees: (metadata.assignees ?? []).map((candidate) => ({
+              ...candidate,
+              names: { ja: blankJapanese ? '' : candidate.names.ja, en: '' },
+            })),
+          }
+        },
+      )
+      const preferences = await api.getPreferences()
+      await api.savePreferences({
+        ...preferences,
+        timeline: { labelWidth: 560, columns: ['code', 'assignees'] },
+      })
+      setup()
+      await screen.findByRole('button', { name: 'PJ-2026-001-1' })
+      await userEvent.click(
+        screen.getByRole('button', { name: i18n.t('processes:gantt') }),
+      )
+      const timeline = within(
+        await screen.findByRole('region', { name: 'Timeline' }),
+      )
+      expect(
+        await timeline.findAllByText(
+          blankJapanese ? assigneeId : person.names.ja,
+          { exact: true },
+        ),
+      ).not.toHaveLength(0)
+    },
+  )
+  it('resolves cross-project gantt assignee names from resources of every selected project', async () => {
+    const otherPerson = {
+      id: 'resource-cross-person',
+      projectId: 'project-2',
+      code: 'EMP-X',
+      parentId: null,
+      kind: 'person' as const,
+      unit: 'h',
+      capacity: 8,
+      calendarId: null,
+      name: 'Other Taro',
+      names: { ja: 'Other Taro JA', en: 'Other Taro' },
+      description: '',
+    }
+    const list = api.list.bind(api) as (
+      ...args: Parameters<typeof api.list>
+    ) => Promise<{ items: unknown[] }>
+    vi.spyOn(api, 'list').mockImplementation((async (
+      ...args: Parameters<typeof api.list>
+    ) => {
+      const result = await list(...args)
+      if (args[0] === 'resources')
+        return { ...result, items: [...result.items, otherPerson] }
+      if (args[0] === 'processes')
+        return {
+          ...result,
+          items: result.items.map((row) =>
+            (row as { projectId: string }).projectId === 'project-2'
+              ? { ...(row as object), assigneeIds: [otherPerson.id] }
+              : row,
+          ),
+        }
+      return result
+    }) as typeof api.list)
+    const preferences = await api.getPreferences()
+    await api.savePreferences({
+      ...preferences,
+      timeline: { labelWidth: 560, columns: ['code', 'assignees'] },
+    })
+    renderProcessTest(
+      api,
+      <Routes>
+        <Route path="/cross-projects/gantt" element={<ProcessesPage />} />
+      </Routes>,
+      '/cross-projects/gantt?projects=project-1,project-2&from=2026-11-01&to=2026-11-30',
+    )
+    const timeline = within(
+      await screen.findByRole('region', { name: 'Timeline' }),
+    )
+    expect(
+      await timeline.findAllByText('Other Taro', { exact: true }),
+    ).not.toHaveLength(0)
+    expect(timeline.queryByText(otherPerson.id)).not.toBeInTheDocument()
+  })
+  it('resolves gantt assignee names from later pages of project resources', async () => {
+    const pagedPerson = {
+      id: 'resource-paged-person',
+      projectId: 'project-1',
+      code: 'EMP-P',
+      parentId: null,
+      kind: 'person' as const,
+      unit: 'h',
+      capacity: 8,
+      calendarId: null,
+      name: 'Paged Hanako',
+      names: { ja: 'Paged Hanako', en: 'Paged Hanako' },
+      description: '',
+    }
+    const list = api.list.bind(api) as (
+      ...args: Parameters<typeof api.list>
+    ) => Promise<{ items: unknown[]; nextCursor?: string | null }>
+    vi.spyOn(api, 'list').mockImplementation((async (
+      ...args: Parameters<typeof api.list>
+    ) => {
+      if (args[0] === 'resources' && args[1]?.cursor === 'resources-page-2')
+        return { items: [pagedPerson], nextCursor: null }
+      const result = await list(...args)
+      if (args[0] === 'resources')
+        return { ...result, nextCursor: 'resources-page-2' }
+      if (args[0] === 'processes')
+        return {
+          ...result,
+          items: result.items.map((row) => ({
+            ...(row as object),
+            assigneeIds: [pagedPerson.id],
+          })),
+        }
+      return result
+    }) as typeof api.list)
+    const preferences = await api.getPreferences()
+    await api.savePreferences({
+      ...preferences,
+      timeline: { labelWidth: 560, columns: ['code', 'name', 'assignees'] },
+    })
+    setup()
+    await screen.findByRole('button', { name: 'PJ-2026-001-1' })
+    await userEvent.click(
+      screen.getByRole('button', { name: i18n.t('processes:gantt') }),
+    )
+    const timeline = within(
+      await screen.findByRole('region', { name: 'Timeline' }),
+    )
+    expect(
+      await timeline.findAllByText('Paged Hanako', { exact: true }),
+    ).not.toHaveLength(0)
+    expect(timeline.queryByText(pagedPerson.id)).not.toBeInTheDocument()
+  })
   it('creates a process through the workspace and selects its server-generated identity', async () => {
     setup()
     const create = await screen.findByRole('button', {

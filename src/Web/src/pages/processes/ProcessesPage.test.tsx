@@ -42,6 +42,32 @@ function setup(path = '/projects/project-1/processes') {
 }
 
 describe('integrated process workspace', () => {
+  it('leaves navigation to versions, generation and jobs to the shell', async () => {
+    setup('/projects/project-1/gantt')
+    await screen.findByLabelText('Display start')
+    expect(
+      screen.queryByRole('link', { name: 'Compare versions' }),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('link', { name: 'Generate processes' }),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('link', { name: 'Import / Export' }),
+    ).not.toBeInTheDocument()
+  })
+  it('keeps versions, generation and jobs links in the cross-project workspace', async () => {
+    setup('/cross-projects/gantt?projects=project-1,project-2')
+    await screen.findByLabelText('Display start')
+    expect(
+      screen.getByRole('link', { name: 'Compare versions' }),
+    ).toHaveAttribute('href', '/projects/project-1/versions')
+    expect(
+      screen.getByRole('link', { name: 'Generate processes' }),
+    ).toHaveAttribute('href', '/projects/project-1/generation')
+    expect(
+      screen.getByRole('link', { name: 'Import / Export' }),
+    ).toHaveAttribute('href', '/jobs?projectId=project-1')
+  })
   it('explains selection requirements for unavailable toolbar actions', async () => {
     setup()
     await userEvent.click(
@@ -258,6 +284,25 @@ describe('integrated process workspace', () => {
         name: `Select ${process.code} ${process.name}`,
       }),
     ).toBeChecked()
+  })
+
+  it('matches the list header to the gantt axis height in split modes', async () => {
+    setup()
+    // Leaving list mode refetches with the gantt filters and remounts the panes.
+    const headerHeight = async () =>
+      (
+        await screen.findByRole('region', { name: 'Process list' })
+      ).style.getPropertyValue('--timeline-header-height')
+    expect(await headerHeight()).toBe('')
+    await userEvent.click(screen.getByRole('button', { name: 'Side by side' }))
+    await waitFor(async () => expect(await headerHeight()).toBe('84px'))
+    await userEvent.click(
+      screen.getByLabelText('Scale', { selector: 'button' }),
+    )
+    await userEvent.click(screen.getByRole('option', { name: 'Month' }))
+    expect(await headerHeight()).toBe('56px')
+    await userEvent.click(screen.getByRole('button', { name: 'Stacked' }))
+    expect(await headerHeight()).toBe('56px')
   })
 
   it('does not apply draft search on close; applies it only through Apply', async () => {

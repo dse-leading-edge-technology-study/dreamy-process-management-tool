@@ -1,11 +1,338 @@
 import { useState } from 'react'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
-import { Timeline } from './Timeline'
+import { Timeline, type TimelineProps } from './Timeline'
 import styles from './timeline.module.css'
 
+function stubResizeObserver() {
+  const observers: { target?: Element; resize: () => void }[] = []
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      private entry: { target?: Element; resize: () => void }
+      constructor(callback: ResizeObserverCallback) {
+        this.entry = { resize: () => callback([], this) }
+        observers.push(this.entry)
+      }
+      observe(target: Element) {
+        this.entry.target = target
+      }
+      unobserve() {}
+      disconnect() {}
+    },
+  )
+  return observers
+}
+
 describe('Timeline', () => {
+  it.each(['day', 'week', 'month'] as const)(
+    'shows only the complete task name on the bar at %s scale',
+    (scale) => {
+      render(
+        <Timeline
+          start="2026-11-01"
+          end="2026-11-30"
+          scale={scale}
+          rows={[
+            {
+              id: '1',
+              label: 'PJ-2026-001-2 Procurement · 25%',
+              barLabel: 'Procurement',
+              start: '2026-11-03',
+              end: '2026-11-03',
+            },
+          ]}
+        />,
+      )
+      const bar = screen.getByRole('button', { name: /PJ-2026-001-2.*:/ })
+      expect(bar).toHaveTextContent(/^Procurement$/)
+      expect(bar).toHaveAttribute('title', expect.stringContaining('25%'))
+    },
+  )
+  it('resizes the label pane with the keyboard and pointer without changing dates', () => {
+    const onLabelWidthChange = vi.fn()
+    render(
+      <Timeline
+        start="2026-11-01"
+        end="2026-11-30"
+        labelWidth={320}
+        onLabelWidthChange={onLabelWidthChange}
+        rows={[{ id: '1', label: 'Task', start: null, end: null }]}
+      />,
+    )
+    const separator = screen.getByRole('separator')
+    expect(separator).toHaveAttribute('aria-valuenow', '320')
+    fireEvent.keyDown(separator, { key: 'ArrowRight' })
+    expect(onLabelWidthChange).toHaveBeenLastCalledWith(340)
+    fireEvent.pointerDown(separator, { pointerId: 1, clientX: 100 })
+    fireEvent.pointerMove(separator, { pointerId: 1, clientX: 180 })
+    fireEvent.pointerUp(separator, { pointerId: 1, clientX: 180 })
+    expect(onLabelWidthChange).toHaveBeenLastCalledWith(400)
+  })
+  it('clamps pane resizing and cancels a drag without saving it', () => {
+    const onLabelWidthChange = vi.fn()
+    render(
+      <Timeline
+        start="2026-11-01"
+        end="2026-11-30"
+        labelWidth={320}
+        onLabelWidthChange={onLabelWidthChange}
+        rows={[{ id: '1', label: 'Task', start: null, end: null }]}
+      />,
+    )
+    const separator = screen.getByRole('separator')
+    fireEvent.keyDown(separator, { key: 'Home' })
+    expect(onLabelWidthChange).toHaveBeenLastCalledWith(160)
+    fireEvent.keyDown(separator, { key: 'End' })
+    expect(onLabelWidthChange).toHaveBeenLastCalledWith(960)
+    onLabelWidthChange.mockClear()
+    fireEvent.pointerDown(separator, { pointerId: 1, clientX: 100 })
+    fireEvent.pointerMove(separator, { pointerId: 1, clientX: 5000 })
+    expect(separator).toHaveAttribute('aria-valuenow', '960')
+    fireEvent.pointerCancel(separator, { pointerId: 1 })
+    expect(separator).toHaveAttribute('aria-valuenow', '320')
+    expect(onLabelWidthChange).not.toHaveBeenCalled()
+  })
+  it('keeps the resize separator mounted while a width is being saved', () => {
+    const onLabelWidthChange = vi.fn()
+    render(
+      <Timeline
+        start="2026-11-01"
+        end="2026-11-30"
+        labelResizeDisabled
+        onLabelWidthChange={onLabelWidthChange}
+        rows={[{ id: '1', label: 'Task', start: null, end: null }]}
+      />,
+    )
+    const separator = screen.getByRole('separator')
+    expect(separator).toHaveAttribute('aria-disabled', 'true')
+    fireEvent.keyDown(separator, { key: 'ArrowRight' })
+    fireEvent.pointerDown(separator, { pointerId: 1, clientX: 100 })
+    fireEvent.pointerUp(separator, { pointerId: 1, clientX: 180 })
+    expect(onLabelWidthChange).not.toHaveBeenCalled()
+  })
+  it('groups the axis by year and month across a year boundary', () => {
+    render(
+      <Timeline start="2026-12-28" end="2027-01-05" rows={[]} locale="ja-JP" />,
+    )
+    expect(screen.getByText('2026年')).toBeVisible()
+    expect(screen.getByText('2027年')).toBeVisible()
+    expect(screen.getByText('12月')).toBeVisible()
+    expect(screen.getByText('1月')).toBeVisible()
+    expect(screen.getByTitle('2026/12/28')).toHaveTextContent('月')
+  })
+  it('offers start-date, ISO and month-relative week labels', async () => {
+    render(
+      <Timeline
+        start="2026-12-28"
+        end="2027-01-10"
+        scale="week"
+        rows={[]}
+        locale="ja-JP"
+      />,
+    )
+    expect(screen.getByTitle('2026/12/28')).toHaveTextContent('12/28')
+    const setting = screen.getByRole('combobox', { name: '週の表示' })
+    await userEvent.selectOptions(setting, 'iso')
+    expect(screen.getByTitle('2026/12/28')).toHaveTextContent('第53週')
+    expect(screen.getByTitle('2027/01/04')).toHaveTextContent('第1週')
+    await userEvent.selectOptions(setting, 'month')
+    expect(screen.getByTitle('2026/12/28')).toHaveTextContent('12月 第5週')
+    expect(screen.getByTitle('2027/01/04')).toHaveTextContent('1月 第2週')
+  })
+  it('groups ISO weeks from Monday even when the display week starts on Sunday', async () => {
+    render(
+      <Timeline
+        start="2027-01-03"
+        end="2027-01-16"
+        scale="week"
+        weekStartsOn={0}
+        rows={[]}
+        locale="ja-JP"
+      />,
+    )
+    expect(screen.getByTitle('2027/01/10')).toHaveTextContent('1/10')
+    await userEvent.selectOptions(
+      screen.getByRole('combobox', { name: '週の表示' }),
+      'iso',
+    )
+    expect(screen.getByTitle('2026/12/28')).toHaveTextContent('第53週')
+    expect(screen.getByTitle('2027/01/04')).toHaveTextContent('第1週')
+    expect(screen.getByTitle('2027/01/11')).toHaveTextContent('第2週')
+    expect(screen.queryByTitle('2027/01/10')).not.toBeInTheDocument()
+  })
+  it('renders month labels over the entire month rather than one day', () => {
+    render(
+      <Timeline
+        start="2026-11-01"
+        end="2026-12-31"
+        scale="month"
+        rows={[]}
+        locale="ja-JP"
+      />,
+    )
+    const november = screen.getByText('11月').parentElement!
+    expect(parseFloat(november.style.width)).toBeGreaterThanOrEqual(240)
+    expect(screen.queryByTitle('2026/11/02')).not.toBeInTheDocument()
+  })
+  it('fills and resizes the monthly viewport while keeping compressed body positions aligned', () => {
+    let resize: (() => void) | undefined
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: ResizeObserverCallback) {
+          resize = () => callback([], this)
+        }
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    )
+    const overlay = vi.fn<NonNullable<TimelineProps['renderOverlay']>>(
+      () => null,
+    )
+    const { unmount } = render(
+      <Timeline
+        start="2026-11-01"
+        end="2026-11-30"
+        scale="month"
+        rows={[]}
+        compressHolidays
+        renderOverlay={overlay}
+      />,
+    )
+    const viewport = screen.getByRole('region')
+    expect(overlay.mock.lastCall?.[0].width).toBeCloseTo(760)
+    Object.defineProperty(viewport, 'clientWidth', {
+      configurable: true,
+      value: 1440,
+    })
+    act(() => resize?.())
+    const context = overlay.mock.lastCall![0]
+    expect(context.width).toBeCloseTo(1200)
+    expect(context.position('2026-12-01')).toBeCloseTo(context.width)
+    expect(
+      context.position('2026-11-02') - context.position('2026-11-01'),
+    ).toBeLessThan(
+      context.position('2026-11-03') - context.position('2026-11-02'),
+    )
+    unmount()
+    vi.unstubAllGlobals()
+  })
+  it('keeps the fitted monthly scale when gestures cross the displayed range', () => {
+    const observers = stubResizeObserver()
+    const onResize = vi.fn()
+    const props: TimelineProps = {
+      start: '2026-11-01',
+      end: '2026-11-30',
+      scale: 'month',
+      rows: [
+        { id: '1', label: 'Task', start: '2026-11-01', end: '2026-11-30' },
+      ],
+      onResize,
+    }
+    const { rerender, unmount } = render(
+      <Timeline {...props} start="2026-11-30" end="2026-11-01" />,
+    )
+    rerender(<Timeline {...props} />)
+    const viewport = screen.getByRole('region')
+    const viewportObserver = observers.findLast(
+      (observer) => observer.target === viewport,
+    )
+    expect(viewportObserver).toBeDefined()
+    Object.defineProperty(viewport, 'clientWidth', {
+      configurable: true,
+      value: 1440,
+    })
+    act(() => viewportObserver?.resize())
+    const [left, right] = screen.getAllByRole('button', { name: /期間変更/ })
+    fireEvent.pointerDown(right, { pointerId: 1, clientX: 100 })
+    fireEvent.pointerUp(right, { pointerId: 1, clientX: 180 })
+    expect(onResize).toHaveBeenLastCalledWith('1', '2026-11-01', '2026-12-02')
+    fireEvent.pointerDown(left, { pointerId: 2, clientX: 100 })
+    fireEvent.pointerUp(left, { pointerId: 2, clientX: 20 })
+    expect(onResize).toHaveBeenLastCalledWith('1', '2026-10-30', '2026-11-30')
+    unmount()
+    vi.unstubAllGlobals()
+  })
+  it('keeps dates unchanged when gestures on fractional monthly widths do not move', () => {
+    const observers = stubResizeObserver()
+    const onMove = vi.fn()
+    const onResize = vi.fn()
+    const rows = [
+      ...Array.from({ length: 8 }, (_, index) => {
+        const date = `2026-11-${String(index * 4 + 2).padStart(2, '0')}`
+        return { id: date, label: date, start: date, end: date }
+      }),
+      {
+        id: 'clipped',
+        label: 'clipped',
+        start: '2026-10-29',
+        end: '2026-12-03',
+      },
+    ]
+    const { unmount } = render(
+      <Timeline
+        start="2026-11-01"
+        end="2026-11-30"
+        scale="month"
+        rows={rows}
+        height={2000}
+        onMove={onMove}
+        onResize={onResize}
+      />,
+    )
+    const viewport = screen.getByRole('region')
+    Object.defineProperty(viewport, 'clientWidth', {
+      configurable: true,
+      value: 1000,
+    })
+    act(() =>
+      observers.findLast((observer) => observer.target === viewport)?.resize(),
+    )
+    let pointerId = 0
+    for (const target of [
+      ...screen.getAllByRole('button', { name: /期間変更/ }),
+      ...rows.map((row) =>
+        screen.getByRole('button', { name: new RegExp(`^${row.label}:`) }),
+      ),
+    ]) {
+      for (const clientX of [37, 100]) {
+        pointerId++
+        fireEvent.pointerDown(target, { pointerId, clientX })
+        fireEvent.pointerUp(target, { pointerId, clientX })
+      }
+    }
+    expect(onMove).not.toHaveBeenCalled()
+    expect(onResize).not.toHaveBeenCalled()
+    unmount()
+    vi.unstubAllGlobals()
+  })
+  it('abbreviates or hides labels of narrow partial periods without losing their names', () => {
+    const { rerender } = render(
+      <Timeline start="2028-12-31" end="2029-01-10" rows={[]} locale="ja-JP" />,
+    )
+    const year = screen.getByTitle('2028年')
+    expect(year.querySelector('[aria-hidden="true"]')).toHaveTextContent('28')
+    expect(year).toHaveTextContent('2028年')
+    rerender(
+      <Timeline
+        start="2028-12-31"
+        end="2029-01-08"
+        scale="week"
+        rows={[]}
+        locale="ja-JP"
+      />,
+    )
+    expect(
+      screen.getByTitle('2028年').querySelector('[aria-hidden="true"]'),
+    ).toBeNull()
+    expect(screen.getByTitle('2028年')).toHaveTextContent('2028年')
+    expect(
+      screen.getByTitle('2029/01/08').querySelector('[aria-hidden="true"]'),
+    ).toHaveTextContent('8')
+  })
   it('explains unavailable resize actions without presenting inert row links', async () => {
     const user = userEvent.setup()
     const onResize = vi.fn()
@@ -560,7 +887,7 @@ describe('Timeline', () => {
     expect(screen.getByTitle('2026-11-06')).not.toHaveStyle({ fontSize: '0px' })
     for (const date of ['2026-11-07', '2026-11-08', '2026-11-10']) {
       const holiday = screen.getByTitle(date)
-      expect(holiday).toHaveTextContent(date.slice(5))
+      expect(holiday).toHaveTextContent(String(Number(date.slice(8))))
       expect(holiday).toHaveStyle({ fontSize: '0px' })
     }
     expect(screen.getByTitle('2026-11-09')).not.toHaveStyle({ fontSize: '0px' })

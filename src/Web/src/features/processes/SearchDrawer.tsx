@@ -22,6 +22,7 @@ import { getOptionalColumns } from './columns'
 import styles from './processes.module.css'
 
 export interface DisplaySettings {
+  timeline?: SavedView['timeline']
   columns: string[]
   columnWidths: Record<string, number>
   groupBy: string
@@ -179,6 +180,7 @@ export function SearchDrawer({
       groupBy: form.groupBy,
       aggregate: form.aggregate,
       columnWidths: settings.columnWidths,
+      timeline: settings.timeline,
       expandedIds: settings.expandedIds,
       sorts: display(form).sorts,
     }

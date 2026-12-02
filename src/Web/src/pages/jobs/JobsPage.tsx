@@ -1,7 +1,13 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useApi, useCollection, useEntity, useSession } from '../../shared/api'
+import {
+  useApi,
+  useCollection,
+  useCollectionPages,
+  useEntity,
+  useSession,
+} from '../../shared/api'
 import type { Job, SearchCondition } from '../../shared/api'
 import { registerNamespace, useTranslation } from '../../shared/i18n'
 import {
@@ -195,6 +201,8 @@ export default function JobsPage() {
     api = useApi(),
     client = useQueryClient()
   const [params, setParams] = useSearchParams()
+  const projectId = params.get('projectId') ?? ''
+  const [previousProjectId, setPreviousProjectId] = useState(projectId)
   const [draft, setDraft] = useState(() =>
     Object.fromEntries([...params].filter(([key]) => key !== 'jobId')),
   )
@@ -205,13 +213,17 @@ export default function JobsPage() {
   const applyParams = (patch: Record<string, string>) => {
     setCursors([])
     const next = new URLSearchParams(params)
+    if ('projectId' in patch && (patch.projectId ?? '') !== projectId)
+      next.delete('jobId')
     for (const [key, value] of Object.entries(patch))
       if (value) next.set(key, value)
       else next.delete(key)
     setParams(next)
   }
   const [applyKeyword, cancelKeyword] = useDebouncedCallback(
-    (value: string) => applyParams({ q: value }),
+    (value: string, owner: string) => {
+      if (owner === projectId) applyParams({ q: value })
+    },
     300,
   )
   const syncKeyword = useCallback(
@@ -220,11 +232,25 @@ export default function JobsPage() {
   )
   useKeywordHistorySync(cancelKeyword, syncKeyword)
   const [importOpen, setImportOpen] = useState(false),
-    [exportOpen, setExportOpen] = useState(false)
+    [exportOpen, setExportOpen] = useState(false),
+    [dialogToken, setDialogToken] = useState(0)
+  const currentDialogToken = useRef(dialogToken)
+  useEffect(() => {
+    currentDialogToken.current = dialogToken
+  }, [dialogToken])
   const [selected, setSelected] = useState<{
     id: string
     kind: Job['kind']
   } | null>(null)
+  if (projectId !== previousProjectId) {
+    setPreviousProjectId(projectId)
+    setDraft(Object.fromEntries([...params].filter(([key]) => key !== 'jobId')))
+    setCursors([])
+    setSelected(null)
+    setImportOpen(false)
+    setExportOpen(false)
+    setDialogToken((token) => token + 1)
+  }
   const activeJob =
     selected ??
     (params.get('jobId')
@@ -240,7 +266,7 @@ export default function JobsPage() {
     ? [{ field: 'kind', operator: 'eq', value: params.get('kind')! }]
     : []
   const jobs = useCollection('jobs', {
-    projectId: params.get('projectId') || undefined,
+    projectId: projectId || undefined,
     search: params.get('q') || undefined,
     status: params.get('status') || undefined,
     conditions,
@@ -249,7 +275,7 @@ export default function JobsPage() {
     cursor: cursors.at(-1),
     limit: 100,
   })
-  const projects = useCollection('projects', { limit: 1000 }),
+  const projects = useCollectionPages('projects', { limit: 1000 }),
     display = useDisplayPreferences(),
     session = useSession()
   const download = useMutation({
@@ -261,11 +287,13 @@ export default function JobsPage() {
   const locale = i18n.resolvedLanguage === 'en' ? 'en' : 'ja'
   const time = (value: string | undefined | null) =>
     value ? display.formatDateTime(value) : '—'
-  const onCreated = (job: Job) => {
+  // Dialog mutations can resolve after the dialog that started them is gone.
+  const onCreated = (job: Job, token: number) => {
+    void refresh()
+    if (token !== currentDialogToken.current) return
     setImportOpen(false)
     setExportOpen(false)
     setSelected({ id: job.id, kind: job.kind })
-    void refresh()
   }
   return (
     <>
@@ -277,14 +305,20 @@ export default function JobsPage() {
               variant="primary"
               disabled={session.data?.user?.roles.includes('guest')}
               disabledReason={t('common:disabledReasons.permission')}
-              onClick={() => setImportOpen(true)}
+              onClick={() => {
+                setDialogToken((token) => token + 1)
+                setImportOpen(true)
+              }}
             >
               {t('newImport')}
             </Button>
             <Button
               disabled={session.data?.user?.roles.includes('guest')}
               disabledReason={t('common:disabledReasons.permission')}
-              onClick={() => setExportOpen(true)}
+              onClick={() => {
+                setDialogToken((token) => token + 1)
+                setExportOpen(true)
+              }}
             >
               {t('exportConditions')}
             </Button>
@@ -306,7 +340,7 @@ export default function JobsPage() {
               type="search"
               onChange={(value) => {
                 setDraft((current) => ({ ...current, q: value }))
-                applyKeyword(value)
+                applyKeyword(value, projectId)
               }}
             />
             <SelectField
@@ -362,7 +396,7 @@ export default function JobsPage() {
                   }
                   options={[
                     { value: '', label: t('all') },
-                    ...(projects.data?.items.map((project) => ({
+                    ...(projects.data?.map((project) => ({
                       value: project.id,
                       label: project.names[locale] || project.name,
                     })) ?? []),
@@ -543,14 +577,14 @@ export default function JobsPage() {
           open
           projectId={params.get('projectId') ?? ''}
           onClose={() => setImportOpen(false)}
-          onValidated={onCreated}
+          onValidated={(job) => onCreated(job, dialogToken)}
         />
       )}
       {exportOpen && (
         <ExportDialog
           projectId={params.get('projectId') ?? ''}
           onClose={() => setExportOpen(false)}
-          onCreated={onCreated}
+          onCreated={(job) => onCreated(job, dialogToken)}
         />
       )}
       {activeJob &&

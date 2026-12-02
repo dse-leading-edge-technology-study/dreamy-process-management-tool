@@ -33,6 +33,7 @@ export type {
   CardProps,
 } from './Primitives'
 export { Timeline } from './Timeline'
+export { timelineHeaderHeight } from './timelineAxis'
 export type {
   TimelineProps,
   TimelineRow,

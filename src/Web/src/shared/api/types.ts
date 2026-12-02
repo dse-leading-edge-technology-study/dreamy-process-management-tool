@@ -707,6 +707,11 @@ export interface Preferences {
   summaryMetrics: string[]
   summaryAlerts: string[]
   views: SavedView[]
+  timeline?: TimelineDisplaySettings
+}
+export interface TimelineDisplaySettings {
+  labelWidth: number
+  columns: string[]
 }
 export interface SavedView {
   id: string
@@ -720,6 +725,7 @@ export interface SavedView {
   expandedIds?: string[]
   columnWidths?: Record<string, number>
   sorts?: { field: string; direction: 'asc' | 'desc' }[]
+  timeline?: TimelineDisplaySettings
 }
 export interface ProblemDetails {
   type: string
