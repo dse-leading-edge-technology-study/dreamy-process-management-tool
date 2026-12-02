@@ -16,7 +16,7 @@
   border-bottom: 1px solid var(--border);
 }
 .corner {
-  width: 240px;
+  width: var(--label-width, 240px);
   flex-shrink: 0;
   position: sticky;
   left: 0;
@@ -83,7 +83,7 @@
 .label {
   position: sticky;
   left: 0;
-  width: 240px;
+  width: var(--label-width, 240px);
   flex-shrink: 0;
   display: flex;
   align-items: center;
@@ -114,6 +114,36 @@
   flex-direction: column;
   min-width: 0;
   overflow: hidden;
+  flex: 1;
+}
+.label input[type='checkbox'] {
+  flex-shrink: 0;
+  margin: 0;
+}
+.labelColumns {
+  display: grid;
+  grid-template-columns: var(--label-columns);
+  gap: 8px;
+  min-width: 0;
+  font-size: 0.8rem;
+}
+.labelColumns > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.paneHandle {
+  position: absolute;
+  right: -4px;
+  top: 0;
+  bottom: 0;
+  width: 8px;
+  cursor: col-resize;
+  touch-action: none;
+}
+.paneHandle:hover,
+.paneHandle:focus-visible {
+  background: var(--primary);
 }
 .gestureDates {
   color: var(--text);
@@ -123,7 +153,7 @@
 }
 .track {
   position: relative;
-  overflow: hidden;
+  flex-shrink: 0;
 }
 .holiday {
   position: absolute;
@@ -166,8 +196,7 @@
   background: none;
   border: 0;
   padding: 1px 8px;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow: visible;
   white-space: nowrap;
   flex: 1;
   min-width: 0;
@@ -175,6 +204,18 @@
   font-size: 0.8rem;
   cursor: pointer;
   touch-action: pan-y;
+}
+.barText {
+  display: inline-block;
+  width: max-content;
+}
+.barText[data-outside='true'] {
+  position: absolute;
+  left: calc(100% + 8px);
+  top: 3px;
+  color: var(--text);
+  background: var(--surface);
+  padding-inline: 4px;
 }
 .barLabel[data-movable='true'] {
   cursor: grab;
@@ -196,9 +237,9 @@
 }
 .milestone {
   position: absolute;
-  top: 6px;
+  top: 34px;
   color: var(--warning);
-  font-size: 20px;
+  font-size: 16px;
   transform: translateX(-50%);
   text-shadow: 0 1px var(--surface);
 }
