@@ -195,6 +195,8 @@ export default function JobsPage() {
     api = useApi(),
     client = useQueryClient()
   const [params, setParams] = useSearchParams()
+  const projectId = params.get('projectId') ?? ''
+  const [previousProjectId, setPreviousProjectId] = useState(projectId)
   const [draft, setDraft] = useState(() =>
     Object.fromEntries([...params].filter(([key]) => key !== 'jobId')),
   )
@@ -225,6 +227,12 @@ export default function JobsPage() {
     id: string
     kind: Job['kind']
   } | null>(null)
+  if (projectId !== previousProjectId) {
+    setPreviousProjectId(projectId)
+    setDraft((current) => ({ ...current, projectId }))
+    setCursors([])
+    setSelected(null)
+  }
   const activeJob =
     selected ??
     (params.get('jobId')
@@ -240,7 +248,7 @@ export default function JobsPage() {
     ? [{ field: 'kind', operator: 'eq', value: params.get('kind')! }]
     : []
   const jobs = useCollection('jobs', {
-    projectId: params.get('projectId') || undefined,
+    projectId: projectId || undefined,
     search: params.get('q') || undefined,
     status: params.get('status') || undefined,
     conditions,

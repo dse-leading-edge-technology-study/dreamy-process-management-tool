@@ -102,7 +102,8 @@ function ProjectNavigation({
                 if (id === projectId) return
                 if (location.pathname === '/jobs') {
                   const search = new URLSearchParams(location.search)
-                  search.set('project', id)
+                  search.set('projectId', id)
+                  search.delete('jobId')
                   navigate(`/jobs?${search}`)
                 } else {
                   navigate(
@@ -183,7 +184,7 @@ export function AppLayout({
     params.id ??
     params.projectId ??
     (location.pathname === '/jobs'
-      ? new URLSearchParams(location.search).get('project')
+      ? new URLSearchParams(location.search).get('projectId')
       : null)
   const [collapsed, setCollapsed] = useState(false)
   return (
@@ -231,7 +232,7 @@ export function AppLayout({
               key={to}
               to={
                 key === 'jobs' && projectId
-                  ? `/jobs?project=${encodeURIComponent(projectId)}`
+                  ? `/jobs?projectId=${encodeURIComponent(projectId)}`
                   : to
               }
               aria-label={t(key)}

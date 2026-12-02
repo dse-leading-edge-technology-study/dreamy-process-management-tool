@@ -192,7 +192,7 @@ describe('workspace shell', () => {
   it('keeps project context on import/export and updates its query on switching', async () => {
     render(
       <AppProviders>
-        <MemoryRouter initialEntries={['/jobs?project=p']}>
+        <MemoryRouter initialEntries={['/jobs?projectId=p']}>
           <Routes>
             <Route element={<AppLayout />}>
               <Route path="jobs" element={<h1>取込・出力</h1>} />
@@ -213,7 +213,7 @@ describe('workspace shell', () => {
     expect(breadcrumb).toHaveTextContent('西工場')
     expect(screen.getByRole('link', { name: '取込・出力' })).toHaveAttribute(
       'href',
-      '/jobs?project=q',
+      '/jobs?projectId=q',
     )
   })
   it('uses an API photo, recovers from image failure, and provides a person fallback without identity data', () => {
