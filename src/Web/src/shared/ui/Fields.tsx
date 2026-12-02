@@ -1,4 +1,6 @@
-import { useId, type ComponentPropsWithRef } from 'react'
+import { useContext, useId, useState, type ComponentPropsWithRef } from 'react'
+import { formatPreferenceDate, parsePreferenceDate } from '../lib/dateOnly'
+import { DateFormatContext } from './dateFormatContext'
 import {
   Select,
   Label,
@@ -33,6 +35,35 @@ export function Field({
 }: FieldProps) {
   const generated = useId()
   const inputId = id ?? generated
+  const dateFormat = useContext(DateFormatContext)
+  const [draft, setDraft] = useState<string | null>(null)
+  const isDate = props.type === 'date'
+  let shown = value
+  let dateProps: ComponentPropsWithRef<'input'> = {}
+  if (isDate) {
+    // Date-only ISO values stay the contract; the input shows the preference format.
+    const { min, max, ...rest } = props
+    void min
+    void max
+    props = rest
+    dateProps = {
+      type: 'text',
+      inputMode: 'numeric',
+      placeholder: dateFormat,
+    }
+    if (
+      draft !== null &&
+      (parsePreferenceDate(draft, dateFormat) ?? '') === value
+    )
+      shown = draft
+    else if (value) {
+      try {
+        shown = formatPreferenceDate(value, dateFormat)
+      } catch {
+        shown = value
+      }
+    }
+  }
   return (
     <div className={styles.field}>
       <label htmlFor={inputId}>
@@ -41,10 +72,15 @@ export function Field({
       </label>
       <input
         {...props}
+        {...dateProps}
         id={inputId}
         className={`${styles.input} ${className}`}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
+        value={shown}
+        onChange={(event) => {
+          if (!isDate) return onChange(event.target.value)
+          setDraft(event.target.value)
+          onChange(parsePreferenceDate(event.target.value, dateFormat) ?? '')
+        }}
         aria-invalid={!!error}
         aria-describedby={
           error ? `${inputId}-error` : props['aria-describedby']

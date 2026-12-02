@@ -180,11 +180,11 @@ describe('job controls', () => {
       'process-1',
     )
     await user.type(
-      screen.getByLabelText('開始日', { selector: 'input[type=date]' }),
+      screen.getByLabelText('開始日', { selector: 'input[placeholder="yyyy-MM-dd"]' }),
       '2026-11-01',
     )
     await user.type(
-      screen.getByLabelText('終了日', { selector: 'input[type=date]' }),
+      screen.getByLabelText('終了日', { selector: 'input[placeholder="yyyy-MM-dd"]' }),
       '2026-12-31',
     )
     await user.click(screen.getByRole('button', { name: /状態$/ }))

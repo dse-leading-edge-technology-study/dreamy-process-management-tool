@@ -68,6 +68,29 @@ export function formatPreferenceDate(
       ? `${month}/${day}/${year}`
       : value
 }
+export function parsePreferenceDate(
+  text: string,
+  format: DateFormat = 'yyyy-MM-dd',
+): DateOnly | null {
+  const pattern =
+    format === 'yyyy-MM-dd'
+      ? /^(\d{4})-(\d{1,2})-(\d{1,2})$/
+      : /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/
+  const match = pattern.exec(text.trim())
+  if (!match) return null
+  const [first, second, third] = [match[1], match[2], match[3]]
+  const [year, month, day] =
+    format === 'yyyy-MM-dd'
+      ? [first, second, third]
+      : format === 'dd/MM/yyyy'
+        ? [third, second, first]
+        : [third, first, second]
+  try {
+    return dateOnly(`${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`)
+  } catch {
+    return null
+  }
+}
 export type TimeFormat = 'HH:mm' | 'h:mm a'
 export interface DateTimeDisplayPreferences {
   locale: string
