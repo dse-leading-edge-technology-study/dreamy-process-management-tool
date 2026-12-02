@@ -21,6 +21,7 @@ export function useDisplayPreferences() {
     timeZone: preferences?.timeZone ?? 'Asia/Tokyo',
   }
   const numberFormat = preferences?.numberFormat ?? language
+  const density = preferences?.density ?? 'compact'
   return {
     preferences,
     isPending: query.isPending,
@@ -31,6 +32,8 @@ export function useDisplayPreferences() {
     timeFormat: values.timeFormat,
     timeZone: values.timeZone,
     numberFormat,
+    density,
+    rowHeight: density === 'compact' ? 36 : 40,
     weekStartsOn: preferences?.weekStartsOn ?? 1,
     formatDate: (value: DateOnly) =>
       formatPreferenceDate(value, values.dateFormat),

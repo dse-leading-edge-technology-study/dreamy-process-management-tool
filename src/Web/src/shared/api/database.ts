@@ -187,6 +187,31 @@ export class WorkspaceDatabase extends Dexie {
           })
         await metadata.put({ key: 'schemaVersion', value: 7 })
       })
+    this.version(8)
+      .stores({ entities: '&key,resource', metadata: '&key' })
+      .upgrade(async (tx) => {
+        const metadata = tx.table<Metadata>('metadata')
+        if (
+          (await metadata.get('initialized')) &&
+          (await metadata.get('schemaVersion'))?.value !== 7
+        )
+          throw problem(503, 'indexeddb-schema-incompatible')
+        const preferences = await metadata.get('preferences')
+        if (
+          preferences &&
+          preferences.value &&
+          typeof preferences.value === 'object' &&
+          !('density' in preferences.value)
+        )
+          await metadata.put({
+            ...preferences,
+            value: {
+              ...preferences.value,
+              density: defaultPreferences.density,
+            },
+          })
+        await metadata.put({ key: 'schemaVersion', value: 8 })
+      })
     this.entities = this.table<StoredEntity, string>('entities')
     this.metadata = this.table<Metadata, string>('metadata')
   }
@@ -195,7 +220,7 @@ export class WorkspaceDatabase extends Dexie {
       await this.open()
       await this.transaction('rw', this.entities, this.metadata, async () => {
         if (await this.metadata.get('initialized')) {
-          if ((await this.metadata.get('schemaVersion'))?.value !== 7)
+          if ((await this.metadata.get('schemaVersion'))?.value !== 8)
             throw problem(503, 'indexeddb-schema-incompatible')
           return
         }
@@ -212,7 +237,7 @@ export class WorkspaceDatabase extends Dexie {
         await this.metadata.bulkPut([
           { key: 'preferences', value: defaultPreferences },
           { key: 'session', value: true },
-          { key: 'schemaVersion', value: 7 },
+          { key: 'schemaVersion', value: 8 },
           { key: 'initialized', value: true },
         ])
       })

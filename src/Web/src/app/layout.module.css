@@ -1,7 +1,7 @@
 .shell {
   display: grid;
   grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
-  grid-template-rows: 60px minmax(0, 1fr);
+  grid-template-rows: var(--density-app-header-height, 60px) minmax(0, 1fr);
   min-height: 100dvh;
 }
 .header {
@@ -59,12 +59,12 @@
   object-fit: cover;
 }
 .sidebar {
-  padding: 18px 10px;
+  padding: var(--density-sidebar-padding, 12px 10px);
   background: var(--surface);
   border-right: 1px solid var(--border);
   position: sticky;
-  top: 60px;
-  height: calc(100dvh - 60px);
+  top: var(--density-app-header-height, 60px);
+  height: calc(100dvh - var(--density-app-header-height, 60px));
   overflow: auto;
 }
 .sidebar nav {
@@ -75,12 +75,12 @@
 .navLink {
   display: flex;
   align-items: center;
-  gap: 11px;
+  gap: var(--density-nav-gap, 8px);
   color: var(--muted);
   text-decoration: none;
-  padding: 10px 12px;
+  padding: var(--density-nav-link-padding, 6px 12px);
   border-radius: 6px;
-  min-height: 40px;
+  min-height: var(--density-nav-item-height, 32px);
   font-weight: 550;
 }
 .navLink:hover {
@@ -96,14 +96,14 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  height: calc(100dvh - 60px);
+  height: calc(100dvh - var(--density-app-header-height, 60px));
 }
 .main {
-  --main-pad: 24px;
+  --main-pad: var(--density-main-pad, 12px);
   padding: var(--main-pad);
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: var(--density-main-gap, 12px);
   outline: none;
   flex: 1;
   min-height: 0;
@@ -111,18 +111,21 @@
 }
 .projectNav {
   display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 14px 24px 0;
+  flex-direction: var(--density-project-nav-direction, column);
+  align-items: var(--density-project-nav-align, stretch);
+  gap: var(--density-project-nav-gap, 4px);
+  padding: var(--density-project-nav-padding, 8px 16px 0);
   background: var(--surface);
   border-bottom: 1px solid var(--border);
   position: sticky;
-  top: 60px;
+  top: var(--density-app-header-height, 60px);
   z-index: 30;
 }
 .projectLinks {
   display: flex;
-  gap: 20px;
+  flex: var(--density-project-links-flex, 0 0 auto);
+  min-width: 0;
+  gap: var(--density-project-links-gap, 12px);
   overflow: auto;
 }
 .breadcrumb {
@@ -131,12 +134,22 @@
   align-items: center;
   gap: 8px;
 }
+.projectSelector {
+  flex-direction: var(--density-project-selector-direction, column);
+  align-items: var(--density-project-selector-align, stretch);
+  gap: var(--density-field-gap, 4px);
+}
+.projectSelector :global(label) {
+  white-space: nowrap;
+  min-width: max-content;
+  flex-shrink: 0;
+}
 .breadcrumb > strong {
   max-width: min(40vw, 400px);
 }
 .projectLink {
   text-decoration: none;
-  padding: 8px 0 12px;
+  padding: var(--density-project-link-padding, 6px 0 8px);
   white-space: nowrap;
   color: var(--muted);
   border-bottom: 2px solid transparent;
@@ -171,7 +184,7 @@
   display: none;
 }
 .shell[data-collapsed='true'] .navLink {
-  padding: 12px;
+  padding: var(--density-nav-collapsed-padding, 8px);
 }
 @media (max-width: 1024px) {
   .shell {
@@ -181,7 +194,7 @@
     display: none;
   }
   .navLink {
-    padding: 12px;
+    padding: var(--density-nav-collapsed-padding, 8px);
   }
   .shell[data-collapsed='true'] {
     grid-template-columns: minmax(0, 1fr);
@@ -190,7 +203,11 @@
     display: none;
   }
   .main {
-    --main-pad: 18px;
+    --main-pad: var(--density-main-pad-tablet, 12px);
+  }
+  .projectNav {
+    flex-direction: column;
+    align-items: stretch;
   }
 }
 @media (max-width: 600px) {
@@ -205,7 +222,7 @@
     gap: 6px;
   }
   .main {
-    --main-pad: 12px;
+    --main-pad: var(--density-main-pad-mobile, 12px);
   }
   .projectNav {
     padding-inline: 12px;

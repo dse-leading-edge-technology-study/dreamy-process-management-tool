@@ -93,6 +93,8 @@ export interface TimelineProps {
   onResize?: (id: string, start: DateOnly, end: DateOnly) => void
   holidays?: readonly DateOnly[]
   compressHolidays?: boolean
+  rowHeight?: number
+  density?: 'compact' | 'standard'
   height?: number
   locale?: string
   dateFormat?: DateFormat
@@ -163,6 +165,8 @@ export function Timeline({
   onResize,
   holidays = [],
   compressHolidays = false,
+  rowHeight: requestedRowHeight = 40,
+  density = 'standard',
   height = 480,
   locale = getLocale(),
   dateFormat,
@@ -202,9 +206,10 @@ export function Timeline({
   )
   const clampWidth = (value: number) => Math.max(160, Math.min(960, value))
   const paneWidth = clampWidth(resizingWidth ?? labelWidth)
-  const rowHeight = 40
+  const rowHeight = requestedRowHeight
+  const axisTierHeight = density === 'compact' ? 20 : 28
   const length = daysBetween(start, end) + 1
-  const headerHeight = timelineHeaderHeight(scale)
+  const headerHeight = timelineHeaderHeight(scale, axisTierHeight)
   const dayWidth = scale === 'day' ? 36 : scale === 'week' ? 18 : 8
   const holidaySet = new Set(holidays)
   const holidayKey = holidays.join(',')
@@ -477,6 +482,8 @@ export function Timeline({
           ),
           '--label-width': `${paneWidth}px`,
           '--label-columns': `repeat(${labelColumns?.length || 1}, minmax(0, 1fr))`,
+          '--axis-tier-height': `${axisTierHeight}px`,
+          '--axis-day-top': `${axisTierHeight * 2}px`,
         } as CSSProperties
       }
       role="region"
@@ -563,7 +570,7 @@ export function Timeline({
               <div
                 className={styles.axisTier}
                 key={unit}
-                style={{ top: tier * 28 }}
+                style={{ top: tier * axisTierHeight }}
               >
                 {periods.map((period) => {
                   const label = formatDateOnly(
@@ -597,7 +604,10 @@ export function Timeline({
               </div>
             ))}
             {scale === 'week' && (
-              <div className={styles.axisTier} style={{ top: 56 }}>
+              <div
+                className={styles.axisTier}
+                style={{ top: axisTierHeight * 2 }}
+              >
                 {weeks.map((period) => {
                   const week = weekLabel(
                     period.date,

@@ -702,6 +702,7 @@ export interface Preferences {
   dateFormat: 'yyyy-MM-dd' | 'dd/MM/yyyy' | 'MM/dd/yyyy'
   timeFormat: 'HH:mm' | 'h:mm a'
   numberFormat: Locale
+  density: 'compact' | 'standard'
   weekStartsOn: 0 | 1
   columns: Record<string, string[]>
   summaryMetrics: string[]

@@ -30,6 +30,7 @@ it('uses saved date, time, time-zone and number formats and reacts to preference
     dateFormat: 'yyyy-MM-dd',
     timeFormat: 'HH:mm',
     numberFormat: 'en',
+    density: 'compact',
     weekStartsOn: 1,
     columns: {},
     summaryMetrics: [],

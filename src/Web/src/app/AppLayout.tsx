@@ -95,6 +95,7 @@ function ProjectNavigation({
           projects.data &&
           !projects.isError && (
             <SelectField
+              className={styles.projectSelector}
               label={t('switchProject')}
               value={projectId}
               options={(projects.data.some((item) => item.id === projectId)
@@ -169,6 +170,7 @@ export function AppLayout({
   const { setTheme } = useTheme()
   const preferredTheme = preferences.data?.theme
   const preferredLocale = preferences.data?.locale
+  const preferredDensity = preferences.data?.density ?? 'compact'
   useEffect(() => {
     if (preferredTheme) setTheme(preferredTheme)
   }, [preferredTheme, setTheme])
@@ -176,6 +178,9 @@ export function AppLayout({
     if (preferredLocale && i18n.resolvedLanguage !== preferredLocale)
       void i18n.changeLanguage(preferredLocale)
   }, [preferredLocale])
+  useEffect(() => {
+    document.documentElement.dataset.density = preferredDensity
+  }, [preferredDensity])
   const accountLabel =
     (userLabel ?? session.data?.user?.name)?.trim() || undefined
   const initials =

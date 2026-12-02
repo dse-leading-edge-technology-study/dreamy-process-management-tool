@@ -3,7 +3,7 @@
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  gap: var(--space-3, 12px);
+  gap: var(--density-workspace-gap, 12px);
   height: 100%;
 }
 .controls {
@@ -13,7 +13,17 @@
   background: var(--color-bg, var(--bg));
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--density-control-stack-gap, 8px);
+}
+.scaleField {
+  flex-direction: var(--density-scale-selector-direction, column);
+  align-items: var(--density-scale-selector-align, stretch);
+  gap: var(--density-field-gap, 4px);
+}
+.scaleField :global(label) {
+  white-space: nowrap;
+  min-width: max-content;
+  flex-shrink: 0;
 }
 .viewMenu {
   position: static;
@@ -67,7 +77,7 @@
 }
 .panes {
   display: grid;
-  gap: 12px;
+  gap: var(--density-pane-gap, 12px);
   min-height: 320px;
   min-width: 0;
   flex: 1;

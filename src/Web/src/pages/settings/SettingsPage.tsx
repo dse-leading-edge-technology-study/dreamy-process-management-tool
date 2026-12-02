@@ -36,6 +36,7 @@ function PreferencesForm({ preferences }: { preferences: Preferences }) {
     'dateFormat',
     'timeFormat',
     'numberFormat',
+    'density',
     'weekStartsOn',
   ].some(
     (key) =>
@@ -115,6 +116,20 @@ function PreferencesForm({ preferences }: { preferences: Preferences }) {
             value={draft.theme}
             onChange={(value) => change('theme', value as Preferences['theme'])}
             options={['light', 'dark', 'system'].map((value) => ({
+              value,
+              label: t(value),
+            }))}
+          />
+          <SelectField
+            native
+            label={t('density')}
+            disabled={save.isPending}
+            name="density"
+            value={draft.density}
+            onChange={(value) =>
+              change('density', value as Preferences['density'])
+            }
+            options={(['compact', 'standard'] as const).map((value) => ({
               value,
               label: t(value),
             }))}

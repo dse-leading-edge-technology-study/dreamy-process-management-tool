@@ -192,6 +192,7 @@ export default function WbsPage() {
       {tasks.data && (
         <Card>
           <DataTable
+            rowHeight={display.rowHeight}
             rows={rows}
             rowKey={(task) => task.id}
             rowLabel={(task) =>
@@ -219,11 +220,15 @@ export default function WbsPage() {
               {
                 key: 'startDate',
                 label: t('startDate'),
+                width: 112,
+                whiteSpace: 'nowrap',
                 render: (task) => date(task.startDate),
               },
               {
                 key: 'endDate',
                 label: t('endDate'),
+                width: 112,
+                whiteSpace: 'nowrap',
                 render: (task) => date(task.endDate),
               },
               {
@@ -314,9 +319,11 @@ export default function WbsPage() {
         <Card>
           <Timeline
             {...timeline}
+            rowHeight={display.rowHeight}
             locale={display.locale}
             dateFormat={display.dateFormat}
             weekStartsOn={display.weekStartsOn}
+            density={display.density}
             start={project.data.startDate}
             end={project.data.endDate}
             scale={scale}

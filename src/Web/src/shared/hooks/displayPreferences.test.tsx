@@ -26,6 +26,7 @@ function OtherPage() {
         })}
       </output>
       <output aria-label="Density">{display.density}</output>
+      <output aria-label="Row height">{display.rowHeight}</output>
       <button
         onClick={() =>
           save.mutate({
@@ -35,6 +36,7 @@ function OtherPage() {
             dateFormat: 'dd/MM/yyyy',
             timeFormat: 'h:mm a',
             timeZone: 'America/New_York',
+            density: 'standard',
             weekStartsOn: 0,
           })
         }
@@ -49,6 +51,8 @@ function OtherPage() {
         locale={display.locale}
         dateFormat={display.dateFormat}
         weekStartsOn={display.weekStartsOn}
+        rowHeight={display.rowHeight}
+        density={display.density}
       />
     </section>
   )
@@ -78,6 +82,7 @@ describe('cross-page saved display preferences', () => {
       </AppProviders>,
     )
     expect(await screen.findByLabelText('Density')).toHaveTextContent('compact')
+    expect(await screen.findByLabelText('Row height')).toHaveTextContent('36')
     expect(await screen.findByText('2026-11-03 08:30')).toBeVisible()
     expect(screen.getByText('2026-11-02')).toBeVisible()
     expect(screen.getByLabelText('Amount')).toHaveTextContent('キロメートル')
@@ -88,6 +93,8 @@ describe('cross-page saved display preferences', () => {
     await waitFor(() =>
       expect(screen.getByText('02/11/2026 6:30 PM')).toBeVisible(),
     )
+    expect(screen.getByLabelText('Density')).toHaveTextContent('standard')
+    expect(screen.getByLabelText('Row height')).toHaveTextContent('40')
     expect(screen.getByText('02/11/2026')).toBeVisible()
     expect(screen.getByLabelText('Amount')).toHaveTextContent('kilometers')
     expect(screen.getByTitle('01/11/2026')).toHaveTextContent('01/11')

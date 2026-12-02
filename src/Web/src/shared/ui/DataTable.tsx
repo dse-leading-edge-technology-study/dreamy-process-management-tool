@@ -16,6 +16,7 @@ export interface Column<T> {
   sortable?: boolean
   sortValue?: (item: T) => string | number | null | undefined
   width?: CSSProperties['width']
+  whiteSpace?: CSSProperties['whiteSpace']
 }
 export interface DataTableProps<T> {
   columns: readonly Column<T>[]
@@ -54,7 +55,7 @@ export function DataTable<T>({
   scrollLeft,
   scrollTop,
   onScrollChange,
-  rowHeight = 40,
+  rowHeight,
 }: DataTableProps<T>) {
   const { t } = useTranslation('common')
   const container = useRef<HTMLDivElement>(null)
@@ -141,7 +142,11 @@ export function DataTable<T>({
       <table
         className={styles.table}
         data-sticky={stickyHeader}
-        style={{ '--row-height': `${rowHeight}px` } as CSSProperties}
+        style={
+          rowHeight === undefined
+            ? undefined
+            : ({ '--row-height': `${rowHeight}px` } as CSSProperties)
+        }
       >
         {caption && <caption>{caption}</caption>}
         <thead>
@@ -173,7 +178,7 @@ export function DataTable<T>({
               <th
                 key={item.key}
                 scope="col"
-                style={{ width: item.width }}
+                style={{ width: item.width, whiteSpace: item.whiteSpace }}
                 aria-sort={
                   sort?.key === item.key
                     ? sort.direction
@@ -268,7 +273,7 @@ export function DataTable<T>({
                   </td>
                 )}
                 {columns.map((item, index) => (
-                  <td key={item.key}>
+                  <td key={item.key} style={{ whiteSpace: item.whiteSpace }}>
                     {onRowClick && index === 0 ? (
                       <button
                         className={styles.rowLink}
