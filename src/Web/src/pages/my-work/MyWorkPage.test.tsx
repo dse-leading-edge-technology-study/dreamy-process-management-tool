@@ -1,5 +1,5 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, within } from '@testing-library/react'
+﻿import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -66,6 +66,9 @@ describe('my work tabs and access', () => {
     await i18n.changeLanguage('en')
     setup(api)
     const project = await api.get('projects', 'project-1')
+    await userEvent.click(
+      await screen.findByRole('tab', { name: 'Assigned projects' }),
+    )
     await screen.findByRole('button', { name: project.names.en })
     await userEvent.click(screen.getByRole('tab', { name: 'Recently edited' }))
     const activity = (await api.list('activities')).items.find(
@@ -87,6 +90,7 @@ describe('my work tabs and access', () => {
   it('shows separate tab contents and resumes the draft with its unsaved input', async () => {
     const api = setup()
     const project = await api.get('projects', 'project-1')
+    await userEvent.click(await screen.findByRole('tab', { name: '担当案件' }))
     await screen.findByRole('button', { name: project.names.ja })
     await userEvent.click(screen.getByRole('tab', { name: '編集中' }))
     expect(screen.getByRole('tab', { name: '編集中' })).toHaveAttribute(
@@ -113,6 +117,7 @@ describe('my work tabs and access', () => {
   it('rechecks project and entity access before opening saved history', async () => {
     const api = setup()
     const project = await api.get('projects', 'project-1')
+    await userEvent.click(await screen.findByRole('tab', { name: '担当案件' }))
     await screen.findByRole('button', { name: project.names.ja })
     await userEvent.click(screen.getByRole('tab', { name: '最近編集' }))
     const saved = (await api.list('activities')).items.find(
@@ -137,6 +142,7 @@ describe('my work tabs and access', () => {
   it('supports keyboard tab navigation and opens viewed items without resuming a draft', async () => {
     const api = setup()
     const project = await api.get('projects', 'project-1')
+    await userEvent.click(await screen.findByRole('tab', { name: '担当案件' }))
     await screen.findByRole('button', { name: project.names.ja })
     screen.getByRole('tab', { name: '担当案件' }).focus()
     await userEvent.keyboard('{End}')
@@ -180,9 +186,32 @@ describe('my work tabs and access', () => {
     await screen.findByRole('heading', { name: 'データを取得できませんでした' })
     api.setScenario({})
     await userEvent.click(screen.getByRole('button', { name: '再試行' }))
-    const project = await api.get('projects', 'project-1')
+    expect(await screen.findByRole('tab', { name: '担当工程' })).toBeVisible()
+  })
+  it('lists my processes by due date, filters them and saves progress in place', async () => {
+    const api = setup()
+    const session = await api.getSession()
+    const all = (await api.list('processes', { limit: 10000 })).items
+    const mine = all.filter(
+      (item) =>
+        item.projectId === 'project-1' &&
+        item.status !== 'completed' &&
+        item.assigneeIds.includes(session.user!.id),
+    )
+    const target = mine[0]
     expect(
-      await screen.findByRole('button', { name: project.names.ja }),
+      await screen.findByRole('columnheader', { name: '予定完了日' }),
     ).toBeVisible()
+    expect(screen.getAllByRole('row')).toHaveLength(mine.length + 1)
+    await userEvent.click(screen.getByRole('button', { name: '遅れ' }))
+    expect(screen.getAllByText('遅れ').length).toBeGreaterThan(1)
+    await userEvent.click(screen.getByRole('button', { name: target.names.ja }))
+    const input = await screen.findByLabelText('進捗率（%）')
+    await userEvent.clear(input)
+    await userEvent.type(input, '88')
+    await userEvent.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(async () =>
+      expect((await api.get('processes', target.id)).progress).toBe(88),
+    )
   })
 })

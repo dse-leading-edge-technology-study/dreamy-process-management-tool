@@ -1,4 +1,4 @@
-import { useState } from 'react'
+﻿import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   useApi,
@@ -20,6 +20,7 @@ import {
 } from '../../shared/ui'
 import { activityDestination, filterActivities } from './model'
 import { namespace } from './messages'
+import { MyProcesses } from './MyProcesses'
 
 export default function MyWorkPage() {
   const { t, i18n } = useTranslation(namespace)
@@ -34,7 +35,10 @@ export default function MyWorkPage() {
     sort: 'updatedAt',
     direction: 'desc',
   })
-  const [tab, setTab] = useState<'assigned' | Activity['kind']>('assigned')
+  const processes = useCollection('processes', { limit: 10000 })
+  const [tab, setTab] = useState<'processes' | 'assigned' | Activity['kind']>(
+    'processes',
+  )
   const [denied, setDenied] = useState(false)
   const [failedItem, setFailedItem] = useState<Project | Activity | null>(null)
   const [opening, setOpening] = useState(false)
@@ -47,7 +51,7 @@ export default function MyWorkPage() {
       (project.ownerId === user.id || project.memberIds.includes(user.id)),
   )
   const rows =
-    tab === 'assigned'
+    tab === 'assigned' || tab === 'processes'
       ? []
       : filterActivities(
           activities.data?.items ?? [],
@@ -95,7 +99,9 @@ export default function MyWorkPage() {
     <>
       <PageHeader title={t('title')}>
         <Toolbar role="tablist" aria-label={t('title')}>
-          {(['assigned', 'draft', 'edited', 'viewed'] as const).map((value) => (
+          {(
+            ['processes', 'assigned', 'draft', 'edited', 'viewed'] as const
+          ).map((value) => (
             <Button
               key={value}
               role="tab"
@@ -106,7 +112,13 @@ export default function MyWorkPage() {
               variant={tab === value ? 'primary' : 'ghost'}
               onClick={() => setTab(value)}
               onKeyDown={(event) => {
-                const tabs = ['assigned', 'draft', 'edited', 'viewed'] as const
+                const tabs = [
+                  'processes',
+                  'assigned',
+                  'draft',
+                  'edited',
+                  'viewed',
+                ] as const
                 const index = tabs.indexOf(value)
                 const next =
                   event.key === 'ArrowRight'
@@ -154,6 +166,13 @@ export default function MyWorkPage() {
               void activities.refetch()
               void preferences.refetch()
             }}
+          />
+        ) : tab === 'processes' ? (
+          <MyProcesses
+            processes={processes.data?.items ?? []}
+            projects={authorized}
+            userId={user?.id ?? ''}
+            locale={locale}
           />
         ) : tab === 'assigned' ? (
           <DataTable
