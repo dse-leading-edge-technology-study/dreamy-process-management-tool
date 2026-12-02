@@ -123,6 +123,13 @@ describe('workspace display and scheduling interactions', () => {
     }
     await userEvent.keyboard('{Escape}')
     expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+    fireEvent.contextMenu(bar)
+    await userEvent.click(
+      await screen.findByRole('menuitem', { name: 'Add dependency' }),
+    )
+    expect(
+      await screen.findByRole('button', { name: /Predecessor 1/ }),
+    ).toBeVisible()
   })
 
   it('keeps only frequent actions in the toolbar and hides Gantt-only settings in list mode', async () => {
