@@ -98,6 +98,28 @@ describe('workspace display and scheduling interactions', () => {
       timeline.queryByText('Progress', { exact: true }),
     ).not.toBeInTheDocument()
   })
+  it('keeps the required process name column when saved gantt columns omit it', async () => {
+    const preferences = await api.getPreferences()
+    await api.savePreferences({
+      ...preferences,
+      timeline: { labelWidth: 560, columns: ['code', 'assignees'] },
+    })
+    setup()
+    await screen.findByRole('button', { name: 'PJ-2026-001-1' })
+    await userEvent.click(
+      screen.getByRole('button', { name: i18n.t('processes:gantt') }),
+    )
+    const timeline = within(screen.getByRole('region', { name: 'Timeline' }))
+    const nameLabel = i18n.t('processes:name')
+    expect(timeline.getByText(nameLabel, { exact: true })).toBeVisible()
+    await userEvent.click(timeline.getByTitle('Columns'))
+    const menu = within(
+      await timeline.findByRole('group', { name: 'Gantt only' }),
+    )
+    const name = menu.getByRole('checkbox', { name: nameLabel })
+    expect(name).toBeChecked()
+    expect(name).toBeDisabled()
+  })
   it('places the gantt column menu in the viewport so a short timeline cannot clip it', async () => {
     setup()
     await screen.findByRole('button', { name: 'PJ-2026-001-1' })
