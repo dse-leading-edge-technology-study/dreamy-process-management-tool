@@ -58,6 +58,7 @@ import {
   validateDates,
   readSearchFilters,
   resolveBarColor,
+  isBaselineCondition,
 } from '../../features/processes/workspace'
 import type { WorkspaceMode } from '../../features/processes/workspace'
 import { SearchDrawer } from '../../features/processes/SearchDrawer'
@@ -205,6 +206,7 @@ export default function ProcessesPage() {
   }, [directDetail, detailId, detailAction])
   const ganttVisible = state.mode !== 'list'
   const assignedGantt = ganttVisible && assigned
+  const activeBaselineId = ganttVisible ? baselineId || undefined : undefined
   const filters: ListFilters = useMemo(
     () => ({
       ...state.filters,
@@ -216,7 +218,12 @@ export default function ProcessesPage() {
       endDate: ganttVisible
         ? state.endDate || undefined
         : state.filters.endDate,
-      baselineId: ganttVisible ? baselineId || undefined : undefined,
+      baselineId: activeBaselineId,
+      conditions: activeBaselineId
+        ? state.filters.conditions
+        : state.filters.conditions?.filter(
+            (condition) => !isBaselineCondition(condition),
+          ),
       assigneeId: assignedGantt
         ? session.data?.user?.id
         : state.filters.assigneeId,
@@ -235,7 +242,7 @@ export default function ProcessesPage() {
       primaryProject,
       ganttVisible,
       assignedGantt,
-      baselineId,
+      activeBaselineId,
       session.data?.user?.id,
     ],
   )
@@ -753,6 +760,11 @@ export default function ProcessesPage() {
   const contextProcess = rows.find((row) => row.id === contextId)
   const contextEditable =
     canEdit && Boolean(contextProcess?.permissions?.canEdit)
+  const contextProtected = Boolean(
+    contextProcess?.fixed ||
+    contextProcess?.actualStartDate ||
+    contextProcess?.actualEndDate,
+  )
   const contextDeletable =
     !cross &&
     (contextProcess?.permissions?.canDelete ?? metadata.data?.canDelete)
@@ -1372,13 +1384,12 @@ export default function ProcessesPage() {
             aria-label={t('actions')}
             autoFocus
             disabledKeys={[
-              ...(!contextEditable ? ['edit', 'duplicate', 'dependency'] : []),
+              ...(!contextEditable ? ['edit', 'duplicate'] : []),
+              ...(!contextEditable || contextProtected ? ['dependency'] : []),
               ...(!contextDeletable ? ['delete'] : []),
               ...(!canEdit ||
               !contextProcess.permissions?.canSchedule ||
-              contextProcess.fixed ||
-              contextProcess.actualStartDate ||
-              contextProcess.actualEndDate
+              contextProtected
                 ? ['schedule']
                 : []),
             ]}
@@ -1415,6 +1426,9 @@ export default function ProcessesPage() {
             <p>
               {t(`common:disabledReasons.${cross ? 'readOnly' : 'permission'}`)}
             </p>
+          )}
+          {contextEditable && contextProtected && (
+            <p>{t('common:disabledReasons.protected')}</p>
           )}
         </Dialog>
       )}
