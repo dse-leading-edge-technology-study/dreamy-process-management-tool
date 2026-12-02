@@ -78,8 +78,16 @@ test('project context, unique navigation and headings stay consistent on direct 
     expect(duplicates).toEqual([])
   }
   await page.getByRole('link', { name: '取込・出力', exact: true }).click()
-  await expect(page).toHaveURL(/\/jobs\?project=project-4$/)
+  await expect(page).toHaveURL(/\/jobs\?projectId=project-4$/)
   await expect(breadcrumb).toContainText('西工場 搬送設備増設')
+  const projectFilter = page
+    .getByRole('main')
+    .getByRole('button', { name: /案件/ })
+  await expect(projectFilter).toContainText('西工場 搬送設備増設')
+  await breadcrumb.getByRole('button', { name: /案件を切り替え/ }).click()
+  await page.getByRole('option', { name: '東工場 生産ライン更新' }).click()
+  await expect(page).toHaveURL(/\/jobs\?projectId=project-1$/)
+  await expect(projectFilter).toContainText('東工場 生産ライン更新')
 })
 
 test('product screens do not contain implementation or demo explanations', async ({
