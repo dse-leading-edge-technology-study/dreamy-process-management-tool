@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import type { Activity } from '../../shared/api/types'
-import { activityDestination, filterActivities } from './model'
+import type { Activity, Process } from '../../shared/api/types'
+import {
+  activityDestination,
+  filterActivities,
+  filterMyProcesses,
+  processWarnings,
+  toDateOnly,
+} from './model'
 
 const activities = [
   {
@@ -71,4 +77,57 @@ describe('personal activity tabs', () => {
       expect(activityDestination({ ...activities[0], resource })).toBe(expected)
     },
   )
+})
+
+describe('my processes', () => {
+  const process = (
+    id: string,
+    startDate: string,
+    endDate: string,
+    extra: Partial<Process> = {},
+  ) =>
+    ({
+      id,
+      code: id,
+      projectId: 'p',
+      assigneeIds: ['me'],
+      status: 'in-progress',
+      startDate,
+      endDate,
+      ...extra,
+    }) as Process
+  const rows = [
+    process('late', '2026-11-20', '2026-12-01'),
+    process('today', '2026-12-02', '2026-12-02'),
+    process('week', '2026-12-04', '2026-12-05'),
+    process('next', '2026-12-08', '2026-12-09'),
+    process('done', '2026-11-01', '2026-11-02', { status: 'completed' }),
+    process('other', '2026-12-02', '2026-12-02', { assigneeIds: ['you'] }),
+    process('hidden', '2026-12-02', '2026-12-02', { projectId: 'q' }),
+  ]
+  const ids = (filter: Parameters<typeof filterMyProcesses>[3]) =>
+    filterMyProcesses(rows, 'me', ['p'], filter, '2026-12-02').map(
+      (item) => item.id,
+    )
+  it('sorts own open processes by due date and applies the filters', () => {
+    expect(ids('all')).toEqual(['late', 'today', 'week', 'next'])
+    expect(ids('today')).toEqual(['today'])
+    expect(ids('week')).toEqual(['late', 'today', 'week'])
+    expect(ids('overdue')).toEqual(['late'])
+  })
+  it('warns about overdue and blocked processes only while open', () => {
+    expect(processWarnings(rows[0], '2026-12-02')).toEqual(['overdue'])
+    expect(
+      processWarnings(
+        process('b', '', '2026-12-02', { status: 'blocked' }),
+        '2026-12-02',
+      ),
+    ).toEqual(['blocked'])
+    expect(processWarnings(rows[4], '2026-12-02')).toEqual([])
+  })
+  it('computes the calendar day in the preferred time zone', () => {
+    const instant = new Date('2026-12-01T16:00:00Z')
+    expect(toDateOnly(instant, 'Asia/Tokyo')).toBe('2026-12-02')
+    expect(toDateOnly(instant, 'America/Los_Angeles')).toBe('2026-12-01')
+  })
 })
