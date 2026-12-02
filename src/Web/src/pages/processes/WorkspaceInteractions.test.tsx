@@ -98,6 +98,21 @@ describe('workspace display and scheduling interactions', () => {
       timeline.queryByText('Progress', { exact: true }),
     ).not.toBeInTheDocument()
   })
+  it('places the gantt column menu in the viewport so a short timeline cannot clip it', async () => {
+    setup()
+    await screen.findByRole('button', { name: 'PJ-2026-001-1' })
+    await userEvent.click(
+      screen.getByRole('button', { name: i18n.t('processes:gantt') }),
+    )
+    const timeline = within(screen.getByRole('region', { name: 'Timeline' }))
+    const summary = timeline.getByTitle('Columns')
+    vi.spyOn(summary, 'getBoundingClientRect').mockReturnValue(
+      DOMRect.fromRect({ x: 120, y: 200, width: 16, height: 24 }),
+    )
+    await userEvent.click(summary)
+    const menu = await timeline.findByRole('group', { name: 'Gantt only' })
+    expect(menu).toHaveStyle({ top: '224px', left: '120px' })
+  })
   it.each([
     { blankJapanese: false, expected: 'Japanese name' },
     { blankJapanese: true, expected: 'ID' },
