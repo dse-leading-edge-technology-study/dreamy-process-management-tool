@@ -195,10 +195,9 @@ export default function ProjectsPage() {
   return (
     <>
       <PageHeader
-        title={t('title')}
+        title={t('common:projects')}
         actions={
           <>
-            <Link to="/my-work">{t('myWork')}</Link>
             <Button
               disabled={!metadata.data?.canCreate}
               disabledReason={t(

@@ -819,7 +819,7 @@ API担当は工程・管理の追加型を公開し、元担当へ直接通知�
 | `admin.M11`                 | S32:submit・saveMasterDraft・editable                           | T25/T36 検証一部／型付き下書き保存・公開分離、権限拒否と入力保持は担当合格報告                                            |
 | `admin.M12`                 | S32:runTrial・trialForm                                         | T25 検証一部／入力保持と試算、全分岐未検証                                                                                |
 | `admin.M13`                 | S32:publish・requestMasterPublication・publishable              | T25 検証一部／直接公開なし・公開権限拒否は担当合格報告。全エラー版拒否は未網羅                                            |
-| `admin.M14`                 | S31:approvals Link、S36:approval                                | 実装あり／設定と申請判断の往復未検証                                                                                      |
+| `admin.M14`                 | 共通左メニューの承認一覧、S36:approval                          | 承認一覧への移動を共通ナビゲーションに集約／設定と申請判断の往復未検証                                                    |
 | `approvals.I01`             | S37:Decision.reason・openConfirmation                           | T29 検証一部                                                                                                              |
 | `approvals.V01`             | S37:select・Decision、S41:ProposalDetails                       | T29 検証一部／全対象種別未検証                                                                                            |
 | `approvals.V02`             | S37:confirmation・decision、S41:decideProposal                  | T29 検証一部／最新対象・権限と正本確定                                                                                    |

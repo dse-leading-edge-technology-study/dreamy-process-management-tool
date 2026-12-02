@@ -4,6 +4,7 @@ import type {
   CreateInput,
   ListFilters,
   Preferences,
+  ResourceMap,
   ResourceName,
   UpdateInput,
   WorkspaceApi,
@@ -34,6 +35,29 @@ export function useCollection<K extends ResourceName>(
               ? 1000
               : false
         : false,
+  })
+}
+export function useCollectionPages<K extends ResourceName>(
+  resource: K,
+  filters?: Omit<ListFilters, 'cursor'>,
+) {
+  const api = useApi()
+  return useQuery({
+    queryKey: ['workspace', resource, 'all-pages', filters ?? {}],
+    queryFn: async ({ signal }) => {
+      const items: ResourceMap[K][] = []
+      let cursor: string | undefined
+      do {
+        const page = await api.list(
+          resource,
+          cursor ? { ...filters, cursor } : filters,
+          signal,
+        )
+        items.push(...page.items)
+        cursor = page.nextCursor ?? undefined
+      } while (cursor)
+      return items
+    },
   })
 }
 export function useEntity<K extends ResourceName>(

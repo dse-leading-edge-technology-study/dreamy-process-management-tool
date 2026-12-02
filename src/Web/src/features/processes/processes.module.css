@@ -77,9 +77,9 @@
   display: flex;
   gap: 8px;
 }
-/* Keep list rows at the Gantt row height (40px) so both panes stay aligned. */
+/* Keep list rows and the header at the Gantt heights so both panes stay aligned. */
 .pane table th {
-  height: 40px;
+  height: var(--timeline-header-height, 40px);
   padding-block: 0;
 }
 .pane table td {

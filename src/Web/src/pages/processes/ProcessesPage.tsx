@@ -6,6 +6,7 @@ import {
   useReducer,
   useRef,
   useState,
+  type CSSProperties,
   type SetStateAction,
 } from 'react'
 import {
@@ -52,6 +53,7 @@ import {
   StatusBadge,
   Timeline,
   Toolbar,
+  timelineHeaderHeight,
 } from '../../shared/ui'
 import type { Column, TimelineScale } from '../../shared/ui'
 import { addDays } from '../../shared/lib/dateOnly'
@@ -764,13 +766,19 @@ export default function ProcessesPage() {
             >
               {t('new')}
             </Button>
-            <Link to={`/projects/${primaryProject}/versions`}>
-              {t('versions')}
-            </Link>
-            <Link to={`/projects/${primaryProject}/generation`}>
-              {t('generation')}
-            </Link>
-            <Link to={`/jobs?project=${primaryProject}`}>{t('jobs')}</Link>
+            {cross && primaryProject && (
+              <>
+                <Link to={`/projects/${primaryProject}/versions`}>
+                  {t('versions')}
+                </Link>
+                <Link to={`/projects/${primaryProject}/generation`}>
+                  {t('generation')}
+                </Link>
+                <Link to={`/jobs?projectId=${primaryProject}`}>
+                  {t('jobs')}
+                </Link>
+              </>
+            )}
           </>
         }
       />
@@ -1017,6 +1025,13 @@ export default function ProcessesPage() {
           <section
             aria-label={t('list')}
             className={`${styles.pane} ${state.mode === 'gantt' ? styles.hidden : ''}`}
+            style={
+              state.mode === 'horizontal' || state.mode === 'vertical'
+                ? ({
+                    '--timeline-header-height': `${timelineHeaderHeight(scale)}px`,
+                  } as CSSProperties)
+                : undefined
+            }
           >
             {cross
               ? permittedProjects.map((project) => (

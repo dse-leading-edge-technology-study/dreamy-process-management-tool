@@ -6,6 +6,7 @@ export { ApiProvider } from './provider'
 export {
   useApi,
   useCollection,
+  useCollectionPages,
   useEntity,
   useSave,
   useDelete,

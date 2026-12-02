@@ -63,10 +63,7 @@ describe('summary preferences and export', () => {
     ).not.toBeInTheDocument()
     api.setScenario({ projectIds: ['project-1'] })
     await userEvent.click(screen.getByRole('button', { name: '再試行' }))
-    const project = await api.get('projects', 'project-1')
-    expect(
-      await screen.findByRole('heading', { name: project.names.ja }),
-    ).toBeVisible()
+    expect(await screen.findByRole('heading', { name: '概要' })).toBeVisible()
   })
   it('exports full authorized data independently of collapsed or hidden indicators after job reauthorization', async () => {
     const api = createStubApi({ databaseName: crypto.randomUUID() })
@@ -91,7 +88,12 @@ describe('summary preferences and export', () => {
         </ApiProvider>
       </QueryClientProvider>,
     )
-    await screen.findByRole('heading', { name: project.names.ja })
+    await screen.findByRole('heading', { name: '概要' })
+    for (const path of ['wbs', 'processes', 'gantt', 'capacity', 'versions']) {
+      expect(
+        document.querySelector(`a[href="/projects/${project.id}/${path}"]`),
+      ).toBeNull()
+    }
     expect(screen.getByText('表示対象の警告なし')).toBeVisible()
     await userEvent.click(screen.getAllByRole('button', { name: '閉じる' })[0])
     await userEvent.click(screen.getByRole('button', { name: 'Excel 出力' }))
@@ -132,7 +134,7 @@ describe('summary preferences and export', () => {
         </ApiProvider>
       </QueryClientProvider>,
     )
-    await screen.findByRole('heading', { name: project.names.ja })
+    await screen.findByRole('heading', { name: '概要' })
     await userEvent.click(
       screen.getByRole('button', { name: '表示項目・警告' }),
     )
@@ -156,7 +158,6 @@ describe('summary preferences and export', () => {
   it('recovers a failed download by checking the existing export receipt instead of creating another job', async () => {
     const api = createStubApi({ databaseName: crypto.randomUUID() })
     clients.push(api)
-    const project = await api.get('projects', 'project-1')
     const createExport = vi.spyOn(api, 'createExport')
     vi.spyOn(api, 'downloadJob').mockRejectedValueOnce(
       new Error('Download interrupted'),
@@ -172,7 +173,7 @@ describe('summary preferences and export', () => {
         </ApiProvider>
       </QueryClientProvider>,
     )
-    await screen.findByRole('heading', { name: project.names.ja })
+    await screen.findByRole('heading', { name: '概要' })
     await userEvent.click(screen.getByRole('button', { name: 'PDF 出力' }))
     await screen.findByRole('heading', { name: '出力できませんでした' })
     await userEvent.click(screen.getByRole('button', { name: '再試行' }))

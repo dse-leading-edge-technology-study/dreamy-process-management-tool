@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
-import { useApi, useCollection } from '../../shared/api'
+import { useApi, useCollectionPages } from '../../shared/api'
 import type { Job, ListFilters } from '../../shared/api'
 import { registerNamespace, useTranslation } from '../../shared/i18n'
 import {
@@ -44,7 +44,7 @@ export function ExportDialog({
   const { t, i18n } = useTranslation('jobs'),
     api = useApi(),
     display = useDisplayPreferences()
-  const projects = useCollection('projects', { limit: 1000 })
+  const projects = useCollectionPages('projects', { limit: 1000 })
   const [projectId, setProjectId] = useState(initialProject)
   const [name, setName] = useState(initialName),
     [search, setSearch] = useState(initialConditions?.search ?? ''),
@@ -196,7 +196,7 @@ export function ExportDialog({
               setOperationId('')
             }}
             options={
-              projects.data?.items.map((project) => ({
+              projects.data?.map((project) => ({
                 value: project.id,
                 label: project.names[locale] || project.name,
               })) ?? []
