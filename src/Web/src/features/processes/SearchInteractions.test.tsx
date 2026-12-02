@@ -34,7 +34,7 @@ async function choose(label: string, value: string) {
   await userEvent.click(await screen.findByRole('option', { name: value }))
 }
 describe('typed search and saved display views', () => {
-  it('applies boolean, select, date and numeric conditions only on apply and supports removing empty conditions', async () => {
+  it('applies boolean, select and date conditions together only on apply', async () => {
     const metadata = await publishTestAttributes(api)
     const process = await api.get('processes', 'process-1-3')
     await api.update('processes', process.id, {
@@ -44,7 +44,6 @@ describe('typed search and saved display views', () => {
         'qa-approved': false,
         'qa-select': 'urgent',
         'qa-date': '2026-11-18',
-        'qa-number': 2,
       },
     })
     const applied = vi.fn(),
@@ -65,7 +64,6 @@ describe('typed search and saved display views', () => {
       'Reviewed',
       'Priority',
       'Inspection date',
-      'Measurement',
     ].entries()) {
       await userEvent.click(
         screen.getByRole('button', { name: 'Add condition' }),
@@ -77,24 +75,6 @@ describe('typed search and saved display views', () => {
     fireEvent.change(screen.getByLabelText('Value 3', { selector: 'input' }), {
       target: { value: '2026-11-18' },
     })
-    fireEvent.change(screen.getByLabelText('Value 4', { selector: 'input' }), {
-      target: { value: '' },
-    })
-    await userEvent.click(screen.getByRole('button', { name: 'Apply' }))
-    expect(
-      await screen.findByText(i18n.t('processes:invalidNumber')),
-    ).toBeVisible()
-    expect(applied).not.toHaveBeenCalled()
-    fireEvent.change(screen.getByLabelText('Value 4', { selector: 'input' }), {
-      target: { value: '2' },
-    })
-    await choose('Operator 4', 'At least')
-    await userEvent.click(screen.getByRole('button', { name: 'Add condition' }))
-    await choose('Operator 5', 'Empty')
-    expect(screen.queryByLabelText('Value 5')).not.toBeInTheDocument()
-    await userEvent.click(
-      screen.getByRole('button', { name: 'Remove condition 5' }),
-    )
     expect(applied).not.toHaveBeenCalled()
     await userEvent.click(screen.getByRole('button', { name: 'Apply' }))
     await waitFor(() => expect(applied).toHaveBeenCalledOnce())
@@ -103,7 +83,57 @@ describe('typed search and saved display views', () => {
       filters.conditions.map(
         (condition: { value: unknown }) => condition.value,
       ),
-    ).toEqual([false, 'urgent', '2026-11-18', 2])
+    ).toEqual([false, 'urgent', '2026-11-18'])
+    expect(
+      (await api.list('processes', filters)).items.map((row) => row.id),
+    ).toEqual([process.id])
+  })
+  it('validates numeric values and removes empty conditions before applying', async () => {
+    const metadata = await publishTestAttributes(api)
+    const process = await api.get('processes', 'process-1-3')
+    await api.update('processes', process.id, {
+      version: process.version,
+      attributes: { ...process.attributes, 'qa-number': 2 },
+    })
+    const applied = vi.fn()
+    renderProcessTest(
+      api,
+      <SearchDrawer
+        filters={{ projectId: process.projectId }}
+        settings={settings}
+        metadata={metadata}
+        mode="list"
+        onClose={vi.fn()}
+        onApply={applied}
+      />,
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Add condition' }))
+    await choose('Field 1', 'Measurement')
+    fireEvent.change(screen.getByLabelText('Value 1', { selector: 'input' }), {
+      target: { value: '' },
+    })
+    await userEvent.click(screen.getByRole('button', { name: 'Apply' }))
+    expect(
+      await screen.findByText(i18n.t('processes:invalidNumber')),
+    ).toBeVisible()
+    expect(applied).not.toHaveBeenCalled()
+    fireEvent.change(screen.getByLabelText('Value 1', { selector: 'input' }), {
+      target: { value: '2' },
+    })
+    await choose('Operator 1', 'At least')
+    await userEvent.click(screen.getByRole('button', { name: 'Add condition' }))
+    await choose('Operator 2', 'Empty')
+    expect(screen.queryByLabelText('Value 2')).not.toBeInTheDocument()
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Remove condition 2' }),
+    )
+    expect(applied).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('button', { name: 'Apply' }))
+    await waitFor(() => expect(applied).toHaveBeenCalledOnce())
+    const filters = applied.mock.calls[0][0]
+    expect(filters.conditions).toEqual([
+      { field: 'attributes.qa-number', operator: 'gte', value: 2 },
+    ])
     expect(
       (await api.list('processes', filters)).items.map((row) => row.id),
     ).toEqual([process.id])
