@@ -82,6 +82,7 @@ export function ProcessDetail({
   })
   const summary = useRef<HTMLDivElement>(null)
   const refocusSummary = useRef(false)
+  const confirmMarker = useRef<HTMLSpanElement>(null)
   const extendedChanged = async (saved: Process) => {
     await client.invalidateQueries({ queryKey: ['workspace'] })
     await client.invalidateQueries({
@@ -116,7 +117,8 @@ export function ProcessDetail({
     let frame = 0
     let tries = 0
     const settle = () => {
-      if (document.querySelector('[role="dialog"]') && tries++ < 60) {
+      // Only the confirm dialog's own content matters; a parent dialog stays open.
+      if (confirmMarker.current?.isConnected && tries++ < 60) {
         frame = requestAnimationFrame(settle)
         return
       }
@@ -432,6 +434,7 @@ export function ProcessDetail({
         danger={!process.deletedAt}
         confirmLabel={t(process.deletedAt ? 'restore' : 'delete')}
       >
+        <span ref={confirmMarker} hidden />
         <p>{t('deleteWarning')}</p>
         {!process.deletedAt && <p>{t('recoveryNote')}</p>}
         {children.length > 0 && (
