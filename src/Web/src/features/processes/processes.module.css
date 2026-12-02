@@ -65,9 +65,7 @@
   background: var(--surface);
 }
 .timelineColumns fieldset {
-  position: absolute;
-  top: 100%;
-  left: 0;
+  position: fixed;
   display: grid;
   gap: 8px;
   background: var(--surface);

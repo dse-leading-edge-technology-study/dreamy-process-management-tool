@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useReducer,
   useRef,
@@ -154,6 +155,27 @@ export default function ProcessesPage() {
   }
   const [columnPicker, setColumnPicker] = useState(false)
   const [timelineColumnsOpen, setTimelineColumnsOpen] = useState(false)
+  const timelineColumnsSummary = useRef<HTMLElement>(null)
+  const [timelineColumnsPosition, setTimelineColumnsPosition] = useState<{
+    top: number
+    left: number
+  } | null>(null)
+  useLayoutEffect(() => {
+    if (!timelineColumnsOpen) return
+    // The Timeline clips overflow, so anchor the menu to the viewport.
+    const place = () => {
+      const rect = timelineColumnsSummary.current?.getBoundingClientRect()
+      if (rect)
+        setTimelineColumnsPosition({ top: rect.bottom, left: rect.left })
+    }
+    place()
+    window.addEventListener('resize', place)
+    window.addEventListener('scroll', place, true)
+    return () => {
+      window.removeEventListener('resize', place)
+      window.removeEventListener('scroll', place, true)
+    }
+  }, [timelineColumnsOpen])
   const [scale, setScale] = useState<TimelineScale>('week')
   const [compress, setCompress] = useState(false)
   const [assigned, setAssigned] = useState(false)
@@ -1089,11 +1111,15 @@ export default function ProcessesPage() {
                         setTimelineColumnsOpen(event.currentTarget.open)
                       }
                     >
-                      <summary aria-label={t('columns')} title={t('columns')}>
+                      <summary
+                        ref={timelineColumnsSummary}
+                        aria-label={t('columns')}
+                        title={t('columns')}
+                      >
                         <Columns3 size={16} aria-hidden="true" />
                       </summary>
                       {timelineColumnsOpen && (
-                        <fieldset>
+                        <fieldset style={timelineColumnsPosition ?? undefined}>
                           <legend>{t('gantt')}</legend>
                           {['code', 'name', 'progress', 'assignees'].map(
                             (column) => (
