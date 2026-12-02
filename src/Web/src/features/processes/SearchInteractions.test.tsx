@@ -108,6 +108,30 @@ describe('typed search and saved display views', () => {
       (await api.list('processes', filters)).items.map((row) => row.id),
     ).toEqual([process.id])
   })
+  it('discards an unconfirmed date draft when the condition field changes', async () => {
+    const metadata = await publishTestAttributes(api)
+    renderProcessTest(
+      api,
+      <SearchDrawer
+        filters={{ projectId: 'project-1' }}
+        settings={settings}
+        metadata={metadata}
+        mode="list"
+        onClose={vi.fn()}
+        onApply={vi.fn()}
+      />,
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Add condition' }))
+    await choose('Field 1', 'Inspection date')
+    const input = screen.getByLabelText('Value 1', { selector: 'input' })
+    await userEvent.type(input, '2026-02-30')
+    expect(input).toHaveValue('2026-02-30')
+    await choose('Field 1', 'Measurement')
+    await choose('Field 1', 'Inspection date')
+    expect(screen.getByLabelText('Value 1', { selector: 'input' })).toHaveValue(
+      '',
+    )
+  })
   it('retains a failed view save, persists group/aggregate/multiple sorts and chosen columns, and restores editable input', async () => {
     const metadata = await publishTestAttributes(api)
     const baseline = (

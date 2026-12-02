@@ -42,6 +42,7 @@ export default function AlertsPage() {
   const [params, setParams] = useSearchParams()
   const [draft, setDraft] = useState(() => Object.fromEntries(params))
   const [cursors, setCursors] = useState<string[]>([])
+  const [resetKey, setResetKey] = useState(0)
   const [advanced, setAdvanced] = useState(() =>
     [...params.keys()].some((key) => key !== 'q' && key !== 'status'),
   )
@@ -224,6 +225,7 @@ export default function AlertsPage() {
                 setDraft({})
                 setParams({})
                 setCursors([])
+                setResetKey((key) => key + 1)
               }}
             >
               {t('reset')}
@@ -265,12 +267,14 @@ export default function AlertsPage() {
                 placeholder={t('targetPlaceholder')}
               />
               <Field
+                key={`from-${resetKey}`}
                 label={t('from')}
                 value={draft.from ?? ''}
                 onChange={(value) => changeDraft('from', value)}
                 type="date"
               />
               <Field
+                key={`to-${resetKey}`}
                 label={t('to')}
                 value={draft.to ?? ''}
                 onChange={(value) => changeDraft('to', value)}

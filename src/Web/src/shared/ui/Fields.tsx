@@ -1,4 +1,19 @@
-import { useId, type ComponentPropsWithRef } from 'react'
+import {
+  useContext,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ComponentPropsWithRef,
+  type Ref,
+} from 'react'
+import { useTranslation } from '../i18n'
+import {
+  formatPreferenceDate,
+  parsePreferenceDate,
+  type DateFormat,
+} from '../lib/dateOnly'
+import { DateFormatContext } from './dateFormatContext'
 import {
   Select,
   Label,
@@ -23,18 +38,82 @@ export interface FieldProps extends Omit<
   value: string
   onChange: (value: string) => void
   error?: string
+  /** Reports whether a date field holds non-empty text that is not a valid date. */
+  onInvalidChange?: (invalid: boolean) => void
+}
+function assignRef<T>(ref: Ref<T> | undefined, node: T | null) {
+  if (typeof ref === 'function') ref(node)
+  else if (ref) ref.current = node
 }
 export function Field({
   label,
   value,
   onChange,
   error,
+  onInvalidChange,
   id,
   className = '',
   ...props
 }: FieldProps) {
   const generated = useId()
   const inputId = id ?? generated
+  const { t } = useTranslation('common')
+  const dateFormat = useContext(DateFormatContext)
+  const [draft, setDraft] = useState<{
+    text: string
+    value: string
+    format: DateFormat
+  } | null>(null)
+  const isDate = props.type === 'date'
+  const { min, max, ref, ...rest } = props
+  // A draft only survives while it was typed in the current format and the
+  // controlled value is still the one it produced.
+  if (draft && (draft.value !== value || draft.format !== dateFormat))
+    setDraft(null)
+  let shown = value
+  let message: string | undefined
+  let unparsable = false
+  if (isDate) {
+    if (draft) shown = draft.text
+    else if (value) {
+      try {
+        shown = formatPreferenceDate(value, dateFormat)
+      } catch {
+        shown = value
+      }
+    }
+    const display = (date: string) => {
+      try {
+        return formatPreferenceDate(date, dateFormat)
+      } catch {
+        return date
+      }
+    }
+    // Whitespace-only text counts as empty, except that a required field must
+    // not pass native validation with it.
+    if (
+      (shown.trim() || (shown && props.required)) &&
+      !parsePreferenceDate(shown, dateFormat)
+    ) {
+      unparsable = true
+      message = t('dateInvalid', { format: dateFormat })
+    } else if (value && typeof min === 'string' && min && value < min)
+      message = t('dateBeforeMin', { date: display(min) })
+    else if (value && typeof max === 'string' && max && value > max)
+      message = t('dateAfterMax', { date: display(max) })
+  }
+  const reportInvalid = useRef(onInvalidChange)
+  useEffect(() => {
+    reportInvalid.current = onInvalidChange
+  })
+  useEffect(() => {
+    reportInvalid.current?.(unparsable)
+  }, [unparsable])
+  useEffect(() => () => reportInvalid.current?.(false), [])
+  const shownError = error ?? message
+  const inputProps = isDate
+    ? { ...rest, type: 'text', placeholder: dateFormat }
+    : { ...rest, min, max }
   return (
     <div className={styles.field}>
       <label htmlFor={inputId}>
@@ -42,19 +121,31 @@ export function Field({
         {props.required && <span aria-hidden="true"> *</span>}
       </label>
       <input
-        {...props}
+        {...inputProps}
+        ref={(node) => {
+          node?.setCustomValidity(message ?? '')
+          assignRef(ref, node)
+        }}
         id={inputId}
         className={`${styles.input} ${className}`}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        aria-invalid={!!error}
+        value={shown}
+        onChange={(event) => {
+          if (!isDate) return onChange(event.target.value)
+          const text = event.target.value
+          const next = parsePreferenceDate(text, dateFormat) ?? ''
+          // Report before emitting so form validation sees the new state.
+          onInvalidChange?.(!!text.trim() && !next)
+          setDraft({ text, value: next, format: dateFormat })
+          onChange(next)
+        }}
+        aria-invalid={!!shownError}
         aria-describedby={
-          error ? `${inputId}-error` : props['aria-describedby']
+          shownError ? `${inputId}-error` : props['aria-describedby']
         }
       />
-      {error && (
+      {shownError && (
         <span id={`${inputId}-error`} className={styles.error}>
-          {error}
+          {shownError}
         </span>
       )}
     </div>
