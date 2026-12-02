@@ -390,4 +390,74 @@ describe('schedule overlay lanes', () => {
       { top: 32, bottom: 37 },
     ])
   })
+
+  it('moves key plan strips above the bar when a row only has key plan markers', () => {
+    const process: Process = {
+      ...seedData().processes[1],
+      startDate: '2026-11-03',
+      endDate: '2026-11-08',
+      actualStartDate: null,
+      actualEndDate: null,
+      dependencies: [],
+      keyPlans: [
+        {
+          id: 'key-only',
+          names: { ja: '主要', en: 'Key' },
+          source: 'manual',
+          processId: seedData().processes[1].id,
+          versionId: null,
+          startDate: '2026-11-03',
+          endDate: '2026-11-05',
+        },
+      ],
+    }
+    const { container } = render(
+      <Timeline
+        rows={[
+          {
+            id: process.id,
+            label: process.name,
+            start: process.startDate,
+            end: process.endDate,
+          },
+        ]}
+        start="2026-11-01"
+        end="2026-11-30"
+        milestones={[
+          {
+            id: 'key-only-start',
+            rowId: process.id,
+            date: '2026-11-03',
+            label: 'Key',
+          },
+          {
+            id: 'key-only-end',
+            rowId: process.id,
+            date: '2026-11-05',
+            label: 'Key',
+          },
+        ]}
+        renderOverlay={(context) => (
+          <ScheduleOverlay
+            {...context}
+            processes={[process]}
+            baseline={undefined}
+            drafts={[]}
+            today="2026-11-30"
+            showDependencies={false}
+            showKeyPlans
+          />
+        )}
+      />,
+    )
+    expect(
+      container.querySelector('[data-has-milestones="true"]'),
+    ).not.toBeNull()
+    const keyPlan = container.querySelector('svg rect')!
+    // Milestone rows draw the bar from 3px.
+    expect(
+      Number(keyPlan.getAttribute('y')) +
+        Number(keyPlan.getAttribute('height')),
+    ).toBeLessThanOrEqual(3)
+  })
 })

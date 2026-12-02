@@ -136,6 +136,10 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.labelColumns > span > button {
+  display: block;
+  max-width: 100%;
+}
 .paneHandle {
   position: absolute;
   right: -4px;
