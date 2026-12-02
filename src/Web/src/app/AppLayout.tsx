@@ -24,7 +24,7 @@ import {
   useSession,
   usePreferences,
   useEntity,
-  useCollection,
+  useCollectionPages,
 } from '../shared/api'
 import { useTheme } from '../shared/hooks'
 import { ErrorState, IconButton, SelectField } from '../shared/ui'
@@ -59,7 +59,7 @@ function ProjectNavigation({
   const location = useLocation()
   const navigate = useNavigate()
   const project = useEntity('projects', projectId)
-  const projects = useCollection('projects', { limit: 10000 })
+  const projects = useCollectionPages('projects', { limit: 10000 })
   const locale = i18n.resolvedLanguage === 'en' ? 'en' : 'ja'
   const base = `/projects/${encodeURIComponent(projectId)}`
   const suffix = location.pathname.startsWith(`${base}/`)
@@ -94,7 +94,10 @@ function ProjectNavigation({
             <SelectField
               label={t('switchProject')}
               value={projectId}
-              options={projects.data.items.map((item) => ({
+              options={(projects.data.some((item) => item.id === projectId)
+                ? projects.data
+                : [project.data, ...projects.data]
+              ).map((item) => ({
                 value: item.id,
                 label: item.names[locale] || item.names.ja,
               }))}

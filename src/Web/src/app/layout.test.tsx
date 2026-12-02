@@ -33,17 +33,21 @@ vi.mock('../shared/api', () => ({
     isError: projectState.failed,
     refetch,
     data: id
-      ? { id, names: { ja: id === 'p' ? '東工場' : '西工場', en: 'Factory' } }
+      ? {
+          id,
+          names: {
+            ja: id === 'p' ? '東工場' : id === 'r' ? '南工場' : '西工場',
+            en: 'Factory',
+          },
+        }
       : undefined,
   }),
-  useCollection: () => ({
+  useCollectionPages: () => ({
     refetch,
-    data: {
-      items: [
-        { id: 'p', names: { ja: '東工場', en: 'East factory' } },
-        { id: 'q', names: { ja: '西工場', en: 'West factory' } },
-      ],
-    },
+    data: [
+      { id: 'p', names: { ja: '東工場', en: 'East factory' } },
+      { id: 'q', names: { ja: '西工場', en: 'West factory' } },
+    ],
   }),
 }))
 describe('workspace shell', () => {
@@ -134,6 +138,27 @@ describe('workspace shell', () => {
     expect(
       screen.queryByRole('link', { name: '資源負荷' }),
     ).not.toBeInTheDocument()
+  })
+  it('keeps a directly opened project selectable when it is missing from the project list', async () => {
+    render(
+      <AppProviders>
+        <MemoryRouter initialEntries={['/projects/r/wbs']}>
+          <Routes>
+            <Route path="/projects/:id" element={<AppLayout />}>
+              <Route path="wbs" element={<h1>WBS</h1>} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </AppProviders>,
+    )
+    const breadcrumb = screen.getByRole('navigation', { name: 'パンくず' })
+    await userEvent.click(
+      within(breadcrumb).getByRole('button', { name: /案件を切り替え/ }),
+    )
+    expect(screen.getByRole('option', { name: '南工場' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
   })
   it('loads project context on direct routes and switches projects without losing the page', async () => {
     render(
