@@ -1,6 +1,17 @@
 export type DateOnly = string
 const DAY = 86_400_000
 
+export function toDateOnly(date: Date, timeZone: string): DateOnly {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date)
+  const part = (type: string) => parts.find((p) => p.type === type)!.value
+  return `${part('year')}-${part('month')}-${part('day')}`
+}
+
 export function dateOnly(value: string): DateOnly {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value))
     throw new RangeError('Invalid date-only value')

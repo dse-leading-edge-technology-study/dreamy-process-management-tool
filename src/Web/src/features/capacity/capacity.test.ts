@@ -1,7 +1,25 @@
 import { describe, expect, it } from 'vitest'
-import { capacityStatus, groupCapacity, resourceScope } from './capacity'
+import {
+  capacityStatus,
+  groupCapacity,
+  initialCapacityPeriod,
+  resourceScope,
+} from './capacity'
 
 describe('capacity projection', () => {
+  it.each([
+    { startDate: '', endDate: '' },
+    { startDate: '2026-02-30', endDate: '2026-03-01' },
+    { startDate: '2026-12-29', endDate: '2026-12-28' },
+  ])(
+    'uses 28 inclusive calendar days for invalid project dates %o',
+    (project) => {
+      expect(initialCapacityPeriod(project, '2026-12-28')).toEqual({
+        startDate: '2026-12-28',
+        endDate: '2027-01-24',
+      })
+    },
+  )
   it.each([0, 8, null])(
     'keeps unknown demand unknown with capacity %s',
     (capacity) => {

@@ -1,13 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import {
-  act,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  within,
-} from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
 import { ApiProvider, type WorkspaceApi } from '../../shared/api'
 import { i18n, registerNamespace } from '../../shared/i18n'
@@ -24,6 +18,11 @@ describe('CapacityPage', () => {
     async ({ demand, status, englishStatus }) => {
       const getCapacity = vi.fn().mockResolvedValue({
         calculatedAt: '2026-11-26T00:00:00Z',
+        policy: {
+          warningThreshold: 90,
+          overloadThreshold: 100,
+          weekStartsOn: 0,
+        },
         items: [
           {
             resourceId: 'r1',
@@ -34,10 +33,33 @@ describe('CapacityPage', () => {
             unit: 'h',
             processIds: ['p1'],
           },
+          {
+            resourceId: 'r1',
+            date: '2026-11-27',
+            capacity: 8,
+            demand: 0,
+            remaining: 8,
+            unit: 'h',
+            processIds: [],
+          },
+          {
+            resourceId: 'r2',
+            date: '2026-11-27',
+            capacity: 2,
+            demand: 3,
+            remaining: -1,
+            unit: 'h',
+            processIds: ['p1'],
+          },
         ],
       })
       const api = {
         getCapacity,
+        get: vi.fn().mockResolvedValue({
+          id: 'project',
+          startDate: '2026-11-26',
+          endDate: '2026-11-28',
+        }),
         getSession: vi.fn().mockResolvedValue({
           authenticated: true,
           user: { roles: ['employee'] },
@@ -54,6 +76,13 @@ describe('CapacityPage', () => {
                     names: { ja: '設計', en: 'Design' },
                     unit: 'h',
                   },
+                  {
+                    id: 'r2',
+                    parentId: 'r1',
+                    name: 'Team',
+                    names: { ja: '設計班', en: 'Team' },
+                    unit: 'h',
+                  },
                 ]
               : [
                   {
@@ -67,28 +96,42 @@ describe('CapacityPage', () => {
         })),
       } as unknown as WorkspaceApi
       render(
-        <MemoryRouter>
+        <MemoryRouter initialEntries={['/projects/project/capacity']}>
           <QueryClientProvider
             client={
               new QueryClient({ defaultOptions: { queries: { retry: false } } })
             }
           >
             <ApiProvider api={api}>
-              <CapacityPage />
+              <Routes>
+                <Route
+                  path="/projects/:id/capacity"
+                  element={<CapacityPage />}
+                />
+              </Routes>
             </ApiProvider>
           </QueryClientProvider>
         </MemoryRouter>,
       )
-      expect(await screen.findByText(status)).toBeInTheDocument()
-      if (demand === null) {
-        const cells = within(screen.getByRole('table')).getAllByRole('cell')
-        expect(cells[3]).toHaveTextContent('—')
-        expect(cells[4]).toHaveTextContent('—')
-        expect(cells[6]).toHaveTextContent('—')
-        expect(screen.queryByText('能力なし')).not.toBeInTheDocument()
-      }
+      const cell = await screen.findByRole('button', {
+        name: new RegExp(`設計.*${status}`),
+      })
+      expect(screen.getByLabelText('開始日')).toHaveValue('2026-11-26')
+      expect(screen.getByLabelText('完了日')).toHaveValue('2026-11-28')
+      expect(getCapacity).toHaveBeenLastCalledWith(
+        'project',
+        { startDate: '2026-11-26', endDate: '2026-11-28' },
+        expect.any(AbortSignal),
+      )
+      expect(screen.getByRole('button', { name: /設計.*0%/ })).toBeVisible()
+      expect(screen.getByLabelText(/設計.*データなし/)).toBeVisible()
       expect(screen.queryByText(/Infinity/)).not.toBeInTheDocument()
-      fireEvent.click(screen.getByRole('button', { name: /寄与工程/ }))
+      fireEvent.click(cell)
+      if (demand === null) {
+        expect(
+          screen.getByText('需要工数').nextElementSibling,
+        ).toHaveTextContent('—')
+      }
       expect(await screen.findByText('許可された工程')).toBeInTheDocument()
       fireEvent.click(screen.getByRole('button', { name: '閉じる' }))
       fireEvent.click(screen.getByRole('button', { name: '最新の情報に更新' }))
@@ -102,10 +145,55 @@ describe('CapacityPage', () => {
       expect(
         screen.getByRole('heading', { name: 'Resource capacity' }),
       ).toBeInTheDocument()
-      expect(screen.getByText(englishStatus)).toBeInTheDocument()
+      expect(
+        screen.getByRole('button', {
+          name: new RegExp(`Design.*${englishStatus}`),
+        }),
+      ).toBeInTheDocument()
       await act(async () => {
         await i18n.changeLanguage('ja')
       })
+      if (demand !== null) {
+        const user = userEvent.setup()
+        const branch = screen.getByRole('button', { name: '設計' })
+        expect(branch).toHaveAttribute('aria-expanded', 'false')
+        await user.click(branch)
+        const overload = screen.getByRole('button', {
+          name: /設計班.*150%.*過負荷/,
+        })
+        await user.click(overload)
+        expect(
+          screen.getByText('寄与工程数').nextElementSibling,
+        ).toHaveTextContent('1')
+        await user.click(screen.getByRole('button', { name: '閉じる' }))
+        await waitFor(() => expect(overload).toHaveFocus())
+        await user.click(branch)
+        expect(
+          screen.queryByRole('button', { name: /設計班.*150%/ }),
+        ).not.toBeInTheDocument()
+        await user.click(screen.getByRole('button', { name: /粒度/ }))
+        await user.click(await screen.findByRole('option', { name: '週' }))
+        expect(
+          screen.getByRole('button', {
+            name: /設計.*2026-11-26.*2026-11-28.*50%/,
+          }),
+        ).toBeVisible()
+        await user.click(screen.getByRole('button', { name: /粒度/ }))
+        await user.click(await screen.findByRole('option', { name: '月' }))
+        expect(
+          screen.getByRole('button', {
+            name: /設計.*2026-11-26.*2026-11-28.*50%/,
+          }),
+        ).toBeVisible()
+        const end = screen.getByLabelText('完了日')
+        fireEvent.change(end, { target: { value: '2026-11-25' } })
+        expect(
+          screen.getByText('完了日は開始日以降にしてください'),
+        ).toBeVisible()
+        fireEvent.change(end, { target: { value: '' } })
+        expect(screen.getByText('日付を入力してください')).toBeVisible()
+        expect(getCapacity).toHaveBeenCalledTimes(2)
+      }
     },
   )
 })

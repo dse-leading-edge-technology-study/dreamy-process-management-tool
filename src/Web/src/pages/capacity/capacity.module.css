@@ -1,22 +1,96 @@
 .page {
   display: grid;
   gap: 20px;
-}
-.branch {
-  border-block-end: 1px solid var(--border);
-  padding-block: 12px;
   min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
 }
-.branchHeader {
+.resource {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.legend {
   display: flex;
-  align-items: center;
-  min-height: 40px;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
 }
-.branchHeader h2 {
-  font-size: 14px;
-  font-weight: 600;
-  margin: 0;
+.legend li {
+  padding: 2px 6px;
+}
+.bucket {
+  position: absolute;
+  inset-block: 2px;
+  display: flex;
+  flex-direction: column;
+  padding-inline: 1px;
+}
+.cell,
+.legend li {
+  --load-color: var(--success);
+  border: 1px solid color-mix(in srgb, var(--load-color) 45%, var(--border));
+  border-radius: 3px;
   color: var(--text);
+  background: color-mix(
+    in srgb,
+    var(--load-color) var(--load-tint, 20%),
+    var(--surface)
+  );
+  font-size: 12px;
+}
+.cell {
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: center;
+  padding: 0;
+}
+span.cell {
+  display: grid;
+  place-items: center;
+}
+button.cell {
+  cursor: pointer;
+}
+button.cell:is([data-load='no-capacity'], [data-load='unknown']) {
+  font-weight: 700;
+}
+button.cell:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+.cell[data-load='warning'],
+.legend li[data-load='warning'] {
+  --load-color: var(--warning);
+}
+.cell:is([data-load='overload'], [data-load='no-capacity']),
+.legend li:is([data-load='overload'], [data-load='no-capacity']) {
+  --load-color: var(--danger);
+}
+.cell:is([data-load='unknown'], [data-load='noData']),
+.legend li:is([data-load='unknown'], [data-load='noData']) {
+  --load-color: var(--muted);
+}
+.cell[data-load='noData'],
+.legend li[data-load='noData'] {
+  border-style: dashed;
+  background: var(--surface);
+}
+.details {
+  display: grid;
+  gap: 4px 12px;
+  grid-template-columns: max-content minmax(0, 1fr);
+  margin-block: 0 16px;
+}
+.details > div {
+  display: contents;
+}
+.details dd {
+  margin: 0;
 }
 .timestamp {
   margin: 0;

@@ -4,16 +4,7 @@ import { addDays, toUTCDate } from '../../shared/lib/dateOnly'
 export type ProcessFilter = 'all' | 'today' | 'week' | 'overdue'
 export type ProcessWarning = 'overdue' | 'blocked'
 
-export function toDateOnly(date: Date, timeZone: string): DateOnly {
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).formatToParts(date)
-  const part = (type: string) => parts.find((p) => p.type === type)!.value
-  return `${part('year')}-${part('month')}-${part('day')}`
-}
+export { toDateOnly } from '../../shared/lib/dateOnly'
 
 function weekRange(today: DateOnly): [DateOnly, DateOnly] {
   const offset = (toUTCDate(today).getUTCDay() + 6) % 7

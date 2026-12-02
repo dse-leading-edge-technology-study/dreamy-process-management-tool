@@ -114,6 +114,17 @@ export interface TimelineProps {
   onLabelWidthChange?: (width: number) => void
   labelColumns?: readonly { id: string; label: string }[]
   labelControls?: ReactNode
+  regionLabel?: string
+  allowIsoWeekLabels?: boolean
+  renderRowLabel?: (row: TimelineRow) => ReactNode
+  renderTrack?: (
+    row: TimelineRow,
+    context: {
+      firstDate: DateOnly
+      lastDate: DateOnly
+      position: (date: DateOnly) => number
+    },
+  ) => ReactNode
 }
 function BarText({ children }: { children: string }) {
   const [outside, setOutside] = useState(false)
@@ -166,6 +177,10 @@ export function Timeline({
   onLabelWidthChange,
   labelColumns,
   labelControls,
+  regionLabel,
+  allowIsoWeekLabels = true,
+  renderRowLabel,
+  renderTrack,
 }: TimelineProps) {
   const { t } = useTranslation('common')
   const displayDate = (value: DateOnly) =>
@@ -179,6 +194,8 @@ export function Timeline({
     useState<TimelineGesturePreview | null>(null)
   const [resizingWidth, setResizingWidth] = useState<number | null>(null)
   const [weekLabelMode, setWeekLabelMode] = useState<WeekLabelMode>('start')
+  const activeWeekLabelMode =
+    weekLabelMode === 'iso' && !allowIsoWeekLabels ? 'start' : weekLabelMode
   const [viewportWidth, setViewportWidth] = useState(0)
   const milestoneRowIds = new Set(
     milestones.map((milestone) => milestone.rowId),
@@ -206,7 +223,7 @@ export function Timeline({
   const weeks = axisPeriods(
     dates,
     'week',
-    weekLabelMode === 'iso' ? 1 : weekStartsOn,
+    activeWeekLabelMode === 'iso' ? 1 : weekStartsOn,
   )
   const baseWidths: number[] = days.map((day) =>
     day.holiday && compressHolidays ? 6 : dayWidth,
@@ -349,6 +366,7 @@ export function Timeline({
         : index,
     )
   }
+  const visibleDays = axisVirtualizer.getVirtualItems()
   const gesture = (
     event: PointerEvent<HTMLElement>,
     row: TimelineRow,
@@ -462,7 +480,7 @@ export function Timeline({
         } as CSSProperties
       }
       role="region"
-      aria-label={t('timeline')}
+      aria-label={regionLabel ?? t('timeline')}
       tabIndex={0}
       onScroll={(event) =>
         onScrollChange?.({
@@ -490,14 +508,16 @@ export function Timeline({
               <SelectField
                 native
                 label={t('weekDisplay')}
-                value={weekLabelMode}
+                value={activeWeekLabelMode}
                 onChange={(value) => {
                   if (value === 'start' || value === 'iso' || value === 'month')
                     setWeekLabelMode(value)
                 }}
                 options={[
                   { value: 'start', label: t('weekStartDate') },
-                  { value: 'iso', label: t('isoWeekNumber') },
+                  ...(allowIsoWeekLabels
+                    ? [{ value: 'iso', label: t('isoWeekNumber') }]
+                    : []),
                   { value: 'month', label: t('monthWeekNumber') },
                 ]}
               />
@@ -581,22 +601,22 @@ export function Timeline({
                 {weeks.map((period) => {
                   const week = weekLabel(
                     period.date,
-                    weekLabelMode,
+                    activeWeekLabelMode,
                     locale,
                     dateFormat,
                     weekStartsOn,
                   )
                   const label =
-                    weekLabelMode === 'start'
+                    activeWeekLabelMode === 'start'
                       ? week.label
-                      : weekLabelMode === 'iso'
+                      : activeWeekLabelMode === 'iso'
                         ? t('weekNumber', { number: week.number })
                         : t('weekOfMonth', {
                             month: week.month,
                             number: week.number,
                           })
                   const compact =
-                    weekLabelMode === 'start'
+                    activeWeekLabelMode === 'start'
                       ? String(Number(period.date.slice(8)))
                       : String(week.number)
                   const periodWidth =
@@ -621,7 +641,7 @@ export function Timeline({
               </div>
             )}
             {scale === 'day' &&
-              axisVirtualizer.getVirtualItems().map((item) => {
+              visibleDays.map((item) => {
                 const day = days[item.index]
                 return (
                   <div
@@ -730,7 +750,9 @@ export function Timeline({
                     />
                   )}
                   <div className={styles.labelText}>
-                    {row.group ? (
+                    {renderRowLabel ? (
+                      renderRowLabel(row)
+                    ) : row.group ? (
                       <strong title={row.label}>{row.label}</strong>
                     ) : labelColumns && row.labelValues ? (
                       <div className={styles.labelColumns}>
@@ -777,8 +799,7 @@ export function Timeline({
                       onRowActivate?.(row, event)
                   }}
                 >
-                  {axisVirtualizer
-                    .getVirtualItems()
+                  {visibleDays
                     .filter((day) => days[day.index].holiday)
                     .map((day) => (
                       <div
@@ -790,6 +811,14 @@ export function Timeline({
                         }}
                       />
                     ))}
+                  {renderTrack &&
+                    visibleDays.length > 0 &&
+                    renderTrack(row, {
+                      firstDate: days[visibleDays[0].index].date,
+                      lastDate:
+                        days[visibleDays[visibleDays.length - 1].index].date,
+                      position,
+                    })}
                   {!row.group && rowStart && rowEnd && right > left && (
                     <div
                       className={styles.bar}
