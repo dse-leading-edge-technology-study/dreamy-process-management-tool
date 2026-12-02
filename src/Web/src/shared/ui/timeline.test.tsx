@@ -48,6 +48,48 @@ describe('Timeline', () => {
     fireEvent.pointerUp(separator, { pointerId: 1, clientX: 180 })
     expect(onLabelWidthChange).toHaveBeenLastCalledWith(400)
   })
+  it('clamps pane resizing and cancels a drag without saving it', () => {
+    const onLabelWidthChange = vi.fn()
+    render(
+      <Timeline
+        start="2026-11-01"
+        end="2026-11-30"
+        labelWidth={320}
+        onLabelWidthChange={onLabelWidthChange}
+        rows={[{ id: '1', label: 'Task', start: null, end: null }]}
+      />,
+    )
+    const separator = screen.getByRole('separator')
+    fireEvent.keyDown(separator, { key: 'Home' })
+    expect(onLabelWidthChange).toHaveBeenLastCalledWith(160)
+    fireEvent.keyDown(separator, { key: 'End' })
+    expect(onLabelWidthChange).toHaveBeenLastCalledWith(960)
+    onLabelWidthChange.mockClear()
+    fireEvent.pointerDown(separator, { pointerId: 1, clientX: 100 })
+    fireEvent.pointerMove(separator, { pointerId: 1, clientX: 5000 })
+    expect(separator).toHaveAttribute('aria-valuenow', '960')
+    fireEvent.pointerCancel(separator, { pointerId: 1 })
+    expect(separator).toHaveAttribute('aria-valuenow', '320')
+    expect(onLabelWidthChange).not.toHaveBeenCalled()
+  })
+  it('keeps the resize separator mounted while a width is being saved', () => {
+    const onLabelWidthChange = vi.fn()
+    render(
+      <Timeline
+        start="2026-11-01"
+        end="2026-11-30"
+        labelResizeDisabled
+        onLabelWidthChange={onLabelWidthChange}
+        rows={[{ id: '1', label: 'Task', start: null, end: null }]}
+      />,
+    )
+    const separator = screen.getByRole('separator')
+    expect(separator).toHaveAttribute('aria-disabled', 'true')
+    fireEvent.keyDown(separator, { key: 'ArrowRight' })
+    fireEvent.pointerDown(separator, { pointerId: 1, clientX: 100 })
+    fireEvent.pointerUp(separator, { pointerId: 1, clientX: 180 })
+    expect(onLabelWidthChange).not.toHaveBeenCalled()
+  })
   it('explains unavailable resize actions without presenting inert row links', async () => {
     const user = userEvent.setup()
     const onResize = vi.fn()
