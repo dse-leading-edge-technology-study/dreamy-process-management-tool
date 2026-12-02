@@ -48,6 +48,57 @@ async function choose(label: string, option: string) {
 }
 
 describe('workspace display and scheduling interactions', () => {
+  it('opens a non-modal detail panel from a bar without selecting a checkbox', async () => {
+    setup()
+    const process = await api.get('processes', 'process-1-3')
+    await screen.findByRole('button', { name: process.code })
+    await userEvent.click(screen.getByRole('button', { name: 'Gantt only' }))
+    const bar = screen.getByRole('button', { name: new RegExp(`${process.code}.*:.*–`) })
+    await userEvent.click(bar)
+    const panel = await screen.findByRole('complementary', {
+      name: 'Process details',
+    })
+    expect(within(panel).getByText(`${process.code} ${process.name}`)).toBeVisible()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    await userEvent.click(within(panel).getByRole('button', { name: 'Close' }))
+    await waitFor(() => expect(bar).toHaveFocus())
+  })
+
+  it('starts editing on a bar double click and exposes contextual actions', async () => {
+    setup()
+    const process = await api.get('processes', 'process-1-3')
+    await screen.findByRole('button', { name: process.code })
+    await userEvent.click(screen.getByRole('button', { name: 'Gantt only' }))
+    const bar = screen.getByRole('button', { name: new RegExp(`${process.code}.*:.*–`) })
+    await userEvent.dblClick(bar)
+    expect(await screen.findByRole('dialog', { name: 'Edit process' })).toBeVisible()
+    await userEvent.click(
+      within(screen.getByRole('dialog')).getAllByRole('button', { name: 'Close' })[0],
+    )
+    fireEvent.contextMenu(bar)
+    const menu = await screen.findByRole('menu')
+    for (const name of ['Edit', 'Duplicate', 'Delete', 'Add dependency', 'Schedule change']) {
+      expect(within(menu).getByRole('menuitem', { name })).toBeVisible()
+    }
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+  })
+
+  it('keeps only frequent actions in the toolbar and hides Gantt-only settings in list mode', async () => {
+    setup()
+    const process = await api.get('processes', 'process-1-3')
+    await screen.findByRole('button', { name: process.code })
+    expect(screen.queryByRole('button', { name: 'Today' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Columns' })).not.toBeVisible()
+    await userEvent.click(screen.getByText('View', { selector: 'summary' }))
+    expect(screen.getByRole('button', { name: 'Columns' })).toBeVisible()
+    expect(screen.queryByRole('checkbox', { name: 'Compress holidays' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Gantt only' }))
+    expect(screen.getByRole('button', { name: 'Today' })).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Columns' })).not.toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: 'Compress holidays' }).closest('[title]')).toHaveAttribute('title')
+  })
+
   it('creates a process through the workspace and selects its server-generated identity', async () => {
     setup()
     const create = await screen.findByRole('button', {
