@@ -981,7 +981,10 @@ export function Timeline({
                       <span
                         key={milestone.id}
                         className={styles.milestone}
-                        style={{ left: position(milestone.date) }}
+                        style={{
+                          left: position(milestone.date),
+                          top: rowHeight - 11,
+                        }}
                         role="img"
                         aria-label={`${t('milestone')}: ${milestone.label} ${displayDate(milestone.date)}`}
                         title={milestone.label}
