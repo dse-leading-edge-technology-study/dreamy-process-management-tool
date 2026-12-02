@@ -26,6 +26,8 @@ export interface DataTableProps<T> {
   onSelectionChange?: (ids: RowId[]) => void
   caption?: string
   stickyHeader?: boolean
+  // Let the table use the page's remaining height instead of an inner scroll area.
+  fill?: boolean
   scrollLeft?: number
   scrollTop?: number
   rowHeight?: number
@@ -41,6 +43,7 @@ export function DataTable<T>({
   onSelectionChange,
   caption,
   stickyHeader = true,
+  fill = false,
   scrollLeft,
   scrollTop,
   onScrollChange,
@@ -85,7 +88,7 @@ export function DataTable<T>({
   return (
     <div
       ref={container}
-      className={styles.tableScroll}
+      className={`${styles.tableScroll} ${fill ? styles.tableFill : ''}`}
       onScroll={(event) =>
         onScrollChange?.({
           scrollLeft: event.currentTarget.scrollLeft,

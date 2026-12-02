@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useApi, useCollection, useSession } from '../../shared/api'
 import type { Alert } from '../../shared/api'
 import { registerNamespace, useTranslation } from '../../shared/i18n'
-import { useDisplayPreferences } from '../../shared/hooks'
+import { useDebouncedCallback, useDisplayPreferences } from '../../shared/hooks'
 import {
   Button,
   Card,
@@ -37,6 +37,9 @@ export default function AlertsPage() {
   const [params, setParams] = useSearchParams()
   const [draft, setDraft] = useState(() => Object.fromEntries(params))
   const [cursors, setCursors] = useState<string[]>([])
+  const [advanced, setAdvanced] = useState(() =>
+    [...params.keys()].some((key) => key !== 'q' && key !== 'status'),
+  )
   const [selected, setSelected] = useState<Alert | null>(null)
   const [status, setStatus] = useState<Alert['status']>('acknowledged')
   const api = useApi(),
@@ -110,6 +113,34 @@ export default function AlertsPage() {
   })
   const changeDraft = (key: string, value: string) =>
     setDraft((current) => ({ ...current, [key]: value }))
+  const applyParams = (patch: Record<string, string>) => {
+    setCursors([])
+    setParams(
+      Object.fromEntries(
+        Object.entries({ ...Object.fromEntries(params), ...patch }).filter(
+          ([, value]) => value,
+        ),
+      ),
+    )
+  }
+  const applyKeyword = useDebouncedCallback(
+    (value: string) => applyParams({ q: value }),
+    300,
+  )
+  const processLabel = (id: string | undefined) => {
+    const process = processes.data?.items.find((row) => row.id === id)
+    return process
+      ? `${process.code} — ${process.names[locale] || process.name}`
+      : ''
+  }
+  const [processText, setProcessText] = useState<string | null>(null)
+  const changeProcess = (text: string) => {
+    setProcessText(text)
+    const match = processes.data?.items.find(
+      (process) => processLabel(process.id) === text,
+    )
+    changeDraft('processId', match?.id ?? '')
+  }
   const options = (prefix: string, values: string[]) => [
     { value: '', label: t('all') },
     ...values.map((value) => ({ value, label: t(`${prefix}.${value}`) })),
@@ -133,91 +164,108 @@ export default function AlertsPage() {
           className={styles.form}
           onSubmit={(event) => {
             event.preventDefault()
-            setCursors([])
-            setParams(
-              Object.fromEntries(
-                Object.entries(draft).filter(([, value]) => value),
-              ),
-            )
+            applyParams(draft)
           }}
         >
           <div className={styles.filters}>
             <Field
               label={t('search')}
               value={draft.q ?? ''}
-              onChange={(value) => changeDraft('q', value)}
+              onChange={(value) => {
+                changeDraft('q', value)
+                applyKeyword(value)
+              }}
               type="search"
             />
             <SelectField
               label={t('status')}
               placeholder={t('all')}
               value={draft.status ?? ''}
-              onChange={(value) => changeDraft('status', value)}
+              onChange={(value) => {
+                changeDraft('status', value)
+                applyParams({ status: value })
+              }}
               options={options('states', statuses)}
             />
-            <SelectField
-              label={t('type')}
-              placeholder={t('all')}
-              value={draft.type ?? ''}
-              onChange={(value) => changeDraft('type', value)}
-              options={typeOptions}
-            />
-            <SelectField
-              label={t('notification')}
-              placeholder={t('all')}
-              value={draft.notificationStatus ?? ''}
-              onChange={(value) => changeDraft('notificationStatus', value)}
-              options={options('notifications', ['sent', 'pending', 'failed'])}
-            />
-            {(['condition', 'subject', 'recipient'] as const).map((field) => (
-              <Field
-                key={field}
-                label={t(field)}
-                value={draft[field] ?? ''}
-                onChange={(value) => changeDraft(field, value)}
-              />
-            ))}
-            <SelectField
-              native
-              label={t('target')}
-              value={draft.processId ?? ''}
-              onChange={(value) => changeDraft('processId', value)}
-              options={[
-                { value: '', label: t('all') },
-                ...(processes.data?.items.map((process) => ({
-                  value: process.id,
-                  label: `${process.code} — ${process.names[locale] || process.name}`,
-                })) ?? []),
-              ]}
-            />
-            <Field
-              label={t('from')}
-              value={draft.from ?? ''}
-              onChange={(value) => changeDraft('from', value)}
-              type="date"
-            />
-            <Field
-              label={t('to')}
-              value={draft.to ?? ''}
-              onChange={(value) => changeDraft('to', value)}
-              type="date"
-              min={draft.from || undefined}
-            />
-          </div>
-          <Toolbar>
-            <Button type="submit" variant="primary">
-              {t('filter')}
+            <Button
+              aria-expanded={advanced}
+              onClick={() => setAdvanced((open) => !open)}
+            >
+              {t('advanced')}
             </Button>
             <Button
               onClick={() => {
                 setDraft({})
+                setProcessText(null)
                 setParams({})
                 setCursors([])
               }}
             >
               {t('reset')}
             </Button>
-          </Toolbar>
+          </div>
+          {advanced && (
+            <div className={styles.filters}>
+              <SelectField
+                label={t('type')}
+                placeholder={t('all')}
+                value={draft.type ?? ''}
+                onChange={(value) => changeDraft('type', value)}
+                options={typeOptions}
+              />
+              <SelectField
+                label={t('notification')}
+                placeholder={t('all')}
+                value={draft.notificationStatus ?? ''}
+                onChange={(value) => changeDraft('notificationStatus', value)}
+                options={options('notifications', [
+                  'sent',
+                  'pending',
+                  'failed',
+                ])}
+              />
+              {(['condition', 'subject', 'recipient'] as const).map((field) => (
+                <Field
+                  key={field}
+                  label={t(field)}
+                  value={draft[field] ?? ''}
+                  onChange={(value) => changeDraft(field, value)}
+                />
+              ))}
+              <Field
+                list="alert-process-options"
+                label={t('target')}
+                value={processText ?? processLabel(draft.processId)}
+                onChange={changeProcess}
+                placeholder={t('targetPlaceholder')}
+              />
+              <datalist id="alert-process-options">
+                {processes.data?.items.map((process) => (
+                  <option key={process.id} value={processLabel(process.id)} />
+                ))}
+              </datalist>
+              <Field
+                label={t('from')}
+                value={draft.from ?? ''}
+                onChange={(value) => changeDraft('from', value)}
+                type="date"
+              />
+              <Field
+                label={t('to')}
+                value={draft.to ?? ''}
+                onChange={(value) => changeDraft('to', value)}
+                type="date"
+                min={draft.from || undefined}
+              />
+            </div>
+          )}
+          {advanced && (
+            <Toolbar>
+              <Button type="submit" variant="primary">
+                {t('filter')}
+              </Button>
+            </Toolbar>
+          )}
         </form>
       </Card>
       {alerts.isPending && <p role="status">{t('loading')}</p>}
@@ -252,6 +300,7 @@ export default function AlertsPage() {
       )}
       {alerts.data && (
         <DataTable
+          fill
           rows={alerts.data.items}
           rowKey={(alert) => alert.id}
           caption={t('title')}

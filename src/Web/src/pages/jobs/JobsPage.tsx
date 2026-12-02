@@ -4,7 +4,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useApi, useCollection, useEntity, useSession } from '../../shared/api'
 import type { Job, SearchCondition } from '../../shared/api'
 import { registerNamespace, useTranslation } from '../../shared/i18n'
-import { useDisplayPreferences } from '../../shared/hooks'
+import { useDebouncedCallback, useDisplayPreferences } from '../../shared/hooks'
 import {
   Button,
   Card,
@@ -195,6 +195,21 @@ export default function JobsPage() {
     Object.fromEntries([...params].filter(([key]) => key !== 'jobId')),
   )
   const [cursors, setCursors] = useState<string[]>([])
+  const [advanced, setAdvanced] = useState(() =>
+    [...params.keys()].some((key) => key === 'projectId' || key === 'kind'),
+  )
+  const applyParams = (patch: Record<string, string>) => {
+    setCursors([])
+    const next = new URLSearchParams(params)
+    for (const [key, value] of Object.entries(patch))
+      if (value) next.set(key, value)
+      else next.delete(key)
+    setParams(next)
+  }
+  const applyKeyword = useDebouncedCallback(
+    (value: string) => applyParams({ q: value }),
+    300,
+  )
   const [importOpen, setImportOpen] = useState(false),
     [exportOpen, setExportOpen] = useState(false)
   const [selected, setSelected] = useState<{
@@ -272,59 +287,27 @@ export default function JobsPage() {
           className={styles.form}
           onSubmit={(event) => {
             event.preventDefault()
-            setCursors([])
-            setParams(
-              Object.fromEntries(
-                Object.entries(draft).filter(([, value]) => value),
-              ),
-            )
+            applyParams(draft)
           }}
         >
           <div className={styles.grid}>
-            <SelectField
-              label={t('project')}
-              value={draft.projectId ?? ''}
-              placeholder={t('all')}
-              onChange={(value) =>
-                setDraft((current) => ({ ...current, projectId: value }))
-              }
-              options={[
-                { value: '', label: t('all') },
-                ...(projects.data?.items.map((project) => ({
-                  value: project.id,
-                  label: project.names[locale] || project.name,
-                })) ?? []),
-              ]}
-            />
             <Field
               label={t('search')}
               value={draft.q ?? ''}
               type="search"
-              onChange={(value) =>
+              onChange={(value) => {
                 setDraft((current) => ({ ...current, q: value }))
-              }
-            />
-            <SelectField
-              label={t('kind')}
-              value={draft.kind ?? ''}
-              placeholder={t('all')}
-              onChange={(value) =>
-                setDraft((current) => ({ ...current, kind: value }))
-              }
-              options={[
-                { value: '', label: t('all') },
-                ...['import', 'export', 'attachment', 'integration'].map(
-                  (value) => ({ value, label: t(`kinds.${value}`) }),
-                ),
-              ]}
+                applyKeyword(value)
+              }}
             />
             <SelectField
               label={t('status')}
               value={draft.status ?? ''}
               placeholder={t('all')}
-              onChange={(value) =>
+              onChange={(value) => {
                 setDraft((current) => ({ ...current, status: value }))
-              }
+                applyParams({ status: value })
+              }}
               options={[
                 { value: '', label: t('all') },
                 ...['pending', 'running', 'completed', 'failed', 'unknown'].map(
@@ -332,26 +315,69 @@ export default function JobsPage() {
                 ),
               ]}
             />
+            <Toolbar>
+              <Button
+                aria-expanded={advanced}
+                onClick={() => setAdvanced((open) => !open)}
+              >
+                {t('advanced')}
+              </Button>
+              <Button
+                onClick={() => {
+                  setDraft({})
+                  setParams({})
+                  setCursors([])
+                }}
+              >
+                {t('reset')}
+              </Button>
+              <Button
+                onClick={() => {
+                  void jobs.refetch()
+                }}
+              >
+                {t('refresh')}
+              </Button>
+            </Toolbar>
           </div>
-          <Toolbar>
-            <Button type="submit">{t('filter')}</Button>
-            <Button
-              onClick={() => {
-                setDraft({})
-                setParams({})
-                setCursors([])
-              }}
-            >
-              {t('reset')}
-            </Button>
-            <Button
-              onClick={() => {
-                void jobs.refetch()
-              }}
-            >
-              {t('refresh')}
-            </Button>
-          </Toolbar>
+          {advanced && (
+            <>
+              <div className={styles.grid}>
+                <SelectField
+                  label={t('project')}
+                  value={draft.projectId ?? ''}
+                  placeholder={t('all')}
+                  onChange={(value) =>
+                    setDraft((current) => ({ ...current, projectId: value }))
+                  }
+                  options={[
+                    { value: '', label: t('all') },
+                    ...(projects.data?.items.map((project) => ({
+                      value: project.id,
+                      label: project.names[locale] || project.name,
+                    })) ?? []),
+                  ]}
+                />
+                <SelectField
+                  label={t('kind')}
+                  value={draft.kind ?? ''}
+                  placeholder={t('all')}
+                  onChange={(value) =>
+                    setDraft((current) => ({ ...current, kind: value }))
+                  }
+                  options={[
+                    { value: '', label: t('all') },
+                    ...['import', 'export', 'attachment', 'integration'].map(
+                      (value) => ({ value, label: t(`kinds.${value}`) }),
+                    ),
+                  ]}
+                />
+              </div>
+              <Toolbar>
+                <Button type="submit">{t('filter')}</Button>
+              </Toolbar>
+            </>
+          )}
         </form>
       </Card>
       {jobs.isPending && <p role="status">{t('loading')}</p>}
@@ -368,6 +394,7 @@ export default function JobsPage() {
         ))}
       {jobs.data && (
         <DataTable
+          fill
           rows={jobs.data.items}
           rowKey={(job) => job.id}
           caption={t('title')}
