@@ -90,6 +90,30 @@ test('a late Gantt bar remains clickable as details open during a double-click',
   ).toBeVisible()
 })
 
+test('a process row remains clickable as details open during a double-click', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 700 })
+  await page.goto('/projects/project-1/gantt?from=2026-11-01&to=2026-11-30')
+  await page.locator('summary', { hasText: /^表示$/ }).click()
+  await page.getByRole('button', { name: '工程一覧のみ', exact: true }).click()
+  const cell = page
+    .getByRole('row', { name: /PJ-2026-001-3/ })
+    .getByRole('cell')
+    .last()
+  await expect(cell).toBeInViewport()
+  const box = (await cell.boundingBox())!
+  const x = box.x + box.width / 2
+  const y = box.y + box.height / 2
+  expect(x).toBeGreaterThan(896)
+  expect(x).toBeLessThan(1416)
+  expect(y).toBeGreaterThan(130)
+  await page.mouse.dblclick(x, y)
+  await expect(
+    page.getByRole('dialog', { name: '工程の編集', exact: true }),
+  ).toBeVisible()
+})
+
 test('View options are mode-aware and preserve the Gantt period', async ({
   page,
 }) => {
