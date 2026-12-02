@@ -1,7 +1,7 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
-import { Timeline } from './Timeline'
+import { Timeline, type TimelineProps } from './Timeline'
 
 describe('Timeline', () => {
   it('groups the axis by year and month across a year boundary', () => {
@@ -46,6 +46,50 @@ describe('Timeline', () => {
     const november = screen.getByText('11月').parentElement!
     expect(parseFloat(november.style.width)).toBeGreaterThanOrEqual(240)
     expect(screen.queryByTitle('2026/11/02')).not.toBeInTheDocument()
+  })
+  it('fills and resizes the monthly viewport while keeping compressed body positions aligned', () => {
+    let resize: (() => void) | undefined
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: ResizeObserverCallback) {
+          resize = () => callback([], this)
+        }
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    )
+    const overlay = vi.fn<NonNullable<TimelineProps['renderOverlay']>>(
+      () => null,
+    )
+    const { unmount } = render(
+      <Timeline
+        start="2026-11-01"
+        end="2026-11-30"
+        scale="month"
+        rows={[]}
+        compressHolidays
+        renderOverlay={overlay}
+      />,
+    )
+    const viewport = screen.getByRole('region')
+    expect(overlay.mock.lastCall?.[0].width).toBeCloseTo(760)
+    Object.defineProperty(viewport, 'clientWidth', {
+      configurable: true,
+      value: 1440,
+    })
+    act(() => resize?.())
+    const context = overlay.mock.lastCall![0]
+    expect(context.width).toBeCloseTo(1200)
+    expect(context.position('2026-12-01')).toBeCloseTo(context.width)
+    expect(
+      context.position('2026-11-02') - context.position('2026-11-01'),
+    ).toBeLessThan(
+      context.position('2026-11-03') - context.position('2026-11-02'),
+    )
+    unmount()
+    vi.unstubAllGlobals()
   })
   it('explains unavailable resize actions without presenting inert row links', async () => {
     const user = userEvent.setup()

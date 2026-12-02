@@ -127,7 +127,7 @@ export function Timeline({
   const years = axisPeriods(dates, 'year', weekStartsOn)
   const months = axisPeriods(dates, 'month', weekStartsOn)
   const weeks = axisPeriods(dates, 'week', weekStartsOn)
-  const widths = days.map((day) =>
+  const widths: number[] = days.map((day) =>
     day.holiday && compressHolidays ? 6 : dayWidth,
   )
   if (scale === 'month') {
@@ -179,7 +179,15 @@ export function Timeline({
   }, [])
   useEffect(() => {
     axisVirtualizer.measure()
-  }, [axisVirtualizer, scale, compressHolidays, viewportWidth, start, end, holidayKey])
+  }, [
+    axisVirtualizer,
+    scale,
+    compressHolidays,
+    viewportWidth,
+    start,
+    end,
+    holidayKey,
+  ])
   useEffect(() => {
     if (rows.length) onVisibleRangeChange?.(visibleStart, visibleEnd)
   }, [visibleStart, visibleEnd, rows.length, onVisibleRangeChange])
@@ -307,7 +315,10 @@ export function Timeline({
       className={styles.viewport}
       // Shrink to the rows so short plans do not leave a large blank area.
       style={{
-        height: Math.min(height, headerHeight + rowVirtualizer.getTotalSize() + 18),
+        height: Math.min(
+          height,
+          headerHeight + rowVirtualizer.getTotalSize() + 18,
+        ),
       }}
       role="region"
       aria-label={t('timeline')}
@@ -345,17 +356,25 @@ export function Timeline({
               { unit: 'year' as const, periods: years },
               { unit: 'month' as const, periods: months },
             ].map(({ unit, periods }, tier) => (
-              <div className={styles.axisTier} key={unit} style={{ top: tier * 28 }}>
+              <div
+                className={styles.axisTier}
+                key={unit}
+                style={{ top: tier * 28 }}
+              >
                 {periods.map((period) => {
-                  const label = formatDateOnly(period.date, locale,
-                    unit === 'year' ? { year: 'numeric' } : { month: 'short' })
+                  const label = formatDateOnly(
+                    period.date,
+                    locale,
+                    unit === 'year' ? { year: 'numeric' } : { month: 'short' },
+                  )
                   return (
                     <div
                       className={styles.axisPeriod}
                       key={period.date}
                       style={{
                         left: offsets[period.startIndex],
-                        width: offsets[period.endIndex] - offsets[period.startIndex],
+                        width:
+                          offsets[period.endIndex] - offsets[period.startIndex],
                       }}
                       title={label}
                     >
@@ -368,17 +387,30 @@ export function Timeline({
             {scale === 'week' && (
               <div className={styles.axisTier} style={{ top: 56 }}>
                 {weeks.map((period) => {
-                  const week = weekLabel(period.date, weekLabelMode, locale, dateFormat, weekStartsOn)
-                  const label = weekLabelMode === 'start' ? week.label
-                    : weekLabelMode === 'iso' ? t('weekNumber', { number: week.number })
-                    : t('weekOfMonth', { month: week.month, number: week.number })
+                  const week = weekLabel(
+                    period.date,
+                    weekLabelMode,
+                    locale,
+                    dateFormat,
+                    weekStartsOn,
+                  )
+                  const label =
+                    weekLabelMode === 'start'
+                      ? week.label
+                      : weekLabelMode === 'iso'
+                        ? t('weekNumber', { number: week.number })
+                        : t('weekOfMonth', {
+                            month: week.month,
+                            number: week.number,
+                          })
                   return (
                     <div
                       className={styles.axisPeriod}
                       key={period.date}
                       style={{
                         left: offsets[period.startIndex],
-                        width: offsets[period.endIndex] - offsets[period.startIndex],
+                        width:
+                          offsets[period.endIndex] - offsets[period.startIndex],
                       }}
                       title={displayDate(period.date)}
                     >
@@ -388,29 +420,29 @@ export function Timeline({
                 })}
               </div>
             )}
-            {scale === 'day' && axisVirtualizer.getVirtualItems().map((item) => {
-              const day = days[item.index]
-              return (
-                <div
-                  className={styles.axisDay}
-                  data-holiday={day.holiday}
-                  key={day.date}
-                  style={{
-                    left: offsets[item.index],
-                    width: item.size,
-                    // Keep the date in the tooltip and accessibility tree when the cell is too narrow.
-                    fontSize:
-                      compressHolidays && day.holiday
-                        ? 0
-                        : undefined,
-                  }}
-                  title={displayDate(day.date)}
-                >
-                  <span>{Number(day.date.slice(8))}</span>
-                  <span>{formatDateOnly(day.date, locale, { weekday: 'short' })}</span>
-                </div>
-              )
-            })}
+            {scale === 'day' &&
+              axisVirtualizer.getVirtualItems().map((item) => {
+                const day = days[item.index]
+                return (
+                  <div
+                    className={styles.axisDay}
+                    data-holiday={day.holiday}
+                    key={day.date}
+                    style={{
+                      left: offsets[item.index],
+                      width: item.size,
+                      // Keep the date in the tooltip and accessibility tree when the cell is too narrow.
+                      fontSize: compressHolidays && day.holiday ? 0 : undefined,
+                    }}
+                    title={displayDate(day.date)}
+                  >
+                    <span>{Number(day.date.slice(8))}</span>
+                    <span>
+                      {formatDateOnly(day.date, locale, { weekday: 'short' })}
+                    </span>
+                  </div>
+                )
+              })}
           </div>
         </div>
         <div
