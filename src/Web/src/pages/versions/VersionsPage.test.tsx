@@ -249,7 +249,9 @@ it('saves baseline metadata without rewriting either localized names or old snap
     )[0],
   )
   const dialog = await screen.findByRole('dialog')
-  expect(within(dialog).getByText(/The initial tag identifies/)).toBeVisible()
+  expect(
+    await within(dialog).findByText(/The initial tag identifies/),
+  ).toBeVisible()
   const tags = await within(dialog).findByRole('textbox', { name: 'Tags' })
   await user.clear(tags)
   await user.type(tags, 'reviewed')
