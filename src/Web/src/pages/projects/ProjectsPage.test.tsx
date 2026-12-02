@@ -301,8 +301,8 @@ describe('project list controls', () => {
       ).not.toBeInTheDocument(),
     )
   })
-  it('re-fetches search, retains selection across filtering and opens authorized cross-project ids', async () => {
-    const { api, list } = setup()
+  it('filters as you type, retains selection across filtering and opens authorized cross-project ids', async () => {
+    const { api } = setup()
     const project = await api.get('projects', 'project-1')
     const second = await api.get('projects', 'project-2')
     await screen.findByRole('checkbox', { name: `${project.names.ja}を選択` })
@@ -312,13 +312,10 @@ describe('project list controls', () => {
     await userEvent.click(
       screen.getByRole('checkbox', { name: `${second.names.ja}を選択` }),
     )
-    const initial = list.mock.calls.length
     await userEvent.type(
       screen.getByLabelText('案件名・案件番号'),
       project.code,
     )
-    await userEvent.click(screen.getByRole('button', { name: '検索' }))
-    await waitFor(() => expect(list.mock.calls.length).toBeGreaterThan(initial))
     expect(
       screen.queryByRole('checkbox', { name: `${second.names.ja}を選択` }),
     ).not.toBeInTheDocument()
@@ -362,7 +359,6 @@ describe('project list controls', () => {
     )
     expect(screen.getByRole('columnheader', { name: /案件番号/ })).toBeVisible()
     await userEvent.type(screen.getByLabelText('案件名・案件番号'), 'no-match')
-    await userEvent.click(screen.getByRole('button', { name: '検索' }))
     expect(
       await screen.findByRole('heading', { name: '該当なし' }),
     ).toBeVisible()

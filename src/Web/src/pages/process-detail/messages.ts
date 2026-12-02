@@ -82,6 +82,9 @@ export const processDetail = {
     deleted: '削除済み',
     saveFailed: '入力値を保持しています。',
     deleteTitle: '工程を削除しますか？',
+    dangerZone: '危険な操作',
+    recoveryNote:
+      '削除した工程は「削除済み」として残り、工程詳細から復元できます。',
     deleteWarning: '関連する子工程・依存関係を確認してください。',
     childrenWarning: '子工程が{{count}}件あります。',
     restoreTitle: '工程を復元しますか？',
@@ -229,6 +232,9 @@ export const processDetail = {
     deleted: 'Deleted',
     saveFailed: 'Your inputs have been retained.',
     deleteTitle: 'Delete this process?',
+    dangerZone: 'Danger zone',
+    recoveryNote:
+      'A deleted process stays as "Deleted" and can be restored from its detail view.',
     deleteWarning: 'Check related child processes and dependencies.',
     childrenWarning: 'There are {{count}} child processes.',
     restoreTitle: 'Restore this process?',

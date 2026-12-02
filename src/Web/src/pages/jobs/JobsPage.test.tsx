@@ -339,6 +339,23 @@ describe('job controls', () => {
     await user.click(screen.getByRole('button', { name: '最新の情報に更新' }))
     expect(screen.getByLabelText('検索')).toHaveValue('')
   })
+  it('keeps filters cleared when reset happens before the keyword debounce fires', async () => {
+    const api = createStubApi({ databaseName: crypto.randomUUID() })
+    clients.push(api)
+    const list = vi.spyOn(api, 'list')
+    renderPage(api)
+    const user = userEvent.setup()
+    await user.type(screen.getByLabelText('検索'), 'job')
+    await user.click(screen.getByRole('button', { name: '条件を解除' }))
+    list.mockClear()
+    await new Promise((resolve) => setTimeout(resolve, 450))
+    expect(screen.getByLabelText('検索')).toHaveValue('')
+    expect(list).not.toHaveBeenCalledWith(
+      'jobs',
+      expect.objectContaining({ search: 'job' }),
+      expect.anything(),
+    )
+  })
   it('shows field-and-row errors from actual workbook content and allows getting the blank template', async () => {
     const api = createStubApi({ databaseName: crypto.randomUUID() })
     clients.push(api)

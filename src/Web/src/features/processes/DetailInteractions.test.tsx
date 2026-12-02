@@ -19,6 +19,7 @@ import {
   type ProcessTestApi,
 } from './process.test.fixture'
 import { ProcessDetail } from './ProcessDetail'
+import { Dialog } from '../../shared/ui/Dialog'
 
 let api: ProcessTestApi
 beforeEach(async () => {
@@ -202,6 +203,37 @@ describe('detail lifecycle and duplication', () => {
     ).toHaveLength(5)
   })
 
+  it('returns focus to the summary promptly after deleting inside a parent dialog that stays open', async () => {
+    const leaf = await api.get('processes', 'process-1-5')
+    renderProcessTest(
+      api,
+      <Dialog open title="Parent" onClose={vi.fn()}>
+        <LiveDetail initial={leaf} />
+      </Dialog>,
+    )
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete' }))
+    await userEvent.click(
+      within(
+        screen.getByRole('dialog', { name: 'Delete this process?' }),
+      ).getByRole('button', { name: 'Delete' }),
+    )
+    await waitFor(
+      () =>
+        expect(
+          screen.queryByRole('dialog', { name: 'Delete this process?' }),
+        ).toBeNull(),
+      { timeout: 1000 },
+    )
+    expect(screen.getByRole('dialog', { name: 'Parent' })).toBeVisible()
+    await waitFor(
+      () =>
+        expect(document.activeElement).toBe(
+          document.querySelector('[role="region"][tabindex="-1"]'),
+        ),
+      { timeout: 500 },
+    )
+  })
+
   it('warns about children before deletion and restores a deleted leaf with live actor/version history', async () => {
     const root = await api.get('processes', 'process-1-1')
     const rendered = renderProcessTest(
@@ -230,6 +262,11 @@ describe('detail lifecycle and duplication', () => {
       ).getByRole('button', { name: 'Delete' }),
     )
     expect(await screen.findByRole('cell', { name: 'Delete' })).toBeVisible()
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        document.querySelector('[role="region"][tabindex="-1"]'),
+      ),
+    )
     expect(
       (
         await api.list('processes', {
@@ -245,6 +282,11 @@ describe('detail lifecycle and duplication', () => {
       ).getByRole('button', { name: 'Restore' }),
     )
     expect(await screen.findByRole('cell', { name: 'Restore' })).toBeVisible()
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        document.querySelector('[role="region"][tabindex="-1"]'),
+      ),
+    )
     const restored = await api.get('processes', leaf.id)
     expect(restored.deletedAt).toBeNull()
     expect(restored.version).toBeGreaterThan(leaf.version)

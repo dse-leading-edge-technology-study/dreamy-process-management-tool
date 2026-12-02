@@ -50,7 +50,6 @@ export default function ProjectsPage() {
   const savePreferences = useSavePreferences()
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState('')
-  const [applied, setApplied] = useState({ search: '', status: '' })
   const [selected, setSelected] = useState<string[]>([])
   const [showColumns, setShowColumns] = useState(false)
   const [opening, setOpening] = useState(false)
@@ -59,7 +58,7 @@ export default function ProjectsPage() {
   const locale = i18n.resolvedLanguage === 'en' ? 'en' : 'ja'
   const items = projects.data?.items ?? []
   const selectedIds = retainAuthorizedSelection(selected, items)
-  const visible = filterProjects(items, applied.search, applied.status)
+  const visible = filterProjects(items, search, status)
   const optional = ['customer', 'status', 'startDate', 'endDate', 'progress']
   const columnLabels: Record<string, string> = {
     customer: t('customer'),
@@ -224,8 +223,6 @@ export default function ProjectsPage() {
         <form
           onSubmit={(event) => {
             event.preventDefault()
-            setApplied({ search, status })
-            void projects.refetch()
           }}
         >
           <Toolbar>
@@ -247,13 +244,11 @@ export default function ProjectsPage() {
                 ),
               ]}
             />
-            <Button type="submit">{t('search')}</Button>
             <Button
               variant="ghost"
               onClick={() => {
                 setSearch('')
                 setStatus('')
-                setApplied({ search: '', status: '' })
               }}
             >
               {t('reset')}
@@ -328,6 +323,7 @@ export default function ProjectsPage() {
         <EmptyState title={t('empty')} />
       ) : (
         <DataTable
+          fill
           columns={columns}
           rows={visible}
           rowKey={(project) => project.id}

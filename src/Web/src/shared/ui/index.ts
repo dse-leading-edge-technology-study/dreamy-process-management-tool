@@ -1,6 +1,12 @@
 export { Button, IconButton } from './Button'
 export type { ButtonProps, IconButtonProps } from './Button'
-export { Field, SelectField, CheckboxField, TextAreaField } from './Fields'
+export {
+  Field,
+  SelectField,
+  ComboBoxField,
+  CheckboxField,
+  TextAreaField,
+} from './Fields'
 export type {
   FieldProps,
   SelectFieldProps,
@@ -18,6 +24,7 @@ export {
   EmptyState,
   ErrorState,
   Card,
+  MoreMenu,
 } from './Primitives'
 export type {
   PageHeaderProps,

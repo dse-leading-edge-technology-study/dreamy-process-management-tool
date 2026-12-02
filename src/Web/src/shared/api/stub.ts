@@ -4351,6 +4351,15 @@ class PersistentWorkspaceApi implements StubApi {
           id: this.user().id,
           names: { ja: this.user().name, en: this.user().name },
         },
+        ...resources
+          .filter((resource) => resource.kind === 'person')
+          .map((resource) => ({
+            id: resource.id,
+            names: {
+              ja: resource.names?.ja ?? resource.name,
+              en: resource.names?.en ?? resource.name,
+            },
+          })),
       ],
       fields: [
         definition('dueDate', '期限', 'Due date', 'date'),

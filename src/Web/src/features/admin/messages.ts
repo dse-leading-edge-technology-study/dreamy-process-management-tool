@@ -18,7 +18,8 @@ export const ja = {
   approvals: '承認設定・申請',
   delete: '削除',
   deleteTitle: '設定を削除しますか？',
-  deleteBody: '選択した設定を削除します。',
+  deleteBody:
+    '選択した設定を削除します。削除後も「削除済みを表示」から復元できます。',
   restore: '復元',
   reason: '申請理由',
   saved: '下書きを保存しました',
@@ -279,7 +280,8 @@ export const en = {
   approvals: 'Approval settings and requests',
   delete: 'Delete',
   deleteTitle: 'Delete this setting?',
-  deleteBody: 'The selected setting will be deleted.',
+  deleteBody:
+    'The selected setting will be deleted. You can restore it later with "Show deleted".',
   restore: 'Restore',
   reason: 'Request reason',
   saved: 'Draft saved',

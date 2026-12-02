@@ -1,5 +1,13 @@
-import type { HTMLAttributes, ReactNode } from 'react'
-import { AlertCircle, Inbox } from 'lucide-react'
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type HTMLAttributes,
+  type ReactNode,
+} from 'react'
+import { createPortal } from 'react-dom'
+import { AlertCircle, Inbox, MoreHorizontal } from 'lucide-react'
 import { useTranslation } from '../i18n'
 import { Button } from './Button'
 import styles from './ui.module.css'
@@ -90,6 +98,105 @@ export function ErrorState({
       {action}
       {onRetry && <Button onClick={onRetry}>{t('retry')}</Button>}
     </div>
+  )
+}
+const MENU_MARGIN = 8
+export function MoreMenu({ children }: { children: ReactNode }) {
+  const { t } = useTranslation('common')
+  const [open, setOpen] = useState(false)
+  const [position, setPosition] = useState<{ top: number; left: number }>()
+  const trigger = useRef<HTMLButtonElement>(null)
+  const panel = useRef<HTMLDivElement>(null)
+  const close = (restoreFocus: boolean) => {
+    setOpen(false)
+    setPosition(undefined)
+    if (restoreFocus) trigger.current?.focus()
+  }
+  // The panel is portaled out of any overflow container and flipped/clamped to the viewport.
+  useLayoutEffect(() => {
+    if (!open || !trigger.current || !panel.current) return
+    const anchor = trigger.current.getBoundingClientRect()
+    const size = panel.current.getBoundingClientRect()
+    const below = anchor.bottom + 4
+    const top =
+      below + size.height > window.innerHeight - MENU_MARGIN
+        ? Math.max(MENU_MARGIN, anchor.top - size.height - 4)
+        : below
+    const left = Math.min(
+      Math.max(MENU_MARGIN, anchor.right - size.width),
+      Math.max(MENU_MARGIN, window.innerWidth - size.width - MENU_MARGIN),
+    )
+    setPosition({ top, left })
+  }, [open])
+  const positioned = position !== undefined
+  // Focus only once the panel is visible, so Escape and keyboard handling reach it.
+  useEffect(() => {
+    if (!open || !positioned) return
+    panel.current
+      ?.querySelector<HTMLElement>(
+        'button:not(:disabled), a[href], [tabindex="0"]',
+      )
+      ?.focus({ preventScroll: true })
+  }, [open, positioned])
+  useEffect(() => {
+    if (!open) return
+    const outside = (event: Event) => {
+      const target = event.target as Node
+      if (
+        !panel.current?.contains(target) &&
+        !trigger.current?.contains(target)
+      )
+        close(false)
+    }
+    const dismiss = () => close(false)
+    document.addEventListener('pointerdown', outside)
+    window.addEventListener('resize', dismiss)
+    window.addEventListener('scroll', outside, true)
+    return () => {
+      document.removeEventListener('pointerdown', outside)
+      window.removeEventListener('resize', dismiss)
+      window.removeEventListener('scroll', outside, true)
+    }
+  }, [open])
+  return (
+    <>
+      <button
+        ref={trigger}
+        type="button"
+        className={styles.moreMenuTrigger}
+        aria-label={t('moreActions')}
+        title={t('moreActions')}
+        aria-expanded={open}
+        onClick={() => (open ? close(true) : setOpen(true))}
+      >
+        <MoreHorizontal size={16} aria-hidden="true" />
+      </button>
+      {open &&
+        createPortal(
+          <div
+            ref={panel}
+            role="group"
+            aria-label={t('moreActions')}
+            className={styles.moreMenuPanel}
+            style={{
+              top: position?.top ?? 0,
+              left: position?.left ?? 0,
+              visibility: position ? 'visible' : 'hidden',
+            }}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') {
+                event.stopPropagation()
+                close(true)
+              } else if (event.key === 'Tab') close(true)
+            }}
+            // Focus returns to the stable trigger before any dialog opened by an item records its opener.
+            onClick={() => close(true)}
+          >
+            {children}
+          </div>,
+          document.body,
+        )}
+    </>
   )
 }
 export interface CardProps {
