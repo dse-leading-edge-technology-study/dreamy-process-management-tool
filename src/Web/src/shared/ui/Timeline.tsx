@@ -247,7 +247,9 @@ export function Timeline({
       return width + (index - days.length) * trailingDayWidth
     return offsets[index]
   }
-  const dateAt = (pixel: number) => {
+  const dateAt = (value: number) => {
+    // Absorb floating-point error from fractional monthly widths at day boundaries.
+    const pixel = value + 1e-6
     if (pixel < 0) return addDays(start, Math.floor(pixel / leadingDayWidth))
     const index = offsets.findIndex((offset) => offset > pixel) - 1
     return addDays(
@@ -281,10 +283,10 @@ export function Timeline({
     const pointerId = event.pointerId
     const datesAt = (clientX: number) => {
       const anchor = mode === 'end' ? rowEnd : rowStart
-      const delta = daysBetween(
-        anchor,
-        dateAt(position(anchor) + (clientX - initial)),
-      )
+      const delta =
+        clientX === initial
+          ? 0
+          : daysBetween(anchor, dateAt(position(anchor) + (clientX - initial)))
       if (mode === 'move')
         return {
           delta,

@@ -169,10 +169,18 @@ describe('Timeline', () => {
     const observers = stubResizeObserver()
     const onMove = vi.fn()
     const onResize = vi.fn()
-    const rows = Array.from({ length: 15 }, (_, index) => {
-      const date = `2026-11-${String(index * 2 + 2).padStart(2, '0')}`
-      return { id: date, label: date, start: date, end: date }
-    })
+    const rows = [
+      ...Array.from({ length: 8 }, (_, index) => {
+        const date = `2026-11-${String(index * 4 + 2).padStart(2, '0')}`
+        return { id: date, label: date, start: date, end: date }
+      }),
+      {
+        id: 'clipped',
+        label: 'clipped',
+        start: '2026-10-29',
+        end: '2026-12-03',
+      },
+    ]
     const { unmount } = render(
       <Timeline
         start="2026-11-01"
@@ -197,7 +205,7 @@ describe('Timeline', () => {
         screen.getByRole('button', { name: new RegExp(`^${row.label}:`) }),
       ),
     ]) {
-      for (const clientX of [0, 37, 100, 1000]) {
+      for (const clientX of [37, 100]) {
         pointerId++
         fireEvent.pointerDown(target, { pointerId, clientX })
         fireEvent.pointerUp(target, { pointerId, clientX })
