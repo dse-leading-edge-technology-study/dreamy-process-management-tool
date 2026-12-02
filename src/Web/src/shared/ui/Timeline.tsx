@@ -526,13 +526,13 @@ export function Timeline({
                             suppressClick.current = null
                             return
                           }
+                          onRowClick?.(row, event)
                           if (onSelectionChange)
                             onSelectionChange(
                               selected
                                 ? selectedIds.filter((id) => id !== row.id)
                                 : [...selectedIds, row.id],
                             )
-                          onRowClick?.(row, event)
                         }}
                         onPointerDown={(event) => gesture(event, row, 'move')}
                         onKeyDown={(event) => {
