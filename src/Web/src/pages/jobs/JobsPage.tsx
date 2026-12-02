@@ -207,6 +207,8 @@ export default function JobsPage() {
   const applyParams = (patch: Record<string, string>) => {
     setCursors([])
     const next = new URLSearchParams(params)
+    if ('projectId' in patch && (patch.projectId ?? '') !== projectId)
+      next.delete('jobId')
     for (const [key, value] of Object.entries(patch))
       if (value) next.set(key, value)
       else next.delete(key)
@@ -229,7 +231,7 @@ export default function JobsPage() {
   } | null>(null)
   if (projectId !== previousProjectId) {
     setPreviousProjectId(projectId)
-    setDraft((current) => ({ ...current, projectId }))
+    setDraft(Object.fromEntries([...params].filter(([key]) => key !== 'jobId')))
     setCursors([])
     setSelected(null)
   }

@@ -253,7 +253,7 @@ export function AppLayout({
           <ProjectNavigation projectId={projectId} projectName={projectName} />
         )}
         <main id="main-content" className={styles.main} tabIndex={-1}>
-          <Outlet />
+          <Outlet key={params.id ?? params.projectId ?? 'workspace'} />
         </main>
       </div>
     </div>

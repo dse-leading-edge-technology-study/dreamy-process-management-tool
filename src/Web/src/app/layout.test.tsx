@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppLayout } from './AppLayout'
@@ -168,6 +169,43 @@ describe('workspace shell', () => {
     expect(
       screen.getByRole('heading', { name: '工程一覧・ガント' }),
     ).toBeVisible()
+  })
+  it('resets project-scoped page state when switching projects', async () => {
+    function ScopedEditor() {
+      const [value, setValue] = useState('')
+      return (
+        <input
+          aria-label="Scoped editor"
+          value={value}
+          onChange={(event) => setValue(event.target.value)}
+        />
+      )
+    }
+    render(
+      <AppProviders>
+        <MemoryRouter initialEntries={['/projects/p/wbs']}>
+          <Routes>
+            <Route path="/projects/:id" element={<AppLayout />}>
+              <Route path="wbs" element={<ScopedEditor />} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </AppProviders>,
+    )
+    await userEvent.type(
+      screen.getByRole('textbox', { name: 'Scoped editor' }),
+      'old task',
+    )
+    await userEvent.click(
+      screen.getByRole('button', { name: /案件を切り替え/ }),
+    )
+    await userEvent.click(screen.getByRole('option', { name: '西工場' }))
+    expect(
+      screen.getByRole('navigation', { name: 'パンくず' }),
+    ).toHaveTextContent('西工場')
+    expect(screen.getByRole('textbox', { name: 'Scoped editor' })).toHaveValue(
+      '',
+    )
   })
   it('hides stale project identity on a failed refresh and exposes retry', async () => {
     projectState.failed = true

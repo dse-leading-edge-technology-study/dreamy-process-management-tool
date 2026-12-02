@@ -1,9 +1,15 @@
 import 'fake-indexeddb/auto'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, useNavigate } from 'react-router-dom'
 import ExcelJS from 'exceljs'
 import { ApiProvider } from '../../shared/api'
 import { createStubApi } from '../../shared/api/stub'
@@ -315,6 +321,79 @@ describe('job controls', () => {
     await user.click(await screen.findByRole('button', { name: '確定・申請' }))
     await waitFor(async () =>
       expect((await api.list('processes', { search: '0002' })).total).toBe(2),
+    )
+  })
+  it('closes a linked job detail when the filter applies another project', async () => {
+    const api = createStubApi({
+      databaseName: crypto.randomUUID(),
+      scenario: { attachmentScan: 'pending' },
+    })
+    clients.push(api)
+    const job = await api.uploadAttachment({
+      projectId: 'project-1',
+      name: '関連設計書',
+      content: btoa('document bytes'),
+      fileName: 'related.txt',
+      mediaType: 'text/plain',
+      contentEncoding: 'base64',
+      idempotencyKey: crypto.randomUUID(),
+    })
+    renderPage(
+      api,
+      `/jobs?projectId=project-1&jobId=${encodeURIComponent(job.id)}`,
+    )
+    await screen.findByRole('dialog', { name: '処理詳細' })
+    fireEvent.click(screen.getByRole('button', { name: /案件/, hidden: true }))
+    fireEvent.click(
+      await within(
+        await screen.findByRole('listbox', { hidden: true }),
+      ).findByRole('option', { name: '物流ライン構築', hidden: true }),
+    )
+    fireEvent.click(
+      screen.getByRole('button', { name: '絞り込む', hidden: true }),
+    )
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('dialog', { name: '処理詳細' }),
+      ).not.toBeInTheDocument(),
+    )
+  })
+  it('restores every filter control from history when the project changes', async () => {
+    const api = createStubApi({ databaseName: crypto.randomUUID() })
+    clients.push(api)
+    function Back() {
+      const navigate = useNavigate()
+      return <button onClick={() => navigate(-1)}>history back</button>
+    }
+    render(
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <ApiProvider api={api}>
+          <MemoryRouter
+            initialEntries={[
+              '/jobs?projectId=project-2&status=failed',
+              '/jobs?projectId=project-1',
+            ]}
+            initialIndex={1}
+          >
+            <Back />
+            <JobsPage />
+          </MemoryRouter>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    const user = userEvent.setup()
+    expect(screen.getByRole('button', { name: /状態$/ })).not.toHaveTextContent(
+      '失敗',
+    )
+    await user.click(screen.getByRole('button', { name: 'history back' }))
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: /状態$/ })).toHaveTextContent(
+        '失敗',
+      ),
     )
   })
   it('filters jobs by project/type/state then resets and refreshes the list', async () => {
