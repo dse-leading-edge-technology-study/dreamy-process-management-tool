@@ -128,11 +128,18 @@ export function MoreMenu({ children }: { children: ReactNode }) {
     )
     setPosition({ top, left })
   }, [open])
+  const positioned = position !== undefined
+  // Focus only once the panel is visible, so Escape and keyboard handling reach it.
+  useEffect(() => {
+    if (!open || !positioned) return
+    panel.current
+      ?.querySelector<HTMLElement>(
+        'button:not(:disabled), a[href], [tabindex="0"]',
+      )
+      ?.focus({ preventScroll: true })
+  }, [open, positioned])
   useEffect(() => {
     if (!open) return
-    panel.current
-      ?.querySelector<HTMLElement>('button:not(:disabled), a[href]')
-      ?.focus({ preventScroll: true })
     const outside = (event: Event) => {
       const target = event.target as Node
       if (
@@ -159,7 +166,6 @@ export function MoreMenu({ children }: { children: ReactNode }) {
         className={styles.moreMenuTrigger}
         aria-label={t('moreActions')}
         title={t('moreActions')}
-        aria-haspopup="true"
         aria-expanded={open}
         onClick={() => (open ? close(true) : setOpen(true))}
       >

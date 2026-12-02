@@ -112,11 +112,19 @@ export function ProcessDetail({
   useEffect(() => {
     if (confirming || !refocusSummary.current) return
     refocusSummary.current = false
-    const timer = window.setTimeout(
-      () => summary.current?.focus({ preventScroll: true }),
-      50,
-    )
-    return () => window.clearTimeout(timer)
+    // Wait until the dialog (and React Aria's own focus restore) is really gone.
+    let frame = 0
+    let tries = 0
+    const settle = () => {
+      if (document.querySelector('[role="dialog"]') && tries++ < 60) {
+        frame = requestAnimationFrame(settle)
+        return
+      }
+      summary.current?.scrollIntoView?.({ block: 'nearest' })
+      summary.current?.focus({ preventScroll: true })
+    }
+    frame = requestAnimationFrame(settle)
+    return () => cancelAnimationFrame(frame)
   }, [confirming])
   const children =
     related.data?.items.filter(

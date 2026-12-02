@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import {
@@ -383,7 +389,7 @@ describe('MoreMenu', () => {
     const spy = vi
       .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
       .mockImplementation(function (this: HTMLElement) {
-        if (this.hasAttribute('aria-haspopup'))
+        if (this.hasAttribute('aria-expanded'))
           return box({
             top: 740,
             bottom: 772,
@@ -411,6 +417,25 @@ describe('MoreMenu', () => {
     expect(Number.parseFloat(panel.style.top)).toBeLessThan(740)
     expect(Number.parseFloat(panel.style.left) + 120).toBeLessThanOrEqual(1024)
     spy.mockRestore()
+  })
+
+  it('focuses a disabled-reason wrapper first and does not advertise a popup role', async () => {
+    const user = userEvent.setup()
+    render(
+      <MoreMenu>
+        <Button disabled disabledReason="No permission">
+          Delete
+        </Button>
+      </MoreMenu>,
+    )
+    const trigger = screen.getByRole('button', { name: 'その他の操作' })
+    expect(trigger).not.toHaveAttribute('aria-haspopup')
+    await user.click(trigger)
+    const wrapper = screen.getByRole('group', { name: 'Delete' })
+    await waitFor(() => expect(wrapper).toHaveFocus())
+    await user.keyboard('{Escape}')
+    await user.keyboard('{Escape}')
+    expect(trigger).toHaveFocus()
   })
 
   it('moves focus into the menu, closes on Escape and Tab, and returns focus to the trigger', async () => {
