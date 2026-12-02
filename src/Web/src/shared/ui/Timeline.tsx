@@ -154,7 +154,12 @@ export function Timeline({
   const dates = days.map((day) => day.date)
   const years = axisPeriods(dates, 'year', weekStartsOn)
   const months = axisPeriods(dates, 'month', weekStartsOn)
-  const weeks = axisPeriods(dates, 'week', weekStartsOn)
+  // ISO week numbers only describe Monday-to-Sunday periods.
+  const weeks = axisPeriods(
+    dates,
+    'week',
+    weekLabelMode === 'iso' ? 1 : weekStartsOn,
+  )
   const baseWidths: number[] = days.map((day) =>
     day.holiday && compressHolidays ? 6 : dayWidth,
   )
@@ -278,7 +283,7 @@ export function Timeline({
       const anchor = mode === 'end' ? rowEnd : rowStart
       const delta = daysBetween(
         anchor,
-        dateAt(position(anchor) + clientX - initial),
+        dateAt(position(anchor) + (clientX - initial)),
       )
       if (mode === 'move')
         return {
