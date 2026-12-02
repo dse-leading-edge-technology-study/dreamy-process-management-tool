@@ -56,14 +56,18 @@ describe('shared controls', () => {
     }
     render(<Example />)
     await userEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Edit record' })
     await userEvent.keyboard('{Escape}')
     expect(
-      screen.getByRole('dialog', { name: '変更を破棄しますか？' }),
+      await screen.findByRole('dialog', { name: '変更を破棄しますか？' }),
     ).toBeVisible()
     await userEvent.click(screen.getByRole('button', { name: '編集を続ける' }))
     expect(screen.getByLabelText('Name')).toHaveValue('Draft')
+    await waitFor(() =>
+      expect(dialog.contains(document.activeElement)).toBe(true),
+    )
     await userEvent.keyboard('{Escape}')
-    await userEvent.click(screen.getByRole('button', { name: '破棄' }))
+    await userEvent.click(await screen.findByRole('button', { name: '破棄' }))
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Edit' })).toHaveFocus(),
     )

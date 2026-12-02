@@ -1,7 +1,9 @@
+import { useState } from 'react'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { Timeline, type TimelineProps } from './Timeline'
+import styles from './timeline.module.css'
 
 function stubResizeObserver() {
   const observers: { target?: Element; resize: () => void }[] = []
@@ -379,6 +381,67 @@ describe('Timeline', () => {
     expect(screen.getByText('Unscheduled')).toBeVisible()
     expect(screen.getByRole('img', { name: /Review/ })).toBeVisible()
   })
+  it('activates the blank track without treating its checkbox as an edit target', async () => {
+    const row = { id: '1', label: 'Task', start: null, end: null }
+    const activate = vi.fn()
+    const edit = vi.fn()
+    const { container } = render(
+      <Timeline
+        start="2026-11-01"
+        end="2026-11-30"
+        rows={[row]}
+        selectedIds={[]}
+        onSelectionChange={vi.fn()}
+        onRowActivate={activate}
+        onRowDoubleClick={edit}
+      />,
+    )
+    await userEvent.dblClick(screen.getByRole('checkbox'))
+    expect(activate).not.toHaveBeenCalled()
+    expect(edit).not.toHaveBeenCalled()
+    const track = container.querySelector(`.${styles.track}`)
+    expect(track).not.toBeNull()
+    if (track) fireEvent.click(track, { clientX: 120, clientY: 80, detail: 1 })
+    expect(activate).toHaveBeenCalledExactlyOnceWith(
+      row,
+      expect.objectContaining({ clientX: 120, clientY: 80, detail: 1 }),
+    )
+  })
+  it('allows bar clicks to extend and clear selection when row clicks also select a label', async () => {
+    function SelectableTimeline() {
+      const [selected, setSelected] = useState(['1'])
+      return (
+        <Timeline
+          start="2026-11-01"
+          end="2026-11-30"
+          rows={[
+            { id: '1', label: 'First task', start: null, end: null },
+            {
+              id: '2',
+              label: 'Second task',
+              start: '2026-11-03',
+              end: '2026-11-05',
+            },
+          ]}
+          selectedIds={selected}
+          onSelectionChange={setSelected}
+          onRowClick={(row) => setSelected([row.id])}
+        />
+      )
+    }
+
+    render(<SelectableTimeline />)
+    const first = screen.getByRole('checkbox', { name: /First task/ })
+    const second = screen.getByRole('checkbox', { name: /Second task/ })
+    const bar = screen.getByRole('button', { name: /Second task:/ })
+    await userEvent.click(bar)
+    expect(first).toBeChecked()
+    expect(second).toBeChecked()
+    await userEvent.click(bar)
+    expect(first).toBeChecked()
+    expect(second).not.toBeChecked()
+  })
+
   it('selects and proposes keyboard moves and endpoint edits without mutating rows', async () => {
     const row = {
       id: '1',

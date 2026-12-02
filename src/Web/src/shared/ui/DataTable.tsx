@@ -1,4 +1,5 @@
 import {
+  type MouseEvent,
   useEffect,
   useRef,
   useState,
@@ -22,6 +23,9 @@ export interface DataTableProps<T> {
   rowKey: (item: T) => RowId
   rowLabel?: (item: T) => string
   onRowClick?: (item: T) => void
+  onRowActivate?: (item: T, event: MouseEvent<HTMLTableRowElement>) => void
+  onRowDoubleClick?: (item: T) => void
+  onRowContextMenu?: (item: T) => void
   selectedIds?: readonly RowId[]
   onSelectionChange?: (ids: RowId[]) => void
   caption?: string
@@ -39,6 +43,9 @@ export function DataTable<T>({
   rowKey,
   rowLabel,
   onRowClick,
+  onRowActivate,
+  onRowDoubleClick,
+  onRowContextMenu,
   selectedIds = [],
   onSelectionChange,
   caption,
@@ -209,7 +216,40 @@ export function DataTable<T>({
           {sorted.map((row) => {
             const id = rowKey(row)
             return (
-              <tr key={id} data-selected={selected.has(id)}>
+              <tr
+                key={id}
+                data-selected={selected.has(id)}
+                onClick={(event) => {
+                  if (
+                    !(event.target as HTMLElement).closest(
+                      'button, a, input, select, textarea',
+                    )
+                  )
+                    onRowActivate?.(row, event)
+                }}
+                onDoubleClick={(event) => {
+                  if (
+                    event.target instanceof Element &&
+                    !event.target.closest('button, a, input, select, textarea')
+                  )
+                    onRowDoubleClick?.(row)
+                }}
+                onContextMenu={(event) => {
+                  if (!onRowContextMenu) return
+                  event.preventDefault()
+                  onRowContextMenu(row)
+                }}
+                onKeyDown={(event) => {
+                  if (
+                    onRowContextMenu &&
+                    (event.key === 'ContextMenu' ||
+                      (event.shiftKey && event.key === 'F10'))
+                  ) {
+                    event.preventDefault()
+                    onRowContextMenu(row)
+                  }
+                }}
+              >
                 {onSelectionChange && (
                   <td>
                     <input

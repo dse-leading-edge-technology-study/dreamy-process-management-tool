@@ -9,11 +9,56 @@
 .controls {
   position: sticky;
   top: 0;
-  z-index: 3;
+  z-index: 10;
   background: var(--color-bg, var(--bg));
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+.viewMenu {
+  position: static;
+}
+.viewMenu > summary {
+  cursor: pointer;
+  border: 1px solid var(--color-border, var(--border));
+  border-radius: 6px;
+  padding: 8px 12px;
+}
+.viewOptions {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  width: min(720px, 100%);
+  max-height: 65vh;
+  overflow: auto;
+  padding: 16px;
+  display: grid;
+  gap: 12px;
+  background: var(--color-surface, var(--surface));
+  border: 1px solid var(--color-border, var(--border));
+  box-shadow: var(--shadow);
+}
+.detailPanel {
+  position: fixed;
+  padding: 16px;
+  z-index: 50;
+  overflow: auto;
+  background: var(--color-surface, var(--surface));
+  border: 1px solid var(--color-border, var(--border));
+  box-shadow: var(--shadow);
+}
+.detailPanel > header {
+  justify-content: space-between;
+}
+.contextMenu [role='menuitem'] {
+  padding: 10px;
+  cursor: pointer;
+}
+.contextMenu [role='menuitem'][data-focused] {
+  background: var(--color-selected);
+}
+.contextMenu [role='menuitem'][data-disabled] {
+  color: var(--color-text-muted);
 }
 .modes {
   display: flex;

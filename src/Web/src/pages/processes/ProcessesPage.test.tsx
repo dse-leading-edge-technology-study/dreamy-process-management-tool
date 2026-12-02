@@ -70,7 +70,9 @@ describe('integrated process workspace', () => {
   })
   it('explains selection requirements for unavailable toolbar actions', async () => {
     setup()
-    await screen.findByLabelText('Display start')
+    await userEvent.click(
+      await screen.findByText('View', { selector: 'summary' }),
+    )
     for (const name of [
       'Process details',
       'Bulk change',
@@ -89,7 +91,7 @@ describe('integrated process workspace', () => {
       value.setUTCDate(value.getUTCDate() + days)
       return value.toISOString().slice(0, 10)
     }
-    setup()
+    setup('/projects/project-1/gantt')
     await waitFor(() =>
       expect(screen.getByLabelText('Display start')).toHaveValue(
         shift(project.startDate!, -7),
@@ -153,7 +155,10 @@ describe('integrated process workspace', () => {
     expect(screen.queryAllByRole('img', { name: label })).toHaveLength(0)
   })
   it('exposes named draft creation, sharing and promotion controls', async () => {
-    setup()
+    setup('/projects/project-1/gantt')
+    await userEvent.click(
+      await screen.findByText('View', { selector: 'summary' }),
+    )
     await userEvent.click(
       await screen.findByRole('button', { name: 'Plan drafts' }),
     )
@@ -205,8 +210,6 @@ describe('integrated process workspace', () => {
       columns: { ...preferences.columns, processes: ['effort'] },
     })
     setup()
-    await userEvent.clear(await screen.findByLabelText('Display start'))
-    await userEvent.type(screen.getByLabelText('Display start'), '2026-11-01')
     await waitFor(() =>
       expect(
         screen.getByRole('columnheader', { name: 'Planned effort' }),
@@ -250,6 +253,12 @@ describe('integrated process workspace', () => {
   it('starts at list, preserves selection and period through all four modes', async () => {
     setup()
     await screen.findByRole('heading', { name: 'Processes & Gantt' })
+    await userEvent.click(screen.getByText('View', { selector: 'summary' }))
+    expect(
+      screen.getByRole('button', { name: 'Process list' }),
+    ).toHaveAttribute('aria-pressed', 'true')
+    await userEvent.click(screen.getByRole('button', { name: 'Side by side' }))
+    await screen.findByLabelText('Display start')
     await userEvent.clear(screen.getByLabelText('Display start'))
     await userEvent.type(screen.getByLabelText('Display start'), '2026-11-01')
     const process = await api.get('processes', 'process-1-3')
@@ -264,11 +273,14 @@ describe('integrated process workspace', () => {
       'Process list',
     ]) {
       await userEvent.click(screen.getByRole('button', { name: mode }))
-      expect(screen.getByLabelText('Display start')).toHaveValue('2026-11-01')
+      if (mode !== 'Process list')
+        expect(screen.getByLabelText('Display start')).toHaveValue('2026-11-01')
+      else
+        expect(screen.queryByLabelText('Display start')).not.toBeInTheDocument()
       expect(screen.getByText('1 selected')).toBeVisible()
     }
     expect(
-      screen.getByRole('checkbox', {
+      await screen.findByRole('checkbox', {
         name: `Select ${process.code} ${process.name}`,
       }),
     ).toBeChecked()
@@ -276,19 +288,21 @@ describe('integrated process workspace', () => {
 
   it('matches the list header to the gantt axis height in split modes', async () => {
     setup()
-    const list = await screen.findByRole('region', { name: 'Process list' })
-    const headerHeight = () =>
-      list.style.getPropertyValue('--timeline-header-height')
-    expect(headerHeight()).toBe('')
+    // Leaving list mode refetches with the gantt filters and remounts the panes.
+    const headerHeight = async () =>
+      (
+        await screen.findByRole('region', { name: 'Process list' })
+      ).style.getPropertyValue('--timeline-header-height')
+    expect(await headerHeight()).toBe('')
     await userEvent.click(screen.getByRole('button', { name: 'Side by side' }))
-    expect(headerHeight()).toBe('84px')
+    await waitFor(async () => expect(await headerHeight()).toBe('84px'))
     await userEvent.click(
       screen.getByLabelText('Scale', { selector: 'button' }),
     )
     await userEvent.click(screen.getByRole('option', { name: 'Month' }))
-    expect(headerHeight()).toBe('56px')
+    expect(await headerHeight()).toBe('56px')
     await userEvent.click(screen.getByRole('button', { name: 'Stacked' }))
-    expect(headerHeight()).toBe('56px')
+    expect(await headerHeight()).toBe('56px')
   })
 
   it('does not apply draft search on close; applies it only through Apply', async () => {
@@ -348,7 +362,7 @@ describe('integrated process workspace', () => {
   it('saves numeric baseline delta conditions with the selected baseline', async () => {
     const baseline = (await api.list('versions', { projectId: 'project-1' }))
       .items[0]
-    setup()
+    setup('/projects/project-1/gantt')
     await userEvent.click(await screen.findByLabelText('Baseline'))
     await userEvent.click(
       await screen.findByRole('option', {

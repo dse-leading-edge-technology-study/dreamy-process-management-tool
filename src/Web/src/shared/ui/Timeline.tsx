@@ -3,6 +3,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type MouseEvent,
   type PointerEvent,
   type ReactNode,
 } from 'react'
@@ -84,7 +85,10 @@ export interface TimelineProps {
   milestones?: readonly TimelineMilestone[]
   selectedIds?: readonly string[]
   onSelectionChange?: (ids: string[]) => void
-  onRowClick?: (row: TimelineRow) => void
+  onRowClick?: (row: TimelineRow, event: MouseEvent<HTMLElement>) => void
+  onRowActivate?: (row: TimelineRow, event: MouseEvent<HTMLElement>) => void
+  onRowDoubleClick?: (row: TimelineRow) => void
+  onRowContextMenu?: (row: TimelineRow) => void
   onMove?: (id: string, start: DateOnly, end: DateOnly) => void
   onResize?: (id: string, start: DateOnly, end: DateOnly) => void
   holidays?: readonly DateOnly[]
@@ -141,6 +145,9 @@ export function Timeline({
   selectedIds = [],
   onSelectionChange,
   onRowClick,
+  onRowActivate,
+  onRowDoubleClick,
+  onRowContextMenu,
   onMove,
   onResize,
   holidays = [],
@@ -349,6 +356,7 @@ export function Timeline({
   ) => {
     suppressClick.current = null
     if (
+      event.button !== 0 ||
       activeGesture.current ||
       row.disabled ||
       !row.start ||
@@ -358,9 +366,10 @@ export function Timeline({
       return
     const rowStart = row.start,
       rowEnd = row.end
-    event.preventDefault()
+    if (mode !== 'move') event.preventDefault()
     event.stopPropagation()
     const element = event.currentTarget
+    element.focus({ preventScroll: true })
     const ownerDocument = element.ownerDocument
     const initial = event.clientX
     const pointerId = event.pointerId
@@ -679,6 +688,26 @@ export function Timeline({
                 data-selected={selected}
                 data-group={row.group}
                 data-has-milestones={milestoneRowIds.has(row.id)}
+                onDoubleClick={(event) => {
+                  if (!row.group && !(event.target instanceof HTMLInputElement))
+                    onRowDoubleClick?.(row)
+                }}
+                onContextMenu={(event) => {
+                  if (row.group || !onRowContextMenu) return
+                  event.preventDefault()
+                  onRowContextMenu(row)
+                }}
+                onKeyDown={(event) => {
+                  if (
+                    !row.group &&
+                    onRowContextMenu &&
+                    (event.key === 'ContextMenu' ||
+                      (event.shiftKey && event.key === 'F10'))
+                  ) {
+                    event.preventDefault()
+                    onRowContextMenu(row)
+                  }
+                }}
                 style={{
                   top: item.start - headerHeight,
                   height: item.size,
@@ -711,7 +740,9 @@ export function Timeline({
                             title={row.labelValues?.[column.id]}
                           >
                             {onRowClick && column.id === 'name' ? (
-                              <button onClick={() => onRowClick(row)}>
+                              <button
+                                onClick={(event) => onRowClick(row, event)}
+                              >
                                 {row.labelValues?.[column.id]}
                               </button>
                             ) : (
@@ -722,7 +753,7 @@ export function Timeline({
                       </div>
                     ) : onRowClick ? (
                       <button
-                        onClick={() => onRowClick?.(row)}
+                        onClick={(event) => onRowClick?.(row, event)}
                         title={row.label}
                       >
                         {row.label}
@@ -738,7 +769,14 @@ export function Timeline({
                     )}
                   </div>
                 </div>
-                <div className={styles.track} style={{ width }}>
+                <div
+                  className={styles.track}
+                  style={{ width }}
+                  onClick={(event) => {
+                    if (!row.group && event.target === event.currentTarget)
+                      onRowActivate?.(row, event)
+                  }}
+                >
                   {axisVirtualizer
                     .getVirtualItems()
                     .filter((day) => days[day.index].holiday)
@@ -814,12 +852,12 @@ export function Timeline({
                         data-movable={Boolean(onMove && !row.disabled)}
                         aria-label={`${row.label}: ${displayDate(rowStart)} – ${displayDate(rowEnd)}`}
                         title={`${row.label}: ${displayDate(rowStart)} – ${displayDate(rowEnd)}`}
-                        onClick={() => {
+                        onClick={(event) => {
                           if (suppressClick.current === row.id) {
                             suppressClick.current = null
                             return
                           }
-                          onRowClick?.(row)
+                          onRowClick?.(row, event)
                           if (onSelectionChange)
                             onSelectionChange(
                               selected

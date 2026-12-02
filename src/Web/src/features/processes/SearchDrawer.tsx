@@ -16,7 +16,7 @@ import {
   SelectField,
   Toolbar,
 } from '../../shared/ui'
-import type { WorkspaceMode } from './workspace'
+import { isBaselineCondition, type WorkspaceMode } from './workspace'
 import { ApiFeedback } from './ApiFeedback'
 import { getOptionalColumns } from './columns'
 import styles from './processes.module.css'
@@ -63,6 +63,8 @@ export function SearchDrawer({
   const [columns, setColumns] = useState(settings.columns)
   const [extraSorts, setExtraSorts] = useState(settings.sorts.slice(1))
   const [viewError, setViewError] = useState('')
+  const baselineSearchable = mode !== 'list' && Boolean(filters.baselineId)
+  const initialConditions = filters.conditions ?? []
   const {
     control,
     handleSubmit,
@@ -73,7 +75,11 @@ export function SearchDrawer({
     defaultValues: {
       search: filters.search ?? '',
       conjunction: filters.conjunction ?? 'and',
-      conditions: filters.conditions ?? [],
+      conditions: baselineSearchable
+        ? initialConditions
+        : initialConditions.filter(
+            (condition) => !isBaselineCondition(condition),
+          ),
       viewName: '',
       groupBy: settings.groupBy,
       aggregate: settings.aggregate,
@@ -105,7 +111,7 @@ export function SearchDrawer({
         type: field.type,
       })),
     { id: 'hasWarning', label: t('warning'), type: 'boolean' },
-    ...(filters.baselineId
+    ...(baselineSearchable
       ? [
           {
             id: 'baselineStartDelta',
@@ -131,7 +137,9 @@ export function SearchDrawer({
     ...filters,
     search: form.search.trim() || undefined,
     conjunction: form.conjunction,
-    conditions: form.conditions,
+    conditions: baselineSearchable
+      ? form.conditions
+      : [...form.conditions, ...initialConditions.filter(isBaselineCondition)],
     sort: settings.expandedIds.length ? undefined : form.sortField || undefined,
     direction: settings.expandedIds.length ? undefined : form.sortDirection,
     cursor: undefined,

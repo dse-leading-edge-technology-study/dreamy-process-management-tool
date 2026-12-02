@@ -1,6 +1,10 @@
 import type { ListFilters, SearchCondition } from '../../shared/api'
 import { addDays, dateOnly } from '../../shared/lib/dateOnly'
 
+export function isBaselineCondition({ field }: SearchCondition) {
+  return field === 'baselineStartDelta' || field === 'baselineEndDelta'
+}
+
 export type WorkspaceMode = 'horizontal' | 'vertical' | 'list' | 'gantt'
 export type Pane = 'list' | 'gantt'
 export interface WorkspaceState {
