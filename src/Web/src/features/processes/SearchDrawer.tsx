@@ -321,6 +321,7 @@ export function SearchDrawer({
                       />
                     ) : (
                       <Field
+                        key={values.conditions[index]?.field}
                         label={`${t('value')} ${index + 1}`}
                         value={String(field.value ?? '')}
                         onChange={(value) =>

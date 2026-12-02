@@ -96,6 +96,15 @@ export function WbsEditor({
   const [datePreview, setDatePreview] = useState<Change | null>(null)
   const [operationKey, setOperationKey] = useState('')
   const [newIssueId] = useState(() => crypto.randomUUID())
+  const [invalidDates, setInvalidDates] = useState<string[]>([])
+  const trackInvalid = (name: string) => (invalid: boolean) =>
+    setInvalidDates((current) =>
+      current.includes(name) === invalid
+        ? current
+        : invalid
+          ? [...current, name]
+          : current.filter((item) => item !== name),
+    )
   const documents = useCollection('jobs', {
     projectId,
     conditions: [{ field: 'kind', operator: 'eq', value: 'attachment' }],
@@ -264,6 +273,7 @@ export function WbsEditor({
           required={required}
           value={field.value}
           onChange={field.onChange}
+          onInvalidChange={trackInvalid(name)}
           error={fieldState.error?.message}
         />
       )}
@@ -287,6 +297,8 @@ export function WbsEditor({
     />
   )
   const submit = form.handleSubmit(async (input) => {
+    // Unparsable date text is emitted as '' and must not be saved as empty.
+    if (invalidDates.length > 0) return
     if (input.startDate && input.endDate && input.endDate < input.startDate) {
       form.setError('endDate', { message: t('invalidDates') })
       return
@@ -831,6 +843,7 @@ export function WbsEditor({
                     type="date"
                     value={field.value}
                     onChange={field.onChange}
+                    onInvalidChange={trackInvalid(`issue-${record.id}`)}
                   />
                 )}
               />

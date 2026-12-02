@@ -669,6 +669,7 @@ export function ProcessEditor({
                   ? errors.attributes[definition.id]?.message
                   : undefined
               }
+              onInvalidChange={trackInvalid(`attributes.${definition.id}`)}
               onChange={(value) =>
                 setValue(`attributes.${definition.id}`, value, {
                   shouldDirty: true,

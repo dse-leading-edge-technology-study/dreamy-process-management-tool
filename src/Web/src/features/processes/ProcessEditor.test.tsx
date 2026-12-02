@@ -10,6 +10,7 @@ import { i18n, registerNamespace } from '../../shared/i18n'
 import { processDetail } from '../../pages/process-detail/messages'
 import { processes } from '../../pages/processes/messages'
 import { ProcessEditor } from './ProcessEditor'
+import { publishTestAttributes } from './process.test.fixture'
 
 let api: ReturnType<typeof createStubApi>, process: Process
 beforeEach(async () => {
@@ -67,6 +68,20 @@ describe('process editing dialog', () => {
     const canonical = await api.get('processes', process.id)
     expect(canonical.version).toBe(process.version)
     expect(canonical.startDate).toBe(process.startDate)
+  })
+  it('does not save an unparsable optional attribute date as null', async () => {
+    await publishTestAttributes(api)
+    setup()
+    const date = await screen.findByLabelText('Inspection date')
+    await userEvent.type(date, '2026-02-30')
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(await screen.findByText(/Enter a valid date/)).toBeVisible()
+    expect(
+      screen.queryByRole('dialog', { name: 'Change preview & request' }),
+    ).toBeNull()
+    expect((await api.get('processes', process.id)).version).toBe(
+      process.version,
+    )
   })
   it('validates required name and reversed dates without saving', async () => {
     setup()

@@ -87,7 +87,12 @@ export function Field({
         return date
       }
     }
-    if (shown.trim() && !parsePreferenceDate(shown, dateFormat)) {
+    // Whitespace-only text counts as empty, except that a required field must
+    // not pass native validation with it.
+    if (
+      (shown.trim() || (shown && props.required)) &&
+      !parsePreferenceDate(shown, dateFormat)
+    ) {
       unparsable = true
       message = t('dateInvalid', { format: dateFormat })
     } else if (value && typeof min === 'string' && min && value < min)

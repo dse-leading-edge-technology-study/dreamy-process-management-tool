@@ -8,7 +8,9 @@ export function AttributeField({
   onChange,
   disabled,
   error,
+  onInvalidChange,
 }: {
+  onInvalidChange?: (invalid: boolean) => void
   definition: FieldDefinition
   value: AttributeValue
   onChange: (value: AttributeValue) => void
@@ -68,6 +70,7 @@ export function AttributeField({
       required={definition.required}
       disabled={disabled}
       error={error}
+      onInvalidChange={onInvalidChange}
       type={
         definition.type === 'number'
           ? 'number'

@@ -50,6 +50,21 @@ describe('preference-formatted date field', () => {
     expect(screen.getByTestId('value')).toHaveTextContent('2026-11-03')
   })
 
+  it('rejects whitespace-only text in a required date but not an optional one', async () => {
+    render(
+      <form>
+        <Field label="Req" type="date" required value="" onChange={() => {}} />
+        <Field label="Opt" type="date" value="" onChange={() => {}} />
+      </form>,
+    )
+    const req = screen.getByLabelText(/Req/) as HTMLInputElement
+    const opt = screen.getByLabelText('Opt') as HTMLInputElement
+    await userEvent.type(req, '   ')
+    await userEvent.type(opt, '   ')
+    expect(req.validity.customError).toBe(true)
+    expect(opt.validity.valid).toBe(true)
+  })
+
   it('emits an empty value for incomplete or impossible dates', async () => {
     render(<Harness initial="" />)
     const input = screen.getByLabelText('Start')
