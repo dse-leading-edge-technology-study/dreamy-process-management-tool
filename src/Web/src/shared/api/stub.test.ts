@@ -1732,13 +1732,28 @@ describe('persistent workspace adapter', () => {
       (await api.list('processes', { assigneeId: 'unassigned-user' })).items,
     ).toHaveLength(0)
     expect(
-      (await api.list('processes', { status: 'completed' })).items,
+      (
+        await api.list('processes', {
+          projectId: 'project-1',
+          status: 'completed',
+        })
+      ).items,
     ).toHaveLength(0)
     expect(
-      (await api.list('processes', { startDate: '2026-12-01' })).items,
+      (
+        await api.list('processes', {
+          projectId: 'project-1',
+          startDate: '2026-12-01',
+        })
+      ).items,
     ).toHaveLength(0)
     expect(
-      (await api.list('processes', { endDate: '2026-10-01' })).items,
+      (
+        await api.list('processes', {
+          projectId: 'project-1',
+          endDate: '2026-10-01',
+        })
+      ).items,
     ).toHaveLength(0)
     expect(
       (
@@ -1778,6 +1793,7 @@ describe('persistent workspace adapter', () => {
     expect(
       (
         await api.list('processes', {
+          projectId: 'project-1',
           conditions: [{ field: 'effort', operator: 'lte', value: null }],
         })
       ).items,
