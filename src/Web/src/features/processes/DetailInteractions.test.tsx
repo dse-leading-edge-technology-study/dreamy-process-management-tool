@@ -230,6 +230,11 @@ describe('detail lifecycle and duplication', () => {
       ).getByRole('button', { name: 'Delete' }),
     )
     expect(await screen.findByRole('cell', { name: 'Delete' })).toBeVisible()
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        document.querySelector('[role="region"][tabindex="-1"]'),
+      ),
+    )
     expect(
       (
         await api.list('processes', {
@@ -245,6 +250,11 @@ describe('detail lifecycle and duplication', () => {
       ).getByRole('button', { name: 'Restore' }),
     )
     expect(await screen.findByRole('cell', { name: 'Restore' })).toBeVisible()
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        document.querySelector('[role="region"][tabindex="-1"]'),
+      ),
+    )
     const restored = await api.get('processes', leaf.id)
     expect(restored.deletedAt).toBeNull()
     expect(restored.version).toBeGreaterThan(leaf.version)

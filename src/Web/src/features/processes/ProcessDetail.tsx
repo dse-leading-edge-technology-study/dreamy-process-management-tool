@@ -1,4 +1,4 @@
-import { useContext, useRef, useState } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
 import { Circle, Flag, Square } from 'lucide-react'
 import { Controller, useForm } from 'react-hook-form'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -81,6 +81,7 @@ export function ProcessDetail({
     status: 'pending',
   })
   const summary = useRef<HTMLDivElement>(null)
+  const refocusSummary = useRef(false)
   const extendedChanged = async (saved: Process) => {
     await client.invalidateQueries({ queryKey: ['workspace'] })
     await client.invalidateQueries({
@@ -102,10 +103,21 @@ export function ProcessDetail({
     onSuccess: async (result) => {
       await client.invalidateQueries({ queryKey: ['workspace'] })
       onChanged?.(result)
+      refocusSummary.current = true
       setConfirming(false)
     },
     retry: false,
   })
+  // The opener unmounts when deletedAt flips, so land on the stable summary region once the dialog is gone.
+  useEffect(() => {
+    if (confirming || !refocusSummary.current) return
+    refocusSummary.current = false
+    const timer = window.setTimeout(
+      () => summary.current?.focus({ preventScroll: true }),
+      50,
+    )
+    return () => window.clearTimeout(timer)
+  }, [confirming])
   const children =
     related.data?.items.filter(
       (row) => row.parentId === process.id && !row.deletedAt,

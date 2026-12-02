@@ -249,11 +249,7 @@ textarea.input {
   gap: 10px;
   padding: 12px 0;
 }
-.moreMenu {
-  position: relative;
-  display: inline-block;
-}
-.moreMenu > summary {
+.moreMenuTrigger {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -262,19 +258,15 @@ textarea.input {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--surface);
+  color: inherit;
   cursor: pointer;
-  list-style: none;
-}
-.moreMenu > summary::-webkit-details-marker {
-  display: none;
 }
 .moreMenuPanel {
-  position: absolute;
-  right: 0;
-  z-index: 5;
+  position: fixed;
+  z-index: 50;
   display: grid;
   gap: 6px;
-  margin-top: 4px;
+  max-width: calc(100vw - 16px);
   padding: 8px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
