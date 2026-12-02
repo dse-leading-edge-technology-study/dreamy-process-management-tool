@@ -55,13 +55,22 @@ export interface ChangeDialogProps {
   projectId: string
   processes: Process[]
   initialEdits?: ScheduleEdit[]
+  initialDependency?: boolean
   onClose: () => void
   onAccepted: (change: Change) => void
 }
+
+function dependencyDraft(
+  processId: string,
+): ChangeForm['dependencies'][number] {
+  return { processId, predecessorId: '', type: 'FS', lag: 0 }
+}
+
 export function ChangeDialog({
   projectId,
   processes,
   initialEdits,
+  initialDependency,
   onClose,
   onAccepted,
 }: ChangeDialogProps) {
@@ -211,7 +220,10 @@ export function ChangeDialog({
       skipHolidays: false,
       excludeFixed: true,
       aggregateParent: true,
-      dependencies: [],
+      dependencies:
+        initialDependency && processes[0]
+          ? [dependencyDraft(processes[0].id)]
+          : [],
       patchField: 'status',
       patchValue: 'not-started',
       patchIds: [],
@@ -766,12 +778,7 @@ export function ChangeDialog({
       ))}
       <Button
         onClick={() =>
-          dependencyFields.append({
-            processId: processes[0]?.id ?? '',
-            predecessorId: '',
-            type: 'FS',
-            lag: 0,
-          })
+          dependencyFields.append(dependencyDraft(processes[0]?.id ?? ''))
         }
       >
         {t('addDependency')}

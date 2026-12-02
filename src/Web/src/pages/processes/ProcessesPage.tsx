@@ -165,6 +165,7 @@ export default function ProcessesPage() {
   const [changing, setChanging] = useState<{
     processes: Process[]
     edits?: ScheduleEdit[]
+    initialDependency?: boolean
   }>()
   const [inline, setInline] = useState<{ id: string; field?: string }>()
   const [inlineDirty, setInlineDirty] = useState(false)
@@ -382,10 +383,13 @@ export default function ProcessesPage() {
         })
     }
   }
-  function openChange(rowIds = state.selectedIds, edits?: ScheduleEdit[]) {
+  function openChange(
+    rowIds = state.selectedIds,
+    options: { edits?: ScheduleEdit[]; initialDependency?: boolean } = {},
+  ) {
     const processes = rows.filter((row) => rowIds.includes(row.id))
     if (cross || !processes.length) return
-    setChanging({ processes, edits })
+    setChanging({ processes, ...options })
   }
   function editDate(processId: string, startDate: string, endDate: string) {
     const process = rows.find((row) => row.id === processId)
@@ -399,7 +403,7 @@ export default function ProcessesPage() {
       process.actualEndDate
     )
       return
-    openChange([processId], [{ processId, startDate, endDate }])
+    openChange([processId], { edits: [{ processId, startDate, endDate }] })
   }
   function openDirectDetail(
     id: string,
@@ -1353,8 +1357,9 @@ export default function ProcessesPage() {
             ]}
             onAction={(key) => {
               setContextId(undefined)
-              if (key === 'schedule' || key === 'dependency')
-                openChange([contextProcess.id])
+              if (key === 'dependency')
+                openChange([contextProcess.id], { initialDependency: true })
+              else if (key === 'schedule') openChange([contextProcess.id])
               else if (
                 key === 'edit' ||
                 key === 'duplicate' ||
@@ -1463,6 +1468,7 @@ export default function ProcessesPage() {
           projectId={primaryProject}
           processes={changing.processes}
           initialEdits={changing.edits}
+          initialDependency={changing.initialDependency}
           onClose={() => setChanging(undefined)}
           onAccepted={(change) => {
             setAccepted(change)
