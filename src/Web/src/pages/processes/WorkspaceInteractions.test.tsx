@@ -158,6 +158,60 @@ describe('workspace display and scheduling interactions', () => {
       ).not.toHaveLength(0)
     },
   )
+  it('resolves cross-project gantt assignee names from resources of every selected project', async () => {
+    const otherPerson = {
+      id: 'resource-cross-person',
+      projectId: 'project-2',
+      code: 'EMP-X',
+      parentId: null,
+      kind: 'person' as const,
+      unit: 'h',
+      capacity: 8,
+      calendarId: null,
+      name: 'Other Taro',
+      names: { ja: 'Other Taro JA', en: 'Other Taro' },
+      description: '',
+    }
+    const list = api.list.bind(api) as (
+      ...args: Parameters<typeof api.list>
+    ) => Promise<{ items: unknown[] }>
+    vi.spyOn(api, 'list').mockImplementation((async (
+      ...args: Parameters<typeof api.list>
+    ) => {
+      const result = await list(...args)
+      if (args[0] === 'resources')
+        return { ...result, items: [...result.items, otherPerson] }
+      if (args[0] === 'processes')
+        return {
+          ...result,
+          items: result.items.map((row) =>
+            (row as { projectId: string }).projectId === 'project-2'
+              ? { ...(row as object), assigneeIds: [otherPerson.id] }
+              : row,
+          ),
+        }
+      return result
+    }) as typeof api.list)
+    const preferences = await api.getPreferences()
+    await api.savePreferences({
+      ...preferences,
+      timeline: { labelWidth: 560, columns: ['code', 'assignees'] },
+    })
+    renderProcessTest(
+      api,
+      <Routes>
+        <Route path="/cross-projects/gantt" element={<ProcessesPage />} />
+      </Routes>,
+      '/cross-projects/gantt?projects=project-1,project-2&from=2026-11-01&to=2026-11-30',
+    )
+    const timeline = within(
+      await screen.findByRole('region', { name: 'Timeline' }),
+    )
+    expect(
+      await timeline.findAllByText('Other Taro', { exact: true }),
+    ).not.toHaveLength(0)
+    expect(timeline.queryByText(otherPerson.id)).not.toBeInTheDocument()
+  })
   it('creates a process through the workspace and selects its server-generated identity', async () => {
     setup()
     const create = await screen.findByRole('button', {
