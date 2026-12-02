@@ -233,11 +233,11 @@ export default function JobsPage() {
   useKeywordHistorySync(cancelKeyword, syncKeyword)
   const [importOpen, setImportOpen] = useState(false),
     [exportOpen, setExportOpen] = useState(false),
-    [dialogOwner, setDialogOwner] = useState(projectId)
-  const currentProjectId = useRef(projectId)
+    [dialogToken, setDialogToken] = useState(0)
+  const currentDialogToken = useRef(dialogToken)
   useEffect(() => {
-    currentProjectId.current = projectId
-  }, [projectId])
+    currentDialogToken.current = dialogToken
+  }, [dialogToken])
   const [selected, setSelected] = useState<{
     id: string
     kind: Job['kind']
@@ -249,6 +249,7 @@ export default function JobsPage() {
     setSelected(null)
     setImportOpen(false)
     setExportOpen(false)
+    setDialogToken((token) => token + 1)
   }
   const activeJob =
     selected ??
@@ -286,8 +287,9 @@ export default function JobsPage() {
   const locale = i18n.resolvedLanguage === 'en' ? 'en' : 'ja'
   const time = (value: string | undefined | null) =>
     value ? display.formatDateTime(value) : '—'
-  const onCreated = (job: Job, owner: string) => {
-    if (owner !== currentProjectId.current) return
+  // Dialog mutations can resolve after the dialog that started them is gone.
+  const onCreated = (job: Job, token: number) => {
+    if (token !== currentDialogToken.current) return
     setImportOpen(false)
     setExportOpen(false)
     setSelected({ id: job.id, kind: job.kind })
@@ -304,7 +306,7 @@ export default function JobsPage() {
               disabled={session.data?.user?.roles.includes('guest')}
               disabledReason={t('common:disabledReasons.permission')}
               onClick={() => {
-                setDialogOwner(projectId)
+                setDialogToken((token) => token + 1)
                 setImportOpen(true)
               }}
             >
@@ -314,7 +316,7 @@ export default function JobsPage() {
               disabled={session.data?.user?.roles.includes('guest')}
               disabledReason={t('common:disabledReasons.permission')}
               onClick={() => {
-                setDialogOwner(projectId)
+                setDialogToken((token) => token + 1)
                 setExportOpen(true)
               }}
             >
@@ -575,14 +577,14 @@ export default function JobsPage() {
           open
           projectId={params.get('projectId') ?? ''}
           onClose={() => setImportOpen(false)}
-          onValidated={(job) => onCreated(job, dialogOwner)}
+          onValidated={(job) => onCreated(job, dialogToken)}
         />
       )}
       {exportOpen && (
         <ExportDialog
           projectId={params.get('projectId') ?? ''}
           onClose={() => setExportOpen(false)}
-          onCreated={(job) => onCreated(job, dialogOwner)}
+          onCreated={(job) => onCreated(job, dialogToken)}
         />
       )}
       {activeJob &&
