@@ -411,14 +411,17 @@ describe('extended process detail contracts', () => {
       await screen.findByRole('button', { name: 'Edit process' }),
     )
     expect(await screen.findByLabelText(/Due date/)).toHaveAttribute(
-      'type',
-      'date',
+      'placeholder',
+      'yyyy-MM-dd',
     )
     expect(screen.getByLabelText(/Actual start/)).toHaveAttribute(
-      'type',
-      'date',
+      'placeholder',
+      'yyyy-MM-dd',
     )
-    expect(screen.getByLabelText(/Actual end/)).toHaveAttribute('type', 'date')
+    expect(screen.getByLabelText(/Actual end/)).toHaveAttribute(
+      'placeholder',
+      'yyyy-MM-dd',
+    )
   })
   it('saves authorized due and initial actual dates without changing planned dates', async () => {
     const original = await api.get('processes', 'process-1-5')

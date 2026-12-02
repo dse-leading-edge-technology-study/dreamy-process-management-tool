@@ -40,6 +40,77 @@ describe('preference-formatted date field', () => {
     expect(screen.getByTestId('value')).toBeEmptyDOMElement()
   })
 
+  it('keeps min/max ranges, blocks invalid text natively and uses a text keyboard', async () => {
+    render(
+      <form>
+        <Field
+          label="From"
+          type="date"
+          value="2026-11-10"
+          onChange={() => {}}
+        />
+        <Field
+          label="To"
+          type="date"
+          value="2026-11-01"
+          min="2026-11-10"
+          onChange={() => {}}
+        />
+        <Harness initial="" />
+      </form>,
+    )
+    const to = screen.getByLabelText('To')
+    expect(to).toBeInvalid()
+    expect((to as HTMLInputElement).validity.customError).toBe(true)
+    expect(screen.getByLabelText('From')).toBeValid()
+    const start = screen.getByLabelText('Start') as HTMLInputElement
+    expect(start).not.toHaveAttribute('inputmode', 'numeric')
+    expect(start.validity.valid).toBe(true)
+    await userEvent.type(start, '2026-02-30')
+    expect(start.validity.customError).toBe(true)
+    expect(start.form?.checkValidity()).toBe(false)
+    await userEvent.clear(start)
+    expect(start.validity.valid).toBe(true)
+  })
+
+  it('drops invalid drafts on external changes and remounts', async () => {
+    function Resettable() {
+      const [value, setValue] = useState('')
+      const [key, setKey] = useState(0)
+      return (
+        <>
+          <Field
+            key={key}
+            label="Start"
+            type="date"
+            value={value}
+            onChange={setValue}
+          />
+          <button
+            onClick={() => {
+              setValue('')
+              setKey(key + 1)
+            }}
+          >
+            reset
+          </button>
+          <button onClick={() => setValue('2026-11-03')}>set</button>
+          <button onClick={() => setValue('')}>clear</button>
+        </>
+      )
+    }
+    render(<Resettable />)
+    const input = screen.getByLabelText('Start')
+    await userEvent.type(input, '2026-02-30')
+    await userEvent.click(screen.getByRole('button', { name: 'reset' }))
+    expect(screen.getByLabelText('Start')).toHaveValue('')
+    await userEvent.type(screen.getByLabelText('Start'), '2026-02-30')
+    await userEvent.click(screen.getByRole('button', { name: 'set' }))
+    expect(screen.getByLabelText('Start')).toHaveValue('2026-11-03')
+    await userEvent.click(screen.getByRole('button', { name: 'clear' }))
+    expect(screen.getByLabelText('Start')).toHaveValue('')
+  })
+
   it('parses each supported format', () => {
     expect(parsePreferenceDate('10/26/2026', 'MM/dd/yyyy')).toBe('2026-10-26')
     expect(parsePreferenceDate('26/10/2026', 'dd/MM/yyyy')).toBe('2026-10-26')

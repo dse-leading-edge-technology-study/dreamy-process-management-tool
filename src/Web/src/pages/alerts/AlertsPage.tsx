@@ -36,6 +36,7 @@ export default function AlertsPage() {
   const locale = i18n.resolvedLanguage === 'en' ? 'en' : 'ja'
   const [params, setParams] = useSearchParams()
   const [draft, setDraft] = useState(() => Object.fromEntries(params))
+  const [resetKey, setResetKey] = useState(0)
   const [cursors, setCursors] = useState<string[]>([])
   const [selected, setSelected] = useState<Alert | null>(null)
   const [status, setStatus] = useState<Alert['status']>('acknowledged')
@@ -191,12 +192,14 @@ export default function AlertsPage() {
               ]}
             />
             <Field
+              key={`from-${resetKey}`}
               label={t('from')}
               value={draft.from ?? ''}
               onChange={(value) => changeDraft('from', value)}
               type="date"
             />
             <Field
+              key={`to-${resetKey}`}
               label={t('to')}
               value={draft.to ?? ''}
               onChange={(value) => changeDraft('to', value)}
@@ -213,6 +216,7 @@ export default function AlertsPage() {
                 setDraft({})
                 setParams({})
                 setCursors([])
+                setResetKey((key) => key + 1)
               }}
             >
               {t('reset')}

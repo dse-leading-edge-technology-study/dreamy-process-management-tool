@@ -1,4 +1,11 @@
-import { useContext, useId, useState, type ComponentPropsWithRef } from 'react'
+import {
+  useContext,
+  useId,
+  useState,
+  type ComponentPropsWithRef,
+  type Ref,
+} from 'react'
+import { useTranslation } from '../i18n'
 import { formatPreferenceDate, parsePreferenceDate } from '../lib/dateOnly'
 import { DateFormatContext } from './dateFormatContext'
 import {
@@ -24,6 +31,10 @@ export interface FieldProps extends Omit<
   onChange: (value: string) => void
   error?: string
 }
+function assignRef<T>(ref: Ref<T> | undefined, node: T | null) {
+  if (typeof ref === 'function') ref(node)
+  else if (ref) ref.current = node
+}
 export function Field({
   label,
   value,
@@ -35,27 +46,19 @@ export function Field({
 }: FieldProps) {
   const generated = useId()
   const inputId = id ?? generated
+  const { t } = useTranslation('common')
   const dateFormat = useContext(DateFormatContext)
-  const [draft, setDraft] = useState<string | null>(null)
+  const [draft, setDraft] = useState<{ text: string; value: string } | null>(
+    null,
+  )
   const isDate = props.type === 'date'
+  const { min, max, ref, ...rest } = props
+  // A draft only survives while the controlled value is the one it produced.
+  if (draft && draft.value !== value) setDraft(null)
   let shown = value
-  let dateProps: ComponentPropsWithRef<'input'> = {}
+  let message: string | undefined
   if (isDate) {
-    // Date-only ISO values stay the contract; the input shows the preference format.
-    const { min, max, ...rest } = props
-    void min
-    void max
-    props = rest
-    dateProps = {
-      type: 'text',
-      inputMode: 'numeric',
-      placeholder: dateFormat,
-    }
-    if (
-      draft !== null &&
-      (parsePreferenceDate(draft, dateFormat) ?? '') === value
-    )
-      shown = draft
+    if (draft) shown = draft.text
     else if (value) {
       try {
         shown = formatPreferenceDate(value, dateFormat)
@@ -63,7 +66,24 @@ export function Field({
         shown = value
       }
     }
+    const display = (date: string) => {
+      try {
+        return formatPreferenceDate(date, dateFormat)
+      } catch {
+        return date
+      }
+    }
+    if (shown.trim() && !parsePreferenceDate(shown, dateFormat))
+      message = t('dateInvalid', { format: dateFormat })
+    else if (value && typeof min === 'string' && min && value < min)
+      message = t('dateBeforeMin', { date: display(min) })
+    else if (value && typeof max === 'string' && max && value > max)
+      message = t('dateAfterMax', { date: display(max) })
   }
+  const shownError = error ?? message
+  const inputProps = isDate
+    ? { ...rest, type: 'text', placeholder: dateFormat }
+    : { ...rest, min, max }
   return (
     <div className={styles.field}>
       <label htmlFor={inputId}>
@@ -71,24 +91,28 @@ export function Field({
         {props.required && <span aria-hidden="true"> *</span>}
       </label>
       <input
-        {...props}
-        {...dateProps}
+        {...inputProps}
+        ref={(node) => {
+          node?.setCustomValidity(message ?? '')
+          assignRef(ref, node)
+        }}
         id={inputId}
         className={`${styles.input} ${className}`}
         value={shown}
         onChange={(event) => {
           if (!isDate) return onChange(event.target.value)
-          setDraft(event.target.value)
-          onChange(parsePreferenceDate(event.target.value, dateFormat) ?? '')
+          const next = parsePreferenceDate(event.target.value, dateFormat) ?? ''
+          setDraft({ text: event.target.value, value: next })
+          onChange(next)
         }}
-        aria-invalid={!!error}
+        aria-invalid={!!shownError}
         aria-describedby={
-          error ? `${inputId}-error` : props['aria-describedby']
+          shownError ? `${inputId}-error` : props['aria-describedby']
         }
       />
-      {error && (
+      {shownError && (
         <span id={`${inputId}-error`} className={styles.error}>
-          {error}
+          {shownError}
         </span>
       )}
     </div>
