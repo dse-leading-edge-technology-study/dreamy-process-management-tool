@@ -137,7 +137,17 @@ describe('extended process detail contracts', () => {
     const second = await api.get('processes', 'process-1-4')
     const list = api.list.bind(api)
     const pagedList: typeof api.list = (resource, filters, signal) =>
-      list(resource, { ...filters, limit: 2 }, signal)
+      list(
+        resource,
+        {
+          ...filters,
+          ...(resource === 'processes'
+            ? { projectId: filters?.projectId ?? process.projectId }
+            : {}),
+          limit: 2,
+        },
+        signal,
+      )
     vi.spyOn(api, 'list').mockImplementation(pagedList)
     setup()
     for (const target of [first, second]) {

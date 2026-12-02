@@ -89,7 +89,7 @@ describe('cross-page saved display preferences', () => {
     expect(screen.getByText('02/11/2026')).toBeVisible()
     expect(screen.getByLabelText('Amount')).toHaveTextContent('kilometers')
     expect(screen.getByTitle('01/11/2026')).toHaveTextContent('01/11')
-    expect(screen.getByTitle('02/11/2026')).toBeEmptyDOMElement()
+    expect(screen.queryByTitle('02/11/2026')).not.toBeInTheDocument()
     expect(rows[0].start).toBe('2026-11-02')
     expect(rows[0].end).toBe('2026-11-04')
     queryClient.clear()
