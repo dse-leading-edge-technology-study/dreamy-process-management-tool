@@ -234,6 +234,57 @@ describe('workspace display and scheduling interactions', () => {
     ).not.toHaveLength(0)
     expect(timeline.queryByText(otherPerson.id)).not.toBeInTheDocument()
   })
+  it('resolves gantt assignee names from later pages of project resources', async () => {
+    const pagedPerson = {
+      id: 'resource-paged-person',
+      projectId: 'project-1',
+      code: 'EMP-P',
+      parentId: null,
+      kind: 'person' as const,
+      unit: 'h',
+      capacity: 8,
+      calendarId: null,
+      name: 'Paged Hanako',
+      names: { ja: 'Paged Hanako', en: 'Paged Hanako' },
+      description: '',
+    }
+    const list = api.list.bind(api) as (
+      ...args: Parameters<typeof api.list>
+    ) => Promise<{ items: unknown[]; nextCursor?: string | null }>
+    vi.spyOn(api, 'list').mockImplementation((async (
+      ...args: Parameters<typeof api.list>
+    ) => {
+      const result = await list(...args)
+      if (args[0] === 'resources')
+        return args[1]?.cursor === 'resources-page-2'
+          ? { ...result, items: [pagedPerson], nextCursor: null }
+          : { ...result, nextCursor: 'resources-page-2' }
+      if (args[0] === 'processes')
+        return {
+          ...result,
+          items: result.items.map((row) => ({
+            ...(row as object),
+            assigneeIds: [pagedPerson.id],
+          })),
+        }
+      return result
+    }) as typeof api.list)
+    const preferences = await api.getPreferences()
+    await api.savePreferences({
+      ...preferences,
+      timeline: { labelWidth: 560, columns: ['code', 'name', 'assignees'] },
+    })
+    setup()
+    await screen.findByRole('button', { name: 'PJ-2026-001-1' })
+    await userEvent.click(
+      screen.getByRole('button', { name: i18n.t('processes:gantt') }),
+    )
+    const timeline = within(screen.getByRole('region', { name: 'Timeline' }))
+    expect(
+      await timeline.findAllByText('Paged Hanako', { exact: true }),
+    ).not.toHaveLength(0)
+    expect(timeline.queryByText(pagedPerson.id)).not.toBeInTheDocument()
+  })
   it('creates a process through the workspace and selects its server-generated identity', async () => {
     setup()
     const create = await screen.findByRole('button', {
