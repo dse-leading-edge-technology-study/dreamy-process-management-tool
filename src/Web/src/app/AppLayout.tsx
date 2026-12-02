@@ -1,5 +1,11 @@
 import { useEffect, useState } from 'react'
-import { NavLink, Outlet, useParams } from 'react-router-dom'
+import {
+  NavLink,
+  Outlet,
+  useLocation,
+  useNavigate,
+  useParams,
+} from 'react-router-dom'
 import {
   BriefcaseBusiness,
   ListChecks,
@@ -12,14 +18,16 @@ import {
   PanelLeftClose,
   Menu,
   UserRound,
-  LayoutDashboard,
-  GitBranch,
-  ChartNoAxesCombined,
 } from 'lucide-react'
 import { i18n, useTranslation } from '../shared/i18n'
-import { useSession, usePreferences } from '../shared/api'
+import {
+  useSession,
+  usePreferences,
+  useEntity,
+  useCollection,
+} from '../shared/api'
 import { useTheme } from '../shared/hooks'
-import { IconButton } from '../shared/ui'
+import { ErrorState, IconButton, SelectField } from '../shared/ui'
 import styles from './layout.module.css'
 
 const navigation = [
@@ -34,19 +42,108 @@ const navigation = [
 ]
 const projectNavigation = [
   ['', 'overview'],
-  ['/wbs', 'wbs'],
-  ['/processes', 'processes'],
-  ['/gantt', 'gantt'],
+  ['/wbs', 'wbsPlanning'],
+  ['/processes', 'processWorkspace'],
   ['/generation', 'generation'],
   ['/capacity', 'capacity'],
   ['/versions', 'versions'],
 ]
-const projectSelectionNavigation = [
-  { target: 'overview', key: 'summary', icon: LayoutDashboard },
-  { target: 'wbs', key: 'wbs', icon: ListChecks },
-  { target: 'processes', key: 'processes', icon: GitBranch },
-  { target: 'capacity', key: 'capacity', icon: ChartNoAxesCombined },
-] as const
+function ProjectNavigation({
+  projectId,
+  projectName,
+}: {
+  projectId: string
+  projectName?: string
+}) {
+  const { t, i18n } = useTranslation('common')
+  const location = useLocation()
+  const navigate = useNavigate()
+  const project = useEntity('projects', projectId)
+  const projects = useCollection('projects', { limit: 10000 })
+  const locale = i18n.resolvedLanguage === 'en' ? 'en' : 'ja'
+  const base = `/projects/${encodeURIComponent(projectId)}`
+  const suffix = location.pathname.startsWith(`${base}/`)
+    ? location.pathname.slice(base.length)
+    : ''
+  const processPage = suffix === '/gantt' || suffix.startsWith('/processes')
+  const currentKey = suffix.startsWith('/processes/')
+    ? 'processDetail'
+    : processPage
+      ? 'processWorkspace'
+      : location.pathname === '/jobs'
+        ? 'jobs'
+        : (projectNavigation.find(([path]) => path === suffix)?.[1] ??
+          'overview')
+  const name = project.isError
+    ? undefined
+    : (projectName ?? (project.data?.names[locale] || project.data?.names.ja))
+  return (
+    <div className={styles.projectNav}>
+      <nav className={styles.breadcrumb} aria-label={t('breadcrumb')}>
+        <span>{t('projects')}</span>
+        <span aria-hidden="true">›</span>
+        <strong className={styles.projectName}>
+          {name ?? t(project.isError ? 'error' : 'loading')}
+        </strong>
+        <span aria-hidden="true">›</span>
+        <span aria-current="page">{t(currentKey)}</span>
+        {project.data &&
+          !project.isError &&
+          projects.data &&
+          !projects.isError && (
+            <SelectField
+              label={t('switchProject')}
+              value={projectId}
+              options={projects.data.items.map((item) => ({
+                value: item.id,
+                label: item.names[locale] || item.names.ja,
+              }))}
+              onChange={(id) => {
+                if (id === projectId) return
+                if (location.pathname === '/jobs') {
+                  const search = new URLSearchParams(location.search)
+                  search.set('project', id)
+                  navigate(`/jobs?${search}`)
+                } else {
+                  navigate(
+                    `/projects/${encodeURIComponent(id)}${suffix.startsWith('/processes/') ? '/processes' : suffix}`,
+                  )
+                }
+              }}
+            />
+          )}
+      </nav>
+      {(project.isError || projects.isError) && (
+        <ErrorState
+          title={t('error')}
+          onRetry={() => {
+            void project.refetch()
+            void projects.refetch()
+          }}
+        />
+      )}
+      {location.pathname !== '/jobs' && (
+        <nav
+          className={styles.projectLinks}
+          aria-label={t('projectNavigation')}
+        >
+          {projectNavigation.map(([path, key]) => (
+            <NavLink
+              key={key}
+              to={`${base}${key === 'processWorkspace' && suffix === '/gantt' ? '/gantt' : path}`}
+              end={path === ''}
+              className={({ isActive }) =>
+                `${styles.projectLink} ${isActive ? styles.projectActive : ''}`
+              }
+            >
+              {t(key)}
+            </NavLink>
+          ))}
+        </nav>
+      )}
+    </div>
+  )
+}
 export interface AppLayoutProps {
   userLabel?: string
   projectName?: string
@@ -81,7 +178,13 @@ export function AppLayout({
     userPhotoUrl === undefined ? session.data?.user?.photoUrl : userPhotoUrl
   const [failedPhotoUrl, setFailedPhotoUrl] = useState<string | null>(null)
   const params = useParams()
-  const projectId = params.id ?? params.projectId
+  const location = useLocation()
+  const projectId =
+    params.id ??
+    params.projectId ??
+    (location.pathname === '/jobs'
+      ? new URLSearchParams(location.search).get('project')
+      : null)
   const [collapsed, setCollapsed] = useState(false)
   return (
     <div className={styles.shell} data-collapsed={collapsed}>
@@ -126,7 +229,11 @@ export function AppLayout({
           {navigation.map(({ to, key, icon: Icon }) => (
             <NavLink
               key={to}
-              to={to}
+              to={
+                key === 'jobs' && projectId
+                  ? `/jobs?project=${encodeURIComponent(projectId)}`
+                  : to
+              }
               aria-label={t(key)}
               title={t(key)}
               end={to === '/admin'}
@@ -139,50 +246,10 @@ export function AppLayout({
             </NavLink>
           ))}
         </nav>
-        {!projectId && (
-          <nav
-            className={styles.selectionNavigation}
-            aria-label={t('projectSelectionNavigation')}
-          >
-            {projectSelectionNavigation.map(({ target, key, icon: Icon }) => (
-              <NavLink
-                key={target}
-                to={`/projects?target=${target}`}
-                aria-label={t(key)}
-                title={t(key)}
-                className={styles.navLink}
-              >
-                <Icon size={17} aria-hidden="true" />
-                <span>{t(key)}</span>
-              </NavLink>
-            ))}
-          </nav>
-        )}
       </aside>
       <div className={styles.workspace}>
         {projectId && (
-          <nav
-            className={styles.projectNav}
-            aria-label={t('projectNavigation')}
-          >
-            {projectName && (
-              <strong className={styles.projectName}>{projectName}</strong>
-            )}
-            <div className={styles.projectLinks}>
-              {projectNavigation.map(([suffix, key]) => (
-                <NavLink
-                  key={key}
-                  to={`/projects/${encodeURIComponent(projectId)}${suffix}`}
-                  end
-                  className={({ isActive }) =>
-                    `${styles.projectLink} ${isActive ? styles.projectActive : ''}`
-                  }
-                >
-                  {t(key)}
-                </NavLink>
-              ))}
-            </div>
-          </nav>
+          <ProjectNavigation projectId={projectId} projectName={projectName} />
         )}
         <main id="main-content" className={styles.main} tabIndex={-1}>
           <Outlet />

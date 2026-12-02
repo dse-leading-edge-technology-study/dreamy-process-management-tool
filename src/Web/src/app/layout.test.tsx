@@ -7,7 +7,9 @@ import { AppProviders } from './AppProviders'
 import { i18n } from '../shared/i18n'
 import { SelectField } from '../shared/ui'
 
-const { user } = vi.hoisted(() => ({
+const { user, projectState, refetch } = vi.hoisted(() => ({
+  projectState: { failed: false },
+  refetch: vi.fn(),
   user: {
     name: 'Workspace user',
     initials: 'WU',
@@ -15,6 +17,8 @@ const { user } = vi.hoisted(() => ({
   },
 }))
 beforeEach(() => {
+  projectState.failed = false
+  refetch.mockClear()
   user.name = 'Workspace user'
   user.initials = 'WU'
   user.photoUrl = null
@@ -25,11 +29,14 @@ vi.mock('../shared/api', () => ({
   }),
   usePreferences: () => ({ data: { theme: 'light', locale: 'ja' } }),
   useEntity: (_resource: string, id: string) => ({
+    isError: projectState.failed,
+    refetch,
     data: id
       ? { id, names: { ja: id === 'p' ? '東工場' : '西工場', en: 'Factory' } }
       : undefined,
   }),
   useCollection: () => ({
+    refetch,
     data: {
       items: [
         { id: 'p', names: { ja: '東工場', en: 'East factory' } },
@@ -78,11 +85,10 @@ describe('workspace shell', () => {
       </AppProviders>,
     )
     expect(screen.getByRole('main')).toHaveTextContent('Task structure')
-    expect(screen.getByRole('link', { name: '工程一覧・ガント' })).toHaveAttribute(
-      'href',
-      '/projects/p/processes',
-    )
-    expect(screen.getByRole('link', { name: 'WBS' })).toHaveAttribute(
+    expect(
+      screen.getByRole('link', { name: '工程一覧・ガント' }),
+    ).toHaveAttribute('href', '/projects/p/processes')
+    expect(screen.getByRole('link', { name: 'WBS・簡易計画' })).toHaveAttribute(
       'aria-current',
       'page',
     )
@@ -124,7 +130,9 @@ describe('workspace shell', () => {
     )
     expect(screen.queryByRole('link', { name: 'WBS' })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: '概要' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: '資源負荷' })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('link', { name: '資源負荷' }),
+    ).not.toBeInTheDocument()
   })
   it('loads project context on direct routes and switches projects without losing the page', async () => {
     render(
@@ -142,19 +150,71 @@ describe('workspace shell', () => {
     expect(breadcrumb).toHaveTextContent('案件一覧')
     expect(breadcrumb).toHaveTextContent('東工場')
     expect(breadcrumb).toHaveTextContent('工程一覧・ガント')
-    expect(screen.getByRole('link', { name: '工程一覧・ガント' })).toHaveAttribute(
-      'aria-current',
-      'page',
+    expect(
+      screen.getByRole('link', { name: '工程一覧・ガント' }),
+    ).toHaveAttribute('aria-current', 'page')
+    expect(
+      screen.queryByRole('link', { name: 'ガント' }),
+    ).not.toBeInTheDocument()
+    await userEvent.click(
+      within(breadcrumb).getByRole('button', { name: /案件を切り替え/ }),
     )
-    expect(screen.queryByRole('link', { name: 'ガント' })).not.toBeInTheDocument()
-    await userEvent.click(within(breadcrumb).getByRole('button', { name: /案件を切り替え/ }))
     await userEvent.click(screen.getByRole('option', { name: '西工場' }))
     expect(breadcrumb).toHaveTextContent('西工場')
-    expect(screen.getByRole('link', { name: 'WBS' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'WBS・簡易計画' })).toHaveAttribute(
       'href',
       '/projects/q/wbs',
     )
-    expect(screen.getByRole('heading', { name: '工程一覧・ガント' })).toBeVisible()
+    expect(
+      screen.getByRole('heading', { name: '工程一覧・ガント' }),
+    ).toBeVisible()
+  })
+  it('hides stale project identity on a failed refresh and exposes retry', async () => {
+    projectState.failed = true
+    render(
+      <AppProviders>
+        <MemoryRouter initialEntries={['/projects/p/wbs']}>
+          <Routes>
+            <Route path="/projects/:id" element={<AppLayout />}>
+              <Route path="wbs" element={<h1>WBS</h1>} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </AppProviders>,
+    )
+    expect(screen.queryByText('東工場')).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: /案件を切り替え/ }),
+    ).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '再試行' }))
+    expect(refetch).toHaveBeenCalledTimes(2)
+  })
+  it('keeps project context on import/export and updates its query on switching', async () => {
+    render(
+      <AppProviders>
+        <MemoryRouter initialEntries={['/jobs?project=p']}>
+          <Routes>
+            <Route element={<AppLayout />}>
+              <Route path="jobs" element={<h1>取込・出力</h1>} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </AppProviders>,
+    )
+    const breadcrumb = screen.getByRole('navigation', { name: 'パンくず' })
+    expect(breadcrumb).toHaveTextContent('東工場')
+    expect(
+      screen.queryByRole('navigation', { name: '案件ナビゲーション' }),
+    ).not.toBeInTheDocument()
+    await userEvent.click(
+      screen.getByRole('button', { name: /案件を切り替え/ }),
+    )
+    await userEvent.click(screen.getByRole('option', { name: '西工場' }))
+    expect(breadcrumb).toHaveTextContent('西工場')
+    expect(screen.getByRole('link', { name: '取込・出力' })).toHaveAttribute(
+      'href',
+      '/jobs?project=q',
+    )
   })
   it('uses an API photo, recovers from image failure, and provides a person fallback without identity data', () => {
     user.photoUrl = '/profile-photo.png'

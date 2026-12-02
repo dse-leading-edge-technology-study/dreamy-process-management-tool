@@ -58,11 +58,6 @@
   border-radius: inherit;
   object-fit: cover;
 }
-.selectionNavigation {
-  border-top: 1px solid var(--border);
-  margin-top: 16px;
-  padding-top: 12px;
-}
 .sidebar {
   padding: 18px 10px;
   background: var(--surface);
@@ -129,6 +124,15 @@
   display: flex;
   gap: 20px;
   overflow: auto;
+}
+.breadcrumb {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.breadcrumb > strong {
+  max-width: min(40vw, 400px);
 }
 .projectLink {
   text-decoration: none;

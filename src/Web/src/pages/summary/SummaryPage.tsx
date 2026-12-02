@@ -22,7 +22,6 @@ import {
   ErrorState,
   PageHeader,
   StatusBadge,
-  Toolbar,
 } from '../../shared/ui'
 import { namespace } from './messages'
 import styles from './summary.module.css'
@@ -220,8 +219,8 @@ export default function SummaryPage() {
   return (
     <>
       <PageHeader
-        title={project.names[locale] || project.names.ja}
-        subtitle={project.code}
+        title={t('common:overview')}
+        subtitle={`${project.names[locale] || project.names.ja} · ${project.code}`}
         actions={
           <>
             <Button
@@ -264,17 +263,7 @@ export default function SummaryPage() {
             </Button>
           </>
         }
-      >
-        <Toolbar>
-          {(['wbs', 'processes', 'gantt', 'capacity', 'versions'] as const).map(
-            (path) => (
-              <Link key={path} to={`${base}/${path}`}>
-                {t(path)}
-              </Link>
-            ),
-          )}
-        </Toolbar>
-      </PageHeader>
+      />
       {exportFile.isError && (
         <ErrorState
           title={t('error')}

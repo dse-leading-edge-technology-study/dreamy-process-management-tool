@@ -55,8 +55,12 @@ function setup(
 describe('project list controls', () => {
   it('uses the navigation title without duplicating the my-work destination', async () => {
     setup()
-    expect(await screen.findByRole('heading', { name: '案件一覧' })).toBeVisible()
-    expect(screen.queryByRole('link', { name: '自分の作業' })).not.toBeInTheDocument()
+    expect(
+      await screen.findByRole('heading', { name: '案件一覧' }),
+    ).toBeVisible()
+    expect(
+      screen.queryByRole('link', { name: '自分の作業' }),
+    ).not.toBeInTheDocument()
   })
   it('explains empty selection and opens the normal Gantt for one selected project', async () => {
     const { api } = setup()
