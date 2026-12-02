@@ -211,7 +211,7 @@ export function ChangeDialog({
   } = useForm<ChangeForm>({
     defaultValues: {
       method: initialEdits ? 'date' : 'days',
-      days: '',
+      days: initialDependency ? '0' : '',
       startDate: initialEdits?.[0]?.startDate ?? processes[0]?.startDate ?? '',
       endDate: initialEdits?.[0]?.endDate ?? processes[0]?.endDate ?? '',
       reason: '',

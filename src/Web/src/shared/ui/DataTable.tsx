@@ -228,9 +228,8 @@ export function DataTable<T>({
                 }}
                 onDoubleClick={(event) => {
                   if (
-                    !(event.target as HTMLElement).closest(
-                      'input, select, textarea',
-                    )
+                    event.target instanceof Element &&
+                    !event.target.closest('button, a, input, select, textarea')
                   )
                     onRowDoubleClick?.(row)
                 }}

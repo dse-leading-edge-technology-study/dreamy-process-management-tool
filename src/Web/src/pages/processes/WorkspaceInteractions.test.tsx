@@ -78,7 +78,7 @@ describe('workspace display and scheduling interactions', () => {
     const process = await api.get('processes', 'process-1-3')
     await screen.findByRole('button', { name: process.code })
     await userEvent.click(screen.getByRole('button', { name: 'Gantt only' }))
-    const bar = screen.getByRole('button', {
+    const bar = await screen.findByRole('button', {
       name: new RegExp(`${process.code}.*:.*–`),
     })
     await userEvent.click(bar)
@@ -98,7 +98,7 @@ describe('workspace display and scheduling interactions', () => {
     const process = await api.get('processes', 'process-1-3')
     await screen.findByRole('button', { name: process.code })
     await userEvent.click(screen.getByRole('button', { name: 'Gantt only' }))
-    const bar = screen.getByRole('button', {
+    const bar = await screen.findByRole('button', {
       name: new RegExp(`${process.code}.*:.*–`),
     })
     await userEvent.dblClick(bar)
@@ -165,9 +165,7 @@ describe('workspace display and scheduling interactions', () => {
     expect(
       screen.queryByRole('complementary', { name: 'Process details' }),
     ).not.toBeInTheDocument()
-    await userEvent.dblClick(
-      screen.getByRole('button', { name: process.name, exact: true }),
-    )
+    await userEvent.dblClick(screen.getByRole('button', { name: process.name }))
     expect(
       await screen.findByRole('dialog', { name: 'Edit process' }),
     ).toBeVisible()
@@ -193,9 +191,7 @@ describe('workspace display and scheduling interactions', () => {
       ),
     )
     list.mockClear()
-    await userEvent.click(
-      screen.getByRole('button', { name: 'Process list', exact: true }),
-    )
+    await userEvent.click(screen.getByRole('button', { name: 'Process list' }))
     await waitFor(() =>
       expect(list).toHaveBeenCalledWith(
         'processes',

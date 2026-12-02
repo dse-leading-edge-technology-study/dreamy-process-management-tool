@@ -254,7 +254,7 @@ describe('integrated process workspace', () => {
       expect(screen.getByText('1 selected')).toBeVisible()
     }
     expect(
-      screen.getByRole('checkbox', {
+      await screen.findByRole('checkbox', {
         name: `Select ${process.code} ${process.name}`,
       }),
     ).toBeChecked()

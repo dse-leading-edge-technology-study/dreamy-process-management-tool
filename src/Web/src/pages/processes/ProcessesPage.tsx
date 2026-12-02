@@ -155,9 +155,10 @@ export default function ProcessesPage() {
   const [draftIds, setDraftIds] = useState<string[]>([])
   const [detailId, setDetailId] = useState<string>()
   const [directDetail, setDirectDetail] = useState(false)
-  const [detailAction, setDetailAction] = useState<
-    'edit' | 'duplicate' | 'delete'
-  >()
+  const [detailAction, setDetailAction] = useState<{
+    kind: 'edit' | 'duplicate' | 'delete'
+    revision: number
+  }>()
   const [contextId, setContextId] = useState<string>()
   const detailOpener = useRef<HTMLElement>(null)
   const detailPanel = useRef<HTMLElement>(null)
@@ -202,15 +203,23 @@ export default function ProcessesPage() {
     if (directDetail && !detailAction)
       detailPanel.current?.focus({ preventScroll: true })
   }, [directDetail, detailId, detailAction])
+  const ganttVisible = state.mode !== 'list'
+  const assignedGantt = ganttVisible && assigned
   const filters: ListFilters = useMemo(
     () => ({
       ...state.filters,
       projectIds: cross ? projectIds : undefined,
       projectId: cross ? undefined : primaryProject,
-      startDate: state.startDate || undefined,
-      endDate: state.endDate || undefined,
-      baselineId: baselineId || undefined,
-      assigneeId: assigned ? session.data?.user?.id : state.filters.assigneeId,
+      startDate: ganttVisible
+        ? state.startDate || undefined
+        : state.filters.startDate,
+      endDate: ganttVisible
+        ? state.endDate || undefined
+        : state.filters.endDate,
+      baselineId: ganttVisible ? baselineId || undefined : undefined,
+      assigneeId: assignedGantt
+        ? session.data?.user?.id
+        : state.filters.assigneeId,
       sort: state.expandedIds.length ? undefined : state.filters.sort,
       sorts: state.expandedIds.length ? undefined : settings.sorts,
       limit: 60,
@@ -224,7 +233,8 @@ export default function ProcessesPage() {
       projectIds,
       cross,
       primaryProject,
-      assigned,
+      ganttVisible,
+      assignedGantt,
       baselineId,
       session.data?.user?.id,
     ],
@@ -236,7 +246,7 @@ export default function ProcessesPage() {
       api.list('processes', { ...filters, cursor: pageParam }, signal),
     getNextPageParam: (last) => last.nextCursor ?? undefined,
     enabled:
-      projectIds.length > 0 && (!assigned || Boolean(session.data?.user)),
+      projectIds.length > 0 && (!assignedGantt || Boolean(session.data?.user)),
   })
   const rows = useMemo(
     () => collection.data?.pages.flatMap((page) => page.items) ?? [],
@@ -415,8 +425,17 @@ export default function ProcessesPage() {
           ? document.activeElement
           : null
     dispatch({ type: 'select', ids: [id] })
-    setDetailAction(action)
+    setDetailAction((previous) =>
+      action
+        ? { kind: action, revision: (previous?.revision ?? 0) + 1 }
+        : undefined,
+    )
     setDirectDetail(true)
+    setDetailId(id)
+  }
+  function openModalDetail(id: string) {
+    setDetailAction(undefined)
+    setDirectDetail(false)
     setDetailId(id)
   }
   function openContext(id: string) {
@@ -496,7 +515,14 @@ export default function ProcessesPage() {
             >
               <TypeIcon size={10} fill="currentColor" aria-hidden="true" />
             </span>
-            <Button variant="ghost" onClick={() => openDirectDetail(row.id)}>
+            <Button
+              variant="ghost"
+              onClick={() => openDirectDetail(row.id)}
+              onDoubleClick={() => {
+                if (canEdit && row.permissions?.canEdit)
+                  openDirectDetail(row.id, 'edit')
+              }}
+            >
               {row.name}
             </Button>
           </div>
@@ -614,7 +640,7 @@ export default function ProcessesPage() {
       width: 180,
       render: (row) => (
         <div className={styles.rowActions}>
-          <Button size="sm" onClick={() => setDetailId(row.id)}>
+          <Button size="sm" onClick={() => openModalDetail(row.id)}>
             {t('detail')}
           </Button>
           {canEdit && row.permissions?.canEdit && (
@@ -859,7 +885,7 @@ export default function ProcessesPage() {
                   disabled={!selectedProcess}
                   disabledReason={t('common:disabledReasons.process')}
                   onClick={() =>
-                    selectedProcess && setDetailId(selectedProcess.id)
+                    selectedProcess && openModalDetail(selectedProcess.id)
                   }
                 >
                   {t('detail')}
@@ -943,7 +969,8 @@ export default function ProcessesPage() {
                 <SelectField
                   label={t('assignees')}
                   value={state.filters.assigneeId ?? ''}
-                  onChange={(assigneeId) =>
+                  onChange={(assigneeId) => {
+                    if (assignedGantt) setAssigned(false)
                     dispatch({
                       type: 'apply',
                       filters: {
@@ -951,7 +978,7 @@ export default function ProcessesPage() {
                         assigneeId: assigneeId || undefined,
                       },
                     })
-                  }
+                  }}
                   options={[
                     { value: '', label: t('all') },
                     ...(metadata.data?.assignees ?? []).map((person) => ({
@@ -1418,8 +1445,8 @@ export default function ProcessesPage() {
           ) : (
             detail.data && (
               <ProcessDetail
-                key={`${detailId}-${detailAction ?? 'view'}`}
-                initialAction={detailAction}
+                key={`${detailId}-${detailAction?.revision ?? 'view'}`}
+                initialAction={detailAction?.kind}
                 readOnly={cross}
                 process={detail.data}
                 onClose={closeDetail}
