@@ -65,7 +65,7 @@ describe('summary preferences and export', () => {
     await userEvent.click(screen.getByRole('button', { name: '再試行' }))
     const project = await api.get('projects', 'project-1')
     expect(
-      await screen.findByRole('heading', { name: project.names.ja }),
+      await screen.findByRole('heading', { name: '概要' }),
     ).toBeVisible()
   })
   it('exports full authorized data independently of collapsed or hidden indicators after job reauthorization', async () => {
@@ -91,7 +91,10 @@ describe('summary preferences and export', () => {
         </ApiProvider>
       </QueryClientProvider>,
     )
-    await screen.findByRole('heading', { name: project.names.ja })
+    await screen.findByRole('heading', { name: '概要' })
+    for (const path of ['wbs', 'processes', 'gantt', 'capacity', 'versions']) {
+      expect(document.querySelector(`a[href="/projects/${project.id}/${path}"]`)).toBeNull()
+    }
     expect(screen.getByText('表示対象の警告なし')).toBeVisible()
     await userEvent.click(screen.getAllByRole('button', { name: '閉じる' })[0])
     await userEvent.click(screen.getByRole('button', { name: 'Excel 出力' }))
@@ -132,7 +135,7 @@ describe('summary preferences and export', () => {
         </ApiProvider>
       </QueryClientProvider>,
     )
-    await screen.findByRole('heading', { name: project.names.ja })
+    await screen.findByRole('heading', { name: '概要' })
     await userEvent.click(
       screen.getByRole('button', { name: '表示項目・警告' }),
     )
@@ -172,7 +175,7 @@ describe('summary preferences and export', () => {
         </ApiProvider>
       </QueryClientProvider>,
     )
-    await screen.findByRole('heading', { name: project.names.ja })
+    await screen.findByRole('heading', { name: '概要' })
     await userEvent.click(screen.getByRole('button', { name: 'PDF 出力' }))
     await screen.findByRole('heading', { name: '出力できませんでした' })
     await userEvent.click(screen.getByRole('button', { name: '再試行' }))

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -24,6 +24,19 @@ vi.mock('../shared/api', () => ({
     data: { authenticated: true, user },
   }),
   usePreferences: () => ({ data: { theme: 'light', locale: 'ja' } }),
+  useEntity: (_resource: string, id: string) => ({
+    data: id
+      ? { id, names: { ja: id === 'p' ? '東工場' : '西工場', en: 'Factory' } }
+      : undefined,
+  }),
+  useCollection: () => ({
+    data: {
+      items: [
+        { id: 'p', names: { ja: '東工場', en: 'East factory' } },
+        { id: 'q', names: { ja: '西工場', en: 'West factory' } },
+      ],
+    },
+  }),
 }))
 describe('workspace shell', () => {
   it('localizes widget accessibility strings and document language together', async () => {
@@ -65,7 +78,7 @@ describe('workspace shell', () => {
       </AppProviders>,
     )
     expect(screen.getByRole('main')).toHaveTextContent('Task structure')
-    expect(screen.getByRole('link', { name: '工程一覧' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: '工程一覧・ガント' })).toHaveAttribute(
       'href',
       '/projects/p/processes',
     )
@@ -97,7 +110,7 @@ describe('workspace shell', () => {
       '/projects',
     )
   })
-  it('keeps safe project-selection destinations available outside project routes', () => {
+  it('offers only global destinations outside project routes', () => {
     render(
       <AppProviders>
         <MemoryRouter>
@@ -109,22 +122,39 @@ describe('workspace shell', () => {
         </MemoryRouter>
       </AppProviders>,
     )
-    expect(screen.getByRole('link', { name: 'サマリー' })).toHaveAttribute(
-      'href',
-      '/projects?target=overview',
+    expect(screen.queryByRole('link', { name: 'WBS' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: '概要' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: '資源負荷' })).not.toBeInTheDocument()
+  })
+  it('loads project context on direct routes and switches projects without losing the page', async () => {
+    render(
+      <AppProviders>
+        <MemoryRouter initialEntries={['/projects/p/gantt']}>
+          <Routes>
+            <Route path="/projects/:id" element={<AppLayout />}>
+              <Route path="gantt" element={<h1>工程一覧・ガント</h1>} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </AppProviders>,
     )
+    const breadcrumb = screen.getByRole('navigation', { name: 'パンくず' })
+    expect(breadcrumb).toHaveTextContent('案件一覧')
+    expect(breadcrumb).toHaveTextContent('東工場')
+    expect(breadcrumb).toHaveTextContent('工程一覧・ガント')
+    expect(screen.getByRole('link', { name: '工程一覧・ガント' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    )
+    expect(screen.queryByRole('link', { name: 'ガント' })).not.toBeInTheDocument()
+    await userEvent.click(within(breadcrumb).getByRole('button', { name: /案件を切り替え/ }))
+    await userEvent.click(screen.getByRole('option', { name: '西工場' }))
+    expect(breadcrumb).toHaveTextContent('西工場')
     expect(screen.getByRole('link', { name: 'WBS' })).toHaveAttribute(
       'href',
-      '/projects?target=wbs',
+      '/projects/q/wbs',
     )
-    expect(screen.getByRole('link', { name: '工程一覧' })).toHaveAttribute(
-      'href',
-      '/projects?target=processes',
-    )
-    expect(screen.getByRole('link', { name: '負荷・能力' })).toHaveAttribute(
-      'href',
-      '/projects?target=capacity',
-    )
+    expect(screen.getByRole('heading', { name: '工程一覧・ガント' })).toBeVisible()
   })
   it('uses an API photo, recovers from image failure, and provides a person fallback without identity data', () => {
     user.photoUrl = '/profile-photo.png'

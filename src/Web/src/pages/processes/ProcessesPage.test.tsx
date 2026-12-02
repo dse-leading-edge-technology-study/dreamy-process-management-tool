@@ -42,6 +42,13 @@ function setup(path = '/projects/project-1/processes') {
 }
 
 describe('integrated process workspace', () => {
+  it('leaves navigation to versions, generation and jobs to the shell', async () => {
+    setup('/projects/project-1/gantt')
+    await screen.findByLabelText('Display start')
+    expect(screen.queryByRole('link', { name: 'Compare versions' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Generation' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Import / Export' })).not.toBeInTheDocument()
+  })
   it('explains selection requirements for unavailable toolbar actions', async () => {
     setup()
     await screen.findByLabelText('Display start')
