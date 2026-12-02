@@ -135,6 +135,67 @@ describe('workspace display and scheduling interactions', () => {
     ).toHaveValue(0)
   })
 
+  it('keeps pending deletion open when Escape originates in the confirmation', async () => {
+    const process = await api.get('processes', 'process-1-3')
+    const deletion = vi
+      .spyOn(api, 'delete')
+      .mockImplementationOnce(() => new Promise(() => {}))
+    setup()
+    const code = await screen.findByRole('button', { name: process.code })
+    fireEvent.contextMenu(code)
+    await userEvent.click(
+      await screen.findByRole('menuitem', { name: 'Delete' }),
+    )
+    const confirmation = await screen.findByRole('dialog', {
+      name: 'Delete this process?',
+    })
+    const confirm = within(confirmation).getByRole('button', { name: 'Delete' })
+    await userEvent.click(confirm)
+    await waitFor(() => expect(deletion).toHaveBeenCalledOnce())
+    fireEvent.keyDown(confirm, { key: 'Escape' })
+    expect(confirmation).toBeVisible()
+  })
+
+  it('restores focus to a process name after opening and closing its editor', async () => {
+    const process = await api.get('processes', 'process-1-3')
+    setup()
+    const name = await screen.findByRole('button', { name: process.name })
+    fireEvent.click(name)
+    const panel = await screen.findByRole('complementary', {
+      name: 'Process details',
+    })
+    expect(panel).toHaveFocus()
+    fireEvent.doubleClick(name)
+    const editor = await screen.findByRole('dialog', { name: 'Edit process' })
+    await userEvent.click(
+      within(editor).getAllByRole('button', { name: 'Close' })[0],
+    )
+    await userEvent.click(within(panel).getByRole('button', { name: 'Close' }))
+    await waitFor(() => expect(name).toHaveFocus())
+  })
+
+  it('keeps other Gantt selections when clicking a bar to see its details', async () => {
+    const process = await api.get('processes', 'process-1-3')
+    const other = await api.get('processes', 'process-1-2')
+    setup()
+    await screen.findByRole('button', { name: process.code })
+    await userEvent.click(screen.getByRole('button', { name: 'Gantt only' }))
+    const otherSelection = await screen.findByRole('checkbox', {
+      name: new RegExp(`${other.code}.*·`),
+    })
+    await userEvent.click(otherSelection)
+    await userEvent.click(
+      screen.getByRole('button', { name: new RegExp(`${process.code}.*:.*–`) }),
+    )
+    expect(otherSelection).toBeChecked()
+    expect(
+      screen.getByRole('checkbox', { name: new RegExp(`${process.code}.*·`) }),
+    ).toBeChecked()
+    expect(
+      await screen.findByRole('complementary', { name: 'Process details' }),
+    ).toBeVisible()
+  })
+
   it('can reopen the same contextual editor after closing it', async () => {
     const process = await api.get('processes', 'process-1-3')
     setup()
