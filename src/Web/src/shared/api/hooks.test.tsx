@@ -6,6 +6,7 @@ import type { ReactNode } from 'react'
 import {
   useApi,
   useCollection,
+  useCollectionPages,
   useDelete,
   useEntity,
   usePreferences,
@@ -63,6 +64,30 @@ describe('shared query contracts', () => {
         hook.result.current.query.data!.items.find((item) => item.id === row.id)
           ?.name,
       ).toBe('Edited'),
+    )
+    hook.unmount()
+  })
+  it('follows collection cursors until every page is loaded', async () => {
+    const { api, wrapper } = setup()
+    const all = await api.list('projects')
+    const [first, second] = all.items
+    const list = vi
+      .spyOn(api, 'list')
+      .mockImplementation(async (_resource, filters) =>
+        filters?.cursor
+          ? { ...all, items: [second], nextCursor: null }
+          : { ...all, items: [first], nextCursor: 'next' },
+      )
+    const hook = renderHook(() => useCollectionPages('projects'), { wrapper })
+    await waitFor(() => expect(hook.result.current.isSuccess).toBe(true))
+    expect(hook.result.current.data?.map((row) => row.id)).toEqual([
+      first.id,
+      second.id,
+    ])
+    expect(list).toHaveBeenLastCalledWith(
+      'projects',
+      { cursor: 'next' },
+      expect.anything(),
     )
     hook.unmount()
   })

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import type { Job } from '../../shared/api'
-import { useApi, useCollection } from '../../shared/api'
+import { useApi, useCollectionPages } from '../../shared/api'
 import { registerNamespace, useTranslation } from '../../shared/i18n'
 import {
   Button,
@@ -39,7 +39,7 @@ export function ImportDialog({
 }: ImportDialogProps) {
   const { t, i18n } = useTranslation('jobs'),
     api = useApi()
-  const projects = useCollection('projects', { limit: 1000 })
+  const projects = useCollectionPages('projects', { limit: 1000 })
   const [projectId, setProjectId] = useState(initialProject)
   const [file, setFile] = useState<File | null>(null),
     [name, setName] = useState('')
@@ -157,7 +157,7 @@ export function ImportDialog({
               setOperationId('')
             }}
             options={
-              projects.data?.items.map((project) => ({
+              projects.data?.map((project) => ({
                 value: project.id,
                 label: project.names[locale] || project.name,
               })) ?? []
