@@ -215,7 +215,9 @@ export default function JobsPage() {
     setParams(next)
   }
   const [applyKeyword, cancelKeyword] = useDebouncedCallback(
-    (value: string) => applyParams({ q: value }),
+    (value: string, owner: string) => {
+      if (owner === projectId) applyParams({ q: value })
+    },
     300,
   )
   const syncKeyword = useCallback(
@@ -234,6 +236,8 @@ export default function JobsPage() {
     setDraft(Object.fromEntries([...params].filter(([key]) => key !== 'jobId')))
     setCursors([])
     setSelected(null)
+    setImportOpen(false)
+    setExportOpen(false)
   }
   const activeJob =
     selected ??
@@ -316,7 +320,7 @@ export default function JobsPage() {
               type="search"
               onChange={(value) => {
                 setDraft((current) => ({ ...current, q: value }))
-                applyKeyword(value)
+                applyKeyword(value, projectId)
               }}
             />
             <SelectField

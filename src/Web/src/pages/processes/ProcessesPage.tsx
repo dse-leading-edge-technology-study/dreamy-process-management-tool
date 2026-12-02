@@ -695,6 +695,19 @@ export default function ProcessesPage() {
             >
               {t('new')}
             </Button>
+            {cross && primaryProject && (
+              <>
+                <Link to={`/projects/${primaryProject}/versions`}>
+                  {t('versions')}
+                </Link>
+                <Link to={`/projects/${primaryProject}/generation`}>
+                  {t('generation')}
+                </Link>
+                <Link to={`/jobs?projectId=${primaryProject}`}>
+                  {t('jobs')}
+                </Link>
+              </>
+            )}
           </>
         }
       />

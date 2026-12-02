@@ -9,7 +9,7 @@ import {
 } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { MemoryRouter, useNavigate } from 'react-router-dom'
+import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom'
 import ExcelJS from 'exceljs'
 import { ApiProvider } from '../../shared/api'
 import { createStubApi } from '../../shared/api/stub'
@@ -394,6 +394,84 @@ describe('job controls', () => {
       expect(screen.getByRole('button', { name: /状態$/ })).toHaveTextContent(
         '失敗',
       ),
+    )
+  })
+  it.each(['新規取込', '出力条件'])(
+    'closes the %s dialog when history changes the project',
+    async (opener) => {
+      const api = createStubApi({ databaseName: crypto.randomUUID() })
+      clients.push(api)
+      function Back() {
+        const navigate = useNavigate()
+        return <button onClick={() => navigate(-1)}>history back</button>
+      }
+      render(
+        <QueryClientProvider
+          client={
+            new QueryClient({ defaultOptions: { queries: { retry: false } } })
+          }
+        >
+          <ApiProvider api={api}>
+            <MemoryRouter
+              initialEntries={[
+                '/jobs?projectId=project-2',
+                '/jobs?projectId=project-1',
+              ]}
+              initialIndex={1}
+            >
+              <Back />
+              <JobsPage />
+            </MemoryRouter>
+          </ApiProvider>
+        </QueryClientProvider>,
+      )
+      const user = userEvent.setup()
+      await user.click(await screen.findByRole('button', { name: opener }))
+      expect(await screen.findByRole('dialog')).toBeVisible()
+      fireEvent.click(
+        screen.getByRole('button', { name: 'history back', hidden: true }),
+      )
+      await waitFor(() =>
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument(),
+      )
+    },
+  )
+  it('drops a pending keyword when the project changes before the debounce fires', async () => {
+    const api = createStubApi({ databaseName: crypto.randomUUID() })
+    clients.push(api)
+    function Switch() {
+      const navigate = useNavigate()
+      return (
+        <button onClick={() => navigate('/jobs?projectId=project-2')}>
+          switch project
+        </button>
+      )
+    }
+    function CurrentSearch() {
+      return <output aria-label="current search">{useLocation().search}</output>
+    }
+    render(
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <ApiProvider api={api}>
+          <MemoryRouter initialEntries={['/jobs?projectId=project-1']}>
+            <Switch />
+            <CurrentSearch />
+            <JobsPage />
+          </MemoryRouter>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    const user = userEvent.setup()
+    await user.type(screen.getByLabelText('検索'), 'job')
+    await user.click(screen.getByRole('button', { name: 'switch project' }))
+    await new Promise((resolve) => setTimeout(resolve, 450))
+    expect(screen.getByLabelText('検索')).toHaveValue('')
+    expect(screen.getByLabelText('current search')).toHaveTextContent(
+      /^\?projectId=project-2$/,
     )
   })
   it('filters jobs by project/type/state then resets and refreshes the list', async () => {

@@ -49,11 +49,24 @@ describe('integrated process workspace', () => {
       screen.queryByRole('link', { name: 'Compare versions' }),
     ).not.toBeInTheDocument()
     expect(
-      screen.queryByRole('link', { name: 'Generation' }),
+      screen.queryByRole('link', { name: 'Generate processes' }),
     ).not.toBeInTheDocument()
     expect(
       screen.queryByRole('link', { name: 'Import / Export' }),
     ).not.toBeInTheDocument()
+  })
+  it('keeps versions, generation and jobs links in the cross-project workspace', async () => {
+    setup('/cross-projects/gantt?projects=project-1,project-2')
+    await screen.findByLabelText('Display start')
+    expect(
+      screen.getByRole('link', { name: 'Compare versions' }),
+    ).toHaveAttribute('href', '/projects/project-1/versions')
+    expect(
+      screen.getByRole('link', { name: 'Generate processes' }),
+    ).toHaveAttribute('href', '/projects/project-1/generation')
+    expect(
+      screen.getByRole('link', { name: 'Import / Export' }),
+    ).toHaveAttribute('href', '/jobs?projectId=project-1')
   })
   it('explains selection requirements for unavailable toolbar actions', async () => {
     setup()
