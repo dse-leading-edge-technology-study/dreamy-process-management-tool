@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
@@ -79,6 +80,41 @@ describe('Timeline', () => {
       expect.objectContaining({ clientX: 120, clientY: 80, detail: 1 }),
     )
   })
+  it('allows bar clicks to extend and clear selection when row clicks also select a label', async () => {
+    function SelectableTimeline() {
+      const [selected, setSelected] = useState(['1'])
+      return (
+        <Timeline
+          start="2026-11-01"
+          end="2026-11-30"
+          rows={[
+            { id: '1', label: 'First task', start: null, end: null },
+            {
+              id: '2',
+              label: 'Second task',
+              start: '2026-11-03',
+              end: '2026-11-05',
+            },
+          ]}
+          selectedIds={selected}
+          onSelectionChange={setSelected}
+          onRowClick={(row) => setSelected([row.id])}
+        />
+      )
+    }
+
+    render(<SelectableTimeline />)
+    const first = screen.getByRole('checkbox', { name: /First task/ })
+    const second = screen.getByRole('checkbox', { name: /Second task/ })
+    const bar = screen.getByRole('button', { name: /Second task:/ })
+    await userEvent.click(bar)
+    expect(first).toBeChecked()
+    expect(second).toBeChecked()
+    await userEvent.click(bar)
+    expect(first).toBeChecked()
+    expect(second).not.toBeChecked()
+  })
+
   it('selects and proposes keyboard moves and endpoint edits without mutating rows', async () => {
     const row = {
       id: '1',
