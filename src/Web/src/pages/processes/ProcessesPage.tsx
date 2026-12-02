@@ -200,6 +200,10 @@ export default function ProcessesPage() {
     labelWidth: 420,
     columns: ['code', 'name', 'progress'],
   }
+  // The process name column is required, even when a saved setting omits it.
+  const timelineColumns = timelineSettings.columns.includes('name')
+    ? timelineSettings.columns
+    : [...timelineSettings.columns, 'name']
   function saveTimelineSettings(next: typeof timelineSettings) {
     setSettings((current) => ({ ...current, timeline: next }))
     if (preferences.data)
@@ -1102,9 +1106,7 @@ export default function ProcessesPage() {
                     saveTimelineSettings({ ...timelineSettings, labelWidth })
                   }
                   labelColumns={['code', 'name', 'progress', 'assignees']
-                    .filter((column) =>
-                      timelineSettings.columns.includes(column),
-                    )
+                    .filter((column) => timelineColumns.includes(column))
                     .map((column) => ({
                       id: column,
                       label: t(column),
@@ -1131,9 +1133,7 @@ export default function ProcessesPage() {
                               <label key={column}>
                                 <input
                                   type="checkbox"
-                                  checked={timelineSettings.columns.includes(
-                                    column,
-                                  )}
+                                  checked={timelineColumns.includes(column)}
                                   disabled={
                                     column === 'name' ||
                                     timelineSave.isPending ||
@@ -1143,8 +1143,8 @@ export default function ProcessesPage() {
                                     saveTimelineSettings({
                                       ...timelineSettings,
                                       columns: event.target.checked
-                                        ? [...timelineSettings.columns, column]
-                                        : timelineSettings.columns.filter(
+                                        ? [...timelineColumns, column]
+                                        : timelineColumns.filter(
                                             (value) => value !== column,
                                           ),
                                     })
