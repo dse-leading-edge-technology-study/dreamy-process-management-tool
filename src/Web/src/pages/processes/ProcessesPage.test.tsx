@@ -294,7 +294,9 @@ describe('integrated process workspace', () => {
     )
     await userEvent.click(screen.getByRole('button', { name: 'Add condition' }))
     await userEvent.type(screen.getByLabelText('View name'), 'Incomplete view')
-    await userEvent.click(screen.getByRole('button', { name: 'Save view' }))
+    const saveView = screen.getByRole('button', { name: 'Save view' })
+    await waitFor(() => expect(saveView).toBeEnabled())
+    await userEvent.click(saveView)
     expect(await screen.findByText('Enter a value')).toBeVisible()
     expect(
       (await api.getPreferences()).views.some(
