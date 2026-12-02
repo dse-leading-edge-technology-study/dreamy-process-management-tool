@@ -56,7 +56,10 @@ it('retains sorting in saved display settings while hierarchy temporarily suppre
     )
     expect(view?.sorts).toEqual([{ field: 'name', direction: 'asc' }])
     expect(view?.filters.sorts).toEqual([])
-    expect(view?.timeline).toEqual({ labelWidth: 540, columns: ['name', 'assignees'] })
+    expect(view?.timeline).toEqual({
+      labelWidth: 540,
+      columns: ['name', 'assignees'],
+    })
   })
 })
 it('blocks saving until preferences are available', async () => {

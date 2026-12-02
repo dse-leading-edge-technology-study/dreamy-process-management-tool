@@ -194,7 +194,8 @@ export function Timeline({
   }, [scrollLeft, scrollTop])
   useEffect(() => () => activeGesture.current?.(), [])
   const resizePane = (event: PointerEvent<HTMLDivElement>) => {
-    if (!onLabelWidthChange || labelResizeDisabled || activeGesture.current) return
+    if (!onLabelWidthChange || labelResizeDisabled || activeGesture.current)
+      return
     event.preventDefault()
     const element = event.currentTarget
     const initial = event.clientX

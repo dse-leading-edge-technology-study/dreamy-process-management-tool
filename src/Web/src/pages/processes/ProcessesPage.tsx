@@ -15,7 +15,14 @@ import {
   useSearchParams,
 } from 'react-router-dom'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
-import { ChevronDown, ChevronRight, Circle, Columns3, Flag, Square } from 'lucide-react'
+import {
+  ChevronDown,
+  ChevronRight,
+  Circle,
+  Columns3,
+  Flag,
+  Square,
+} from 'lucide-react'
 import {
   useApi,
   useCollection,
@@ -1060,7 +1067,9 @@ export default function ProcessesPage() {
               validateDates(state.startDate, state.endDate) && (
                 <Timeline
                   labelWidth={timelineSettings.labelWidth}
-                  labelResizeDisabled={timelineSave.isPending || !preferences.data}
+                  labelResizeDisabled={
+                    timelineSave.isPending || !preferences.data
+                  }
                   onLabelWidthChange={(labelWidth) =>
                     saveTimelineSettings({ ...timelineSettings, labelWidth })
                   }
@@ -1079,7 +1088,9 @@ export default function ProcessesPage() {
                         setTimelineColumnsOpen(event.currentTarget.open)
                       }
                     >
-                      <summary aria-label={t('columns')} title={t('columns')}><Columns3 size={16} aria-hidden="true" /></summary>
+                      <summary aria-label={t('columns')} title={t('columns')}>
+                        <Columns3 size={16} aria-hidden="true" />
+                      </summary>
                       {timelineColumnsOpen && (
                         <fieldset>
                           <legend>{t('gantt')}</legend>
