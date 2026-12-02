@@ -1,4 +1,5 @@
 import {
+  type MouseEvent,
   useEffect,
   useRef,
   useState,
@@ -22,7 +23,7 @@ export interface DataTableProps<T> {
   rowKey: (item: T) => RowId
   rowLabel?: (item: T) => string
   onRowClick?: (item: T) => void
-  onRowActivate?: (item: T) => void
+  onRowActivate?: (item: T, event: MouseEvent<HTMLTableRowElement>) => void
   onRowDoubleClick?: (item: T) => void
   onRowContextMenu?: (item: T) => void
   selectedIds?: readonly RowId[]
@@ -224,7 +225,7 @@ export function DataTable<T>({
                       'button, a, input, select, textarea',
                     )
                   )
-                    onRowActivate?.(row)
+                    onRowActivate?.(row, event)
                 }}
                 onDoubleClick={(event) => {
                   if (

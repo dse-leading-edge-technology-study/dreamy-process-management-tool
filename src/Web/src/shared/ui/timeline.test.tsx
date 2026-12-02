@@ -73,8 +73,11 @@ describe('Timeline', () => {
     expect(edit).not.toHaveBeenCalled()
     const track = container.querySelector(`.${styles.track}`)
     expect(track).not.toBeNull()
-    if (track) fireEvent.click(track)
-    expect(activate).toHaveBeenCalledExactlyOnceWith(row)
+    if (track) fireEvent.click(track, { clientX: 120, clientY: 80, detail: 1 })
+    expect(activate).toHaveBeenCalledExactlyOnceWith(
+      row,
+      expect.objectContaining({ clientX: 120, clientY: 80, detail: 1 }),
+    )
   })
   it('selects and proposes keyboard moves and endpoint edits without mutating rows', async () => {
     const row = {

@@ -40,10 +40,6 @@
 }
 .detailPanel {
   position: fixed;
-  top: 130px;
-  right: 24px;
-  bottom: 24px;
-  width: min(520px, calc(100vw - 48px));
   padding: 16px;
   z-index: 50;
   overflow: auto;

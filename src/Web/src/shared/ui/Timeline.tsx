@@ -3,6 +3,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type MouseEvent,
   type PointerEvent,
   type ReactNode,
 } from 'react'
@@ -52,8 +53,8 @@ export interface TimelineProps {
   milestones?: readonly TimelineMilestone[]
   selectedIds?: readonly string[]
   onSelectionChange?: (ids: string[]) => void
-  onRowClick?: (row: TimelineRow) => void
-  onRowActivate?: (row: TimelineRow) => void
+  onRowClick?: (row: TimelineRow, event: MouseEvent<HTMLElement>) => void
+  onRowActivate?: (row: TimelineRow, event: MouseEvent<HTMLElement>) => void
   onRowDoubleClick?: (row: TimelineRow) => void
   onRowContextMenu?: (row: TimelineRow) => void
   onMove?: (id: string, start: DateOnly, end: DateOnly) => void
@@ -422,7 +423,7 @@ export function Timeline({
                       <strong title={row.label}>{row.label}</strong>
                     ) : onRowClick ? (
                       <button
-                        onClick={() => onRowClick?.(row)}
+                        onClick={(event) => onRowClick?.(row, event)}
                         title={row.label}
                       >
                         {row.label}
@@ -443,7 +444,7 @@ export function Timeline({
                   style={{ width }}
                   onClick={(event) => {
                     if (!row.group && event.target === event.currentTarget)
-                      onRowActivate?.(row)
+                      onRowActivate?.(row, event)
                   }}
                 >
                   {axisVirtualizer
@@ -520,7 +521,7 @@ export function Timeline({
                         className={styles.barLabel}
                         data-movable={Boolean(onMove && !row.disabled)}
                         aria-label={`${row.label}: ${displayDate(rowStart)} – ${displayDate(rowEnd)}`}
-                        onClick={() => {
+                        onClick={(event) => {
                           if (suppressClick.current === row.id) {
                             suppressClick.current = null
                             return
@@ -531,7 +532,7 @@ export function Timeline({
                                 ? selectedIds.filter((id) => id !== row.id)
                                 : [...selectedIds, row.id],
                             )
-                          onRowClick?.(row)
+                          onRowClick?.(row, event)
                         }}
                         onPointerDown={(event) => gesture(event, row, 'move')}
                         onKeyDown={(event) => {

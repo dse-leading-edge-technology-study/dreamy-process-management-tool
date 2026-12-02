@@ -5,6 +5,8 @@ import {
   useReducer,
   useRef,
   useState,
+  type CSSProperties,
+  type MouseEvent,
   type SetStateAction,
 } from 'react'
 import {
@@ -72,6 +74,44 @@ import { InlineProcessEdit } from '../../features/processes/InlineProcessEdit'
 import { ScheduleOverlay } from '../../features/processes/ScheduleOverlay'
 import { ApiFeedback } from '../../features/processes/ApiFeedback'
 import styles from '../../features/processes/processes.module.css'
+
+const detailPanelInset = 24
+const detailPanelWidth = 520
+const detailPanelTop = 130
+
+function detailPanelPosition(event?: MouseEvent<HTMLElement>): CSSProperties {
+  const position: CSSProperties = {
+    top: detailPanelTop,
+    right: detailPanelInset,
+    bottom: detailPanelInset,
+    width: `min(${detailPanelWidth}px, calc(100vw - ${2 * detailPanelInset}px))`,
+  }
+  if (!event || event.detail === 0) return position
+
+  const { clientX, clientY } = event
+  const width = document.documentElement.clientWidth || window.innerWidth
+  const height = document.documentElement.clientHeight || window.innerHeight
+  const right = width - detailPanelInset
+  const left =
+    right - Math.min(detailPanelWidth, window.innerWidth - 2 * detailPanelInset)
+  const clearance = 8
+  if (
+    clientX < left - clearance ||
+    clientX > right + clearance ||
+    clientY < detailPanelTop - clearance ||
+    clientY > height - detailPanelInset + clearance
+  )
+    return position
+
+  // Keep the panel on the right, but leave the initiating point clickable.
+  return clientY <= height / 2
+    ? { ...position, top: Math.max(detailPanelTop, clientY + clearance) }
+    : {
+        ...position,
+        top: detailPanelInset,
+        bottom: Math.max(detailPanelInset, height - clientY + clearance),
+      }
+}
 
 function todayDate() {
   const now = new Date()
@@ -156,6 +196,9 @@ export default function ProcessesPage() {
   const [draftIds, setDraftIds] = useState<string[]>([])
   const [detailId, setDetailId] = useState<string>()
   const [directDetail, setDirectDetail] = useState(false)
+  const [detailPosition, setDetailPosition] = useState(() =>
+    detailPanelPosition(),
+  )
   const [detailAction, setDetailAction] = useState<{
     kind: 'edit' | 'duplicate' | 'delete'
     revision: number
@@ -425,7 +468,10 @@ export default function ProcessesPage() {
   function openDirectDetail(
     id: string,
     action?: 'edit' | 'duplicate' | 'delete',
+    event?: MouseEvent<HTMLElement>,
   ) {
+    if (!action || !directDetail || id !== detailId)
+      setDetailPosition(detailPanelPosition(event))
     if (!contextId)
       detailOpener.current =
         document.activeElement instanceof HTMLElement
@@ -524,7 +570,7 @@ export default function ProcessesPage() {
             </span>
             <Button
               variant="ghost"
-              onClick={() => openDirectDetail(row.id)}
+              onClick={(event) => openDirectDetail(row.id, undefined, event)}
               onDoubleClick={() => {
                 if (canEdit && row.permissions?.canEdit)
                   openDirectDetail(row.id, 'edit')
@@ -740,7 +786,7 @@ export default function ProcessesPage() {
       rowKey={(row) => row.id}
       rowLabel={(row) => `${row.code} ${row.name}`}
       selectedIds={state.selectedIds}
-      onRowActivate={(row) => openDirectDetail(row.id)}
+      onRowActivate={(row, event) => openDirectDetail(row.id, undefined, event)}
       onRowDoubleClick={(row) => {
         if (canEdit && row.permissions?.canEdit)
           openDirectDetail(row.id, 'edit')
@@ -1183,8 +1229,12 @@ export default function ProcessesPage() {
                   compressHolidays={compress}
                   selectedIds={state.selectedIds}
                   onSelectionChange={(ids) => dispatch({ type: 'select', ids })}
-                  onRowClick={(row) => openDirectDetail(row.id)}
-                  onRowActivate={(row) => openDirectDetail(row.id)}
+                  onRowClick={(row, event) =>
+                    openDirectDetail(row.id, undefined, event)
+                  }
+                  onRowActivate={(row, event) =>
+                    openDirectDetail(row.id, undefined, event)
+                  }
                   onRowDoubleClick={(row) => {
                     const process = rows.find(
                       (process) => process.id === row.id,
@@ -1437,6 +1487,7 @@ export default function ProcessesPage() {
           ref={detailPanel}
           tabIndex={-1}
           className={styles.detailPanel}
+          style={detailPosition}
           aria-label={t('detail')}
           onKeyDown={(event) => {
             if (event.key === 'Escape') {
