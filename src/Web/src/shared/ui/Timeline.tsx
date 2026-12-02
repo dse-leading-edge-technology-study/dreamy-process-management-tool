@@ -54,6 +54,8 @@ function PeriodLabel({
 export interface TimelineRow {
   id: string
   label: string
+  barLabel?: string
+  labelValues?: Record<string, string>
   start: DateOnly | null
   end: DateOnly | null
   status?: string
@@ -101,7 +103,34 @@ export interface TimelineProps {
     rowHeight: number
     width: number
     gesturePreview: TimelineGesturePreview | null
+    milestoneRowIds: ReadonlySet<string>
   }) => ReactNode
+  labelWidth?: number
+  labelResizeDisabled?: boolean
+  onLabelWidthChange?: (width: number) => void
+  labelColumns?: readonly { id: string; label: string }[]
+  labelControls?: ReactNode
+}
+function BarText({ children }: { children: string }) {
+  const [outside, setOutside] = useState(false)
+  return (
+    <span
+      className={styles.barText}
+      data-outside={outside}
+      ref={(element) => {
+        if (!element) return
+        const observer = new ResizeObserver(() => {
+          const button = element.parentElement
+          if (button) setOutside(element.scrollWidth + 16 > button.clientWidth)
+        })
+        observer.observe(element)
+        if (element.parentElement) observer.observe(element.parentElement)
+        return () => observer.disconnect()
+      }}
+    >
+      {children}
+    </span>
+  )
 }
 export function Timeline({
   rows,
@@ -125,6 +154,11 @@ export function Timeline({
   onScrollChange,
   onVisibleRangeChange,
   renderOverlay,
+  labelWidth = 240,
+  labelResizeDisabled = false,
+  onLabelWidthChange,
+  labelColumns,
+  labelControls,
 }: TimelineProps) {
   const { t } = useTranslation('common')
   const displayDate = (value: DateOnly) =>
@@ -136,8 +170,15 @@ export function Timeline({
   const activeGesture = useRef<(() => void) | null>(null)
   const [gesturePreview, setGesturePreview] =
     useState<TimelineGesturePreview | null>(null)
+  const [resizingWidth, setResizingWidth] = useState<number | null>(null)
   const [weekLabelMode, setWeekLabelMode] = useState<WeekLabelMode>('start')
   const [viewportWidth, setViewportWidth] = useState(0)
+  const milestoneRowIds = new Set(
+    milestones.map((milestone) => milestone.rowId),
+  )
+  const clampWidth = (value: number) => Math.max(160, Math.min(960, value))
+  const paneWidth = clampWidth(resizingWidth ?? labelWidth)
+  const rowHeight = 40
   const length = daysBetween(start, end) + 1
   const headerHeight = timelineHeaderHeight(scale)
   const dayWidth = scale === 'day' ? 36 : scale === 'week' ? 18 : 8
@@ -174,7 +215,7 @@ export function Timeline({
         widths[index] *= factor
     }
     const total = widths.reduce((sum, value) => sum + value, 0)
-    const factor = total ? Math.max(1, (viewportWidth - 240) / total) : 1
+    const factor = total ? Math.max(1, (viewportWidth - paneWidth) / total) : 1
     widths.forEach((value, index) => (widths[index] = value * factor))
   }
   const offsets = [0]
@@ -188,7 +229,7 @@ export function Timeline({
   const rowVirtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => container.current,
-    estimateSize: () => 40,
+    estimateSize: () => rowHeight,
     overscan: 8,
     scrollMargin: headerHeight,
     initialRect: { width: 1000, height },
@@ -199,13 +240,13 @@ export function Timeline({
     getScrollElement: () => container.current,
     estimateSize: (index) => widths[index],
     overscan: 10,
-    paddingStart: 240,
+    paddingStart: paneWidth,
     initialRect: { width: 1000, height },
   })
   const visibleStart = rowVirtualizer.range?.startIndex ?? 0
   const visibleEnd =
     rowVirtualizer.range?.endIndex ??
-    Math.min(rows.length - 1, Math.ceil(height / 40) - 1)
+    Math.min(rows.length - 1, Math.ceil(height / rowHeight) - 1)
   const hasDays = length > 0
   useEffect(() => {
     const element = container.current
@@ -224,6 +265,7 @@ export function Timeline({
     scale,
     compressHolidays,
     viewportWidth,
+    paneWidth,
     start,
     end,
     holidayKey,
@@ -240,6 +282,47 @@ export function Timeline({
       element.scrollTop = scrollTop
   }, [scrollLeft, scrollTop])
   useEffect(() => () => activeGesture.current?.(), [])
+  const resizePane = (event: PointerEvent<HTMLDivElement>) => {
+    if (!onLabelWidthChange || labelResizeDisabled || activeGesture.current)
+      return
+    event.preventDefault()
+    const element = event.currentTarget
+    const initial = event.clientX
+    const initialWidth = paneWidth
+    const pointerId = event.pointerId
+    const nextWidth = (clientX: number) =>
+      clampWidth(initialWidth + clientX - initial)
+    const cleanup = () => {
+      element.removeEventListener('pointermove', move)
+      element.removeEventListener('pointerup', finish)
+      element.removeEventListener('pointercancel', cancel)
+      element.removeEventListener('lostpointercapture', cancel)
+      activeGesture.current = null
+      if (element.hasPointerCapture(pointerId))
+        element.releasePointerCapture(pointerId)
+    }
+    const move = (pointer: globalThis.PointerEvent) => {
+      if (pointer.pointerId === pointerId)
+        setResizingWidth(nextWidth(pointer.clientX))
+    }
+    const finish = (pointer: globalThis.PointerEvent) => {
+      if (pointer.pointerId !== pointerId) return
+      cleanup()
+      setResizingWidth(null)
+      onLabelWidthChange(nextWidth(pointer.clientX))
+    }
+    const cancel = (pointer: globalThis.PointerEvent) => {
+      if (pointer.pointerId !== pointerId) return
+      cleanup()
+      setResizingWidth(null)
+    }
+    element.setPointerCapture(pointerId)
+    element.addEventListener('pointermove', move)
+    element.addEventListener('pointerup', finish)
+    element.addEventListener('pointercancel', cancel)
+    element.addEventListener('lostpointercapture', cancel)
+    activeGesture.current = cleanup
+  }
   const position = (date: DateOnly) => {
     const index = daysBetween(start, date)
     if (index < 0) return index * leadingDayWidth
@@ -359,12 +442,16 @@ export function Timeline({
       ref={container}
       className={styles.viewport}
       // Shrink to the rows so short plans do not leave a large blank area.
-      style={{
-        height: Math.min(
-          height,
-          headerHeight + rowVirtualizer.getTotalSize() + 18,
-        ),
-      }}
+      style={
+        {
+          height: Math.min(
+            height,
+            headerHeight + rowVirtualizer.getTotalSize() + 18,
+          ),
+          '--label-width': `${paneWidth}px`,
+          '--label-columns': `repeat(${labelColumns?.length || 1}, minmax(0, 1fr))`,
+        } as CSSProperties
+      }
       role="region"
       aria-label={t('timeline')}
       tabIndex={0}
@@ -375,10 +462,21 @@ export function Timeline({
         })
       }
     >
-      <div style={{ width: width + 240, minWidth: '100%' }}>
+      <div style={{ width: width + paneWidth, minWidth: '100%' }}>
         <div className={styles.axis} style={{ height: headerHeight }}>
           <div className={styles.corner}>
-            {t('timeline')}
+            {labelControls}
+            {labelColumns ? (
+              <div className={styles.labelColumns}>
+                {labelColumns.map((column) => (
+                  <span key={column.id} title={column.label}>
+                    {column.label}
+                  </span>
+                ))}
+              </div>
+            ) : (
+              t('timeline')
+            )}
             {scale === 'week' && (
               <SelectField
                 native
@@ -393,6 +491,38 @@ export function Timeline({
                   { value: 'iso', label: t('isoWeekNumber') },
                   { value: 'month', label: t('monthWeekNumber') },
                 ]}
+              />
+            )}
+            {onLabelWidthChange && (
+              <div
+                className={styles.paneHandle}
+                role="separator"
+                aria-label={t('timelineLabelWidth')}
+                aria-orientation="vertical"
+                aria-valuemin={160}
+                aria-valuemax={960}
+                aria-valuenow={paneWidth}
+                aria-disabled={labelResizeDisabled || undefined}
+                title={labelResizeDisabled ? t('loading') : undefined}
+                tabIndex={0}
+                onPointerDown={resizePane}
+                onKeyDown={(event) => {
+                  if (labelResizeDisabled) return
+                  const value =
+                    event.key === 'Home'
+                      ? 160
+                      : event.key === 'End'
+                        ? 960
+                        : event.key === 'ArrowLeft'
+                          ? paneWidth - 20
+                          : event.key === 'ArrowRight'
+                            ? paneWidth + 20
+                            : null
+                  if (value !== null) {
+                    event.preventDefault()
+                    onLabelWidthChange(clampWidth(value))
+                  }
+                }}
               />
             )}
           </div>
@@ -511,13 +641,17 @@ export function Timeline({
           style={{ height: rowVirtualizer.getTotalSize() }}
         >
           {renderOverlay && (
-            <div className={styles.featureOverlay} style={{ left: 240, width }}>
+            <div
+              className={styles.featureOverlay}
+              style={{ left: paneWidth, width }}
+            >
               {renderOverlay({
                 rows,
                 position,
-                rowHeight: 40,
+                rowHeight,
                 width,
                 gesturePreview,
+                milestoneRowIds,
               })}
             </div>
           )}
@@ -544,10 +678,11 @@ export function Timeline({
                 className={styles.row}
                 data-selected={selected}
                 data-group={row.group}
+                data-has-milestones={milestoneRowIds.has(row.id)}
                 style={{
                   top: item.start - headerHeight,
                   height: item.size,
-                  width: width + 240,
+                  width: width + paneWidth,
                 }}
               >
                 <div className={styles.label}>
@@ -568,6 +703,23 @@ export function Timeline({
                   <div className={styles.labelText}>
                     {row.group ? (
                       <strong title={row.label}>{row.label}</strong>
+                    ) : labelColumns && row.labelValues ? (
+                      <div className={styles.labelColumns}>
+                        {labelColumns.map((column) => (
+                          <span
+                            key={column.id}
+                            title={row.labelValues?.[column.id]}
+                          >
+                            {onRowClick && column.id === 'name' ? (
+                              <button onClick={() => onRowClick(row)}>
+                                {row.labelValues?.[column.id]}
+                              </button>
+                            ) : (
+                              row.labelValues?.[column.id]
+                            )}
+                          </span>
+                        ))}
+                      </div>
                     ) : onRowClick ? (
                       <button
                         onClick={() => onRowClick?.(row)}
@@ -661,6 +813,7 @@ export function Timeline({
                         className={styles.barLabel}
                         data-movable={Boolean(onMove && !row.disabled)}
                         aria-label={`${row.label}: ${displayDate(rowStart)} – ${displayDate(rowEnd)}`}
+                        title={`${row.label}: ${displayDate(rowStart)} – ${displayDate(rowEnd)}`}
                         onClick={() => {
                           if (suppressClick.current === row.id) {
                             suppressClick.current = null
@@ -692,7 +845,7 @@ export function Timeline({
                           }
                         }}
                       >
-                        {row.label}
+                        <BarText>{row.barLabel ?? row.label}</BarText>
                       </button>
                       {onResize && (
                         <Button

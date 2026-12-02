@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useReducer,
   useRef,
@@ -16,7 +17,14 @@ import {
   useSearchParams,
 } from 'react-router-dom'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
-import { ChevronDown, ChevronRight, Circle, Flag, Square } from 'lucide-react'
+import {
+  ChevronDown,
+  ChevronRight,
+  Circle,
+  Columns3,
+  Flag,
+  Square,
+} from 'lucide-react'
 import {
   useApi,
   useCollection,
@@ -65,7 +73,10 @@ import { SearchDrawer } from '../../features/processes/SearchDrawer'
 import { getOptionalColumns } from '../../features/processes/columns'
 import type { DisplaySettings } from '../../features/processes/SearchDrawer'
 import { ProcessDetail } from '../../features/processes/ProcessDetail'
-import { useProcessDetail } from '../../features/processes/queries'
+import {
+  useProcessDetail,
+  useProcessOptions,
+} from '../../features/processes/queries'
 import { ProcessEditor } from '../../features/processes/ProcessEditor'
 import { ChangeDialog } from '../../features/processes/ChangeDialog'
 import { InlineProcessEdit } from '../../features/processes/InlineProcessEdit'
@@ -134,12 +145,13 @@ export default function ProcessesPage() {
           'endDate',
         ],
         columnWidths: {},
+        timeline: preferences.data?.timeline,
         groupBy: '',
         aggregate: 'none',
         sorts: [],
         expandedIds: [],
       },
-    [settingsOverride, preferences.data?.columns],
+    [settingsOverride, preferences.data?.columns, preferences.data?.timeline],
   )
   function setSettings(update: SetStateAction<DisplaySettings>) {
     setSettingsOverride((current) =>
@@ -147,6 +159,28 @@ export default function ProcessesPage() {
     )
   }
   const [columnPicker, setColumnPicker] = useState(false)
+  const [timelineColumnsOpen, setTimelineColumnsOpen] = useState(false)
+  const timelineColumnsSummary = useRef<HTMLElement>(null)
+  const [timelineColumnsPosition, setTimelineColumnsPosition] = useState<{
+    top: number
+    left: number
+  } | null>(null)
+  useLayoutEffect(() => {
+    if (!timelineColumnsOpen) return
+    // The Timeline clips overflow, so anchor the menu to the viewport.
+    const place = () => {
+      const rect = timelineColumnsSummary.current?.getBoundingClientRect()
+      if (rect)
+        setTimelineColumnsPosition({ top: rect.bottom, left: rect.left })
+    }
+    place()
+    window.addEventListener('resize', place)
+    window.addEventListener('scroll', place, true)
+    return () => {
+      window.removeEventListener('resize', place)
+      window.removeEventListener('scroll', place, true)
+    }
+  }, [timelineColumnsOpen])
   const [scale, setScale] = useState<TimelineScale>('week')
   const [compress, setCompress] = useState(false)
   const [assigned, setAssigned] = useState(false)
@@ -166,8 +200,22 @@ export default function ProcessesPage() {
   const fallbackFocus = useRef<HTMLButtonElement>(null)
   const savePreferences = useSavePreferences(),
     session = useSession()
+  const timelineSave = useSavePreferences()
+  const timelineSettings = settings.timeline ?? {
+    labelWidth: 420,
+    columns: ['code', 'name', 'progress'],
+  }
+  // The process name column is required, even when a saved setting omits it.
+  const timelineColumns = timelineSettings.columns.includes('name')
+    ? timelineSettings.columns
+    : [...timelineSettings.columns, 'name']
+  function saveTimelineSettings(next: typeof timelineSettings) {
+    setSettings((current) => ({ ...current, timeline: next }))
+    if (preferences.data)
+      timelineSave.mutate({ ...preferences.data, timeline: next })
+  }
   const projects = useCollection('projects')
-  const resources = useCollection(
+  const resources = useProcessOptions(
     'resources',
     cross ? { projectIds } : { projectId: primaryProject },
   )
@@ -332,6 +380,7 @@ export default function ProcessesPage() {
       groupBy: view.groupBy ?? '',
       aggregate: view.aggregate ?? 'none',
       columnWidths: view.columnWidths ?? {},
+      timeline: view.timeline ?? preferences.data?.timeline,
       expandedIds: view.expandedIds ?? [],
       sorts: view.sorts ?? [],
     })
@@ -606,6 +655,26 @@ export default function ProcessesPage() {
     return {
       id: row.id,
       label: `${row.code} ${row.name} · ${display.formatNumber(row.progress)}%${row.effort == null ? '' : ` · ${display.formatNumber(row.effort)} ${row.unit}`}${row.plannedApportionedEffort == null ? '' : ` · ${t('plannedApportionedEffort')}: ${display.formatNumber(row.plannedApportionedEffort)} ${row.unit}`}`,
+      barLabel: row.name,
+      labelValues: {
+        code: row.code,
+        name: row.name,
+        progress: `${display.formatNumber(row.progress)}%`,
+        assignees:
+          row.assigneeIds
+            .map((id) => {
+              const person =
+                metadata.data?.assignees?.find(
+                  (candidate) => candidate.id === id,
+                ) ??
+                resources.data?.items.find(
+                  (resource) =>
+                    resource.id === id && resource.kind === 'person',
+                )
+              return person?.names[locale] || person?.names.ja || id
+            })
+            .join(', ') || '—',
+      },
       start: row.startDate || null,
       end: row.endDate || null,
       status: pendingIds.has(row.id) ? 'pending' : row.status,
@@ -1047,6 +1116,66 @@ export default function ProcessesPage() {
               state.endDate &&
               validateDates(state.startDate, state.endDate) && (
                 <Timeline
+                  labelWidth={timelineSettings.labelWidth}
+                  labelResizeDisabled={
+                    timelineSave.isPending || !preferences.data
+                  }
+                  onLabelWidthChange={(labelWidth) =>
+                    saveTimelineSettings({ ...timelineSettings, labelWidth })
+                  }
+                  labelColumns={['code', 'name', 'progress', 'assignees']
+                    .filter((column) => timelineColumns.includes(column))
+                    .map((column) => ({
+                      id: column,
+                      label: t(column),
+                    }))}
+                  labelControls={
+                    <details
+                      className={styles.timelineColumns}
+                      onToggle={(event) =>
+                        setTimelineColumnsOpen(event.currentTarget.open)
+                      }
+                    >
+                      <summary
+                        ref={timelineColumnsSummary}
+                        aria-label={t('columns')}
+                        title={t('columns')}
+                      >
+                        <Columns3 size={16} aria-hidden="true" />
+                      </summary>
+                      {timelineColumnsOpen && (
+                        <fieldset style={timelineColumnsPosition ?? undefined}>
+                          <legend>{t('gantt')}</legend>
+                          {['code', 'name', 'progress', 'assignees'].map(
+                            (column) => (
+                              <label key={column}>
+                                <input
+                                  type="checkbox"
+                                  checked={timelineColumns.includes(column)}
+                                  disabled={
+                                    column === 'name' ||
+                                    timelineSave.isPending ||
+                                    !preferences.data
+                                  }
+                                  onChange={(event) =>
+                                    saveTimelineSettings({
+                                      ...timelineSettings,
+                                      columns: event.target.checked
+                                        ? [...timelineColumns, column]
+                                        : timelineColumns.filter(
+                                            (value) => value !== column,
+                                          ),
+                                    })
+                                  }
+                                />
+                                {t(column)}
+                              </label>
+                            ),
+                          )}
+                        </fieldset>
+                      )}
+                    </details>
+                  }
                   locale={display.locale}
                   dateFormat={display.dateFormat}
                   weekStartsOn={display.weekStartsOn}
@@ -1120,10 +1249,18 @@ export default function ProcessesPage() {
           </section>
         </div>
       )}
+      <ApiFeedback
+        error={timelineSave.error}
+        onRetry={() => saveTimelineSettings(timelineSettings)}
+      />
       {state.drawerOpen && (
         <SearchDrawer
           filters={{ ...state.filters, baselineId: baselineId || undefined }}
-          settings={{ ...settings, expandedIds: state.expandedIds }}
+          settings={{
+            ...settings,
+            timeline: timelineSettings,
+            expandedIds: state.expandedIds,
+          }}
           metadata={metadata.data}
           mode={state.mode}
           onClose={() => dispatch({ type: 'drawer', open: false })}

@@ -24,6 +24,92 @@ function stubResizeObserver() {
 }
 
 describe('Timeline', () => {
+  it.each(['day', 'week', 'month'] as const)(
+    'shows only the complete task name on the bar at %s scale',
+    (scale) => {
+      render(
+        <Timeline
+          start="2026-11-01"
+          end="2026-11-30"
+          scale={scale}
+          rows={[
+            {
+              id: '1',
+              label: 'PJ-2026-001-2 Procurement · 25%',
+              barLabel: 'Procurement',
+              start: '2026-11-03',
+              end: '2026-11-03',
+            },
+          ]}
+        />,
+      )
+      const bar = screen.getByRole('button', { name: /PJ-2026-001-2.*:/ })
+      expect(bar).toHaveTextContent(/^Procurement$/)
+      expect(bar).toHaveAttribute('title', expect.stringContaining('25%'))
+    },
+  )
+  it('resizes the label pane with the keyboard and pointer without changing dates', () => {
+    const onLabelWidthChange = vi.fn()
+    render(
+      <Timeline
+        start="2026-11-01"
+        end="2026-11-30"
+        labelWidth={320}
+        onLabelWidthChange={onLabelWidthChange}
+        rows={[{ id: '1', label: 'Task', start: null, end: null }]}
+      />,
+    )
+    const separator = screen.getByRole('separator')
+    expect(separator).toHaveAttribute('aria-valuenow', '320')
+    fireEvent.keyDown(separator, { key: 'ArrowRight' })
+    expect(onLabelWidthChange).toHaveBeenLastCalledWith(340)
+    fireEvent.pointerDown(separator, { pointerId: 1, clientX: 100 })
+    fireEvent.pointerMove(separator, { pointerId: 1, clientX: 180 })
+    fireEvent.pointerUp(separator, { pointerId: 1, clientX: 180 })
+    expect(onLabelWidthChange).toHaveBeenLastCalledWith(400)
+  })
+  it('clamps pane resizing and cancels a drag without saving it', () => {
+    const onLabelWidthChange = vi.fn()
+    render(
+      <Timeline
+        start="2026-11-01"
+        end="2026-11-30"
+        labelWidth={320}
+        onLabelWidthChange={onLabelWidthChange}
+        rows={[{ id: '1', label: 'Task', start: null, end: null }]}
+      />,
+    )
+    const separator = screen.getByRole('separator')
+    fireEvent.keyDown(separator, { key: 'Home' })
+    expect(onLabelWidthChange).toHaveBeenLastCalledWith(160)
+    fireEvent.keyDown(separator, { key: 'End' })
+    expect(onLabelWidthChange).toHaveBeenLastCalledWith(960)
+    onLabelWidthChange.mockClear()
+    fireEvent.pointerDown(separator, { pointerId: 1, clientX: 100 })
+    fireEvent.pointerMove(separator, { pointerId: 1, clientX: 5000 })
+    expect(separator).toHaveAttribute('aria-valuenow', '960')
+    fireEvent.pointerCancel(separator, { pointerId: 1 })
+    expect(separator).toHaveAttribute('aria-valuenow', '320')
+    expect(onLabelWidthChange).not.toHaveBeenCalled()
+  })
+  it('keeps the resize separator mounted while a width is being saved', () => {
+    const onLabelWidthChange = vi.fn()
+    render(
+      <Timeline
+        start="2026-11-01"
+        end="2026-11-30"
+        labelResizeDisabled
+        onLabelWidthChange={onLabelWidthChange}
+        rows={[{ id: '1', label: 'Task', start: null, end: null }]}
+      />,
+    )
+    const separator = screen.getByRole('separator')
+    expect(separator).toHaveAttribute('aria-disabled', 'true')
+    fireEvent.keyDown(separator, { key: 'ArrowRight' })
+    fireEvent.pointerDown(separator, { pointerId: 1, clientX: 100 })
+    fireEvent.pointerUp(separator, { pointerId: 1, clientX: 180 })
+    expect(onLabelWidthChange).not.toHaveBeenCalled()
+  })
   it('groups the axis by year and month across a year boundary', () => {
     render(
       <Timeline start="2026-12-28" end="2027-01-05" rows={[]} locale="ja-JP" />,
@@ -149,12 +235,15 @@ describe('Timeline', () => {
     )
     rerender(<Timeline {...props} />)
     const viewport = screen.getByRole('region')
-    expect(observers.at(-1)?.target).toBe(viewport)
+    const viewportObserver = observers.findLast(
+      (observer) => observer.target === viewport,
+    )
+    expect(viewportObserver).toBeDefined()
     Object.defineProperty(viewport, 'clientWidth', {
       configurable: true,
       value: 1440,
     })
-    act(() => observers.at(-1)?.resize())
+    act(() => viewportObserver?.resize())
     const [left, right] = screen.getAllByRole('button', { name: /期間変更/ })
     fireEvent.pointerDown(right, { pointerId: 1, clientX: 100 })
     fireEvent.pointerUp(right, { pointerId: 1, clientX: 180 })
@@ -197,7 +286,9 @@ describe('Timeline', () => {
       configurable: true,
       value: 1000,
     })
-    act(() => observers.at(-1)?.resize())
+    act(() =>
+      observers.findLast((observer) => observer.target === viewport)?.resize(),
+    )
     let pointerId = 0
     for (const target of [
       ...screen.getAllByRole('button', { name: /期間変更/ }),
