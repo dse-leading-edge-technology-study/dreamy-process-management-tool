@@ -33,7 +33,10 @@ test('compact Gantt density shows twelve rows at 1440x700', async ({ page }) => 
     const axis = viewport?.querySelector<HTMLElement>('[class*="axis"]')
     if (!viewport || !axis) return 0
     const top = axis.getBoundingClientRect().bottom
-    const bottom = viewport.getBoundingClientRect().bottom
+    const bottom = Math.min(
+      viewport.getBoundingClientRect().bottom,
+      window.innerHeight,
+    )
     return [
       ...viewport.querySelectorAll<HTMLElement>('[data-selected]'),
     ].filter((row) => {
