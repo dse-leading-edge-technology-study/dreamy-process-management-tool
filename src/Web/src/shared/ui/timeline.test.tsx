@@ -540,7 +540,7 @@ describe('Timeline', () => {
     expect(screen.getByTitle('2026-11-06')).not.toHaveStyle({ fontSize: '0px' })
     for (const date of ['2026-11-07', '2026-11-08', '2026-11-10']) {
       const holiday = screen.getByTitle(date)
-      expect(holiday).toHaveTextContent(date.slice(5))
+      expect(holiday).toHaveTextContent(String(Number(date.slice(8))))
       expect(holiday).toHaveStyle({ fontSize: '0px' })
     }
     expect(screen.getByTitle('2026-11-09')).not.toHaveStyle({ fontSize: '0px' })

@@ -18,6 +18,8 @@ import {
 } from '../lib/dateOnly'
 import { getLocale, useTranslation } from '../i18n'
 import { Button } from './Button'
+import { SelectField } from './Fields'
+import { axisPeriods, weekLabel, type WeekLabelMode } from './timelineAxis'
 import styles from './timeline.module.css'
 
 export type TimelineScale = 'day' | 'week' | 'month'
@@ -106,9 +108,13 @@ export function Timeline({
   const activeGesture = useRef<(() => void) | null>(null)
   const [gesturePreview, setGesturePreview] =
     useState<TimelineGesturePreview | null>(null)
+  const [weekLabelMode, setWeekLabelMode] = useState<WeekLabelMode>('start')
+  const [viewportWidth, setViewportWidth] = useState(0)
   const length = daysBetween(start, end) + 1
+  const headerHeight = scale === 'month' ? 56 : 84
   const dayWidth = scale === 'day' ? 36 : scale === 'week' ? 18 : 8
   const holidaySet = new Set(holidays)
+  const holidayKey = holidays.join(',')
   const days = Array.from({ length: Math.max(0, length) }, (_, index) => {
     const date = addDays(start, index)
     const weekday = toUTCDate(date).getUTCDay()
@@ -117,9 +123,26 @@ export function Timeline({
       holiday: holidaySet.has(date) || weekday === 0 || weekday === 6,
     }
   })
+  const dates = days.map((day) => day.date)
+  const years = axisPeriods(dates, 'year', weekStartsOn)
+  const months = axisPeriods(dates, 'month', weekStartsOn)
+  const weeks = axisPeriods(dates, 'week', weekStartsOn)
   const widths = days.map((day) =>
     day.holiday && compressHolidays ? 6 : dayWidth,
   )
+  if (scale === 'month') {
+    for (const month of months) {
+      const periodWidth = widths
+        .slice(month.startIndex, month.endIndex)
+        .reduce((sum, value) => sum + value, 0)
+      const factor = Math.max(1, 90 / periodWidth)
+      for (let index = month.startIndex; index < month.endIndex; index++)
+        widths[index] *= factor
+    }
+    const total = widths.reduce((sum, value) => sum + value, 0)
+    const factor = total ? Math.max(1, (viewportWidth - 240) / total) : 1
+    widths.forEach((value, index) => (widths[index] = value * factor))
+  }
   const offsets = [0]
   widths.forEach((width) => offsets.push(offsets[offsets.length - 1] + width))
   const width = offsets[offsets.length - 1]
@@ -128,7 +151,7 @@ export function Timeline({
     getScrollElement: () => container.current,
     estimateSize: () => 40,
     overscan: 8,
-    scrollMargin: 40,
+    scrollMargin: headerHeight,
     initialRect: { width: 1000, height },
   })
   const axisVirtualizer = useVirtualizer({
@@ -144,6 +167,19 @@ export function Timeline({
   const visibleEnd =
     rowVirtualizer.range?.endIndex ??
     Math.min(rows.length - 1, Math.ceil(height / 40) - 1)
+  useEffect(() => {
+    const element = container.current
+    if (!element) return
+    const observer = new ResizeObserver(() =>
+      setViewportWidth(element.clientWidth),
+    )
+    setViewportWidth(element.clientWidth)
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
+  useEffect(() => {
+    axisVirtualizer.measure()
+  }, [axisVirtualizer, scale, compressHolidays, viewportWidth, start, end, holidayKey])
   useEffect(() => {
     if (rows.length) onVisibleRangeChange?.(visibleStart, visibleEnd)
   }, [visibleStart, visibleEnd, rows.length, onVisibleRangeChange])
@@ -271,7 +307,7 @@ export function Timeline({
       className={styles.viewport}
       // Shrink to the rows so short plans do not leave a large blank area.
       style={{
-        height: Math.min(height, 40 + rowVirtualizer.getTotalSize() + 18),
+        height: Math.min(height, headerHeight + rowVirtualizer.getTotalSize() + 18),
       }}
       role="region"
       aria-label={t('timeline')}
@@ -284,19 +320,76 @@ export function Timeline({
       }
     >
       <div style={{ width: width + 240, minWidth: '100%' }}>
-        <div className={styles.axis}>
-          <div className={styles.corner}>{t('timeline')}</div>
+        <div className={styles.axis} style={{ height: headerHeight }}>
+          <div className={styles.corner}>
+            {t('timeline')}
+            {scale === 'week' && (
+              <SelectField
+                native
+                label={t('weekDisplay')}
+                value={weekLabelMode}
+                onChange={(value) => {
+                  if (value === 'start' || value === 'iso' || value === 'month')
+                    setWeekLabelMode(value)
+                }}
+                options={[
+                  { value: 'start', label: t('weekStartDate') },
+                  { value: 'iso', label: t('isoWeekNumber') },
+                  { value: 'month', label: t('monthWeekNumber') },
+                ]}
+              />
+            )}
+          </div>
           <div className={styles.axisDays} style={{ width }}>
-            {axisVirtualizer.getVirtualItems().map((item) => {
+            {[
+              { unit: 'year' as const, periods: years },
+              { unit: 'month' as const, periods: months },
+            ].map(({ unit, periods }, tier) => (
+              <div className={styles.axisTier} key={unit} style={{ top: tier * 28 }}>
+                {periods.map((period) => {
+                  const label = formatDateOnly(period.date, locale,
+                    unit === 'year' ? { year: 'numeric' } : { month: 'short' })
+                  return (
+                    <div
+                      className={styles.axisPeriod}
+                      key={period.date}
+                      style={{
+                        left: offsets[period.startIndex],
+                        width: offsets[period.endIndex] - offsets[period.startIndex],
+                      }}
+                      title={label}
+                    >
+                      <span className={styles.periodLabel}>{label}</span>
+                    </div>
+                  )
+                })}
+              </div>
+            ))}
+            {scale === 'week' && (
+              <div className={styles.axisTier} style={{ top: 56 }}>
+                {weeks.map((period) => {
+                  const week = weekLabel(period.date, weekLabelMode, locale, dateFormat, weekStartsOn)
+                  const label = weekLabelMode === 'start' ? week.label
+                    : weekLabelMode === 'iso' ? t('weekNumber', { number: week.number })
+                    : t('weekOfMonth', { month: week.month, number: week.number })
+                  return (
+                    <div
+                      className={styles.axisPeriod}
+                      key={period.date}
+                      style={{
+                        left: offsets[period.startIndex],
+                        width: offsets[period.endIndex] - offsets[period.startIndex],
+                      }}
+                      title={displayDate(period.date)}
+                    >
+                      <span className={styles.periodLabel}>{label}</span>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+            {scale === 'day' && axisVirtualizer.getVirtualItems().map((item) => {
               const day = days[item.index]
-              const previous = days[item.index - 1]
-              const showLabel =
-                scale === 'day' ||
-                (scale === 'week' &&
-                  toUTCDate(day.date).getUTCDay() === weekStartsOn) ||
-                (scale === 'month' &&
-                  (!previous ||
-                    previous.date.slice(0, 7) !== day.date.slice(0, 7)))
               return (
                 <div
                   className={styles.axisDay}
@@ -307,24 +400,14 @@ export function Timeline({
                     width: item.size,
                     // Keep the date in the tooltip and accessibility tree when the cell is too narrow.
                     fontSize:
-                      scale === 'day' && compressHolidays && day.holiday
+                      compressHolidays && day.holiday
                         ? 0
                         : undefined,
                   }}
                   title={displayDate(day.date)}
                 >
-                  {showLabel &&
-                    (dateFormat && scale !== 'month'
-                      ? formatPreferenceDate(day.date, dateFormat, {
-                          includeYear: false,
-                        })
-                      : formatDateOnly(
-                          day.date,
-                          locale,
-                          scale === 'month'
-                            ? { month: 'short', year: 'numeric' }
-                            : { month: 'numeric', day: 'numeric' },
-                        ))}
+                  <span>{Number(day.date.slice(8))}</span>
+                  <span>{formatDateOnly(day.date, locale, { weekday: 'short' })}</span>
                 </div>
               )
             })}
@@ -369,7 +452,7 @@ export function Timeline({
                 data-selected={selected}
                 data-group={row.group}
                 style={{
-                  top: item.start - 40,
+                  top: item.start - headerHeight,
                   height: item.size,
                   width: width + 240,
                 }}
