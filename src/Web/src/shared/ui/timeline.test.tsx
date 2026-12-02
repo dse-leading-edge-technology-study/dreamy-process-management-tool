@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { Timeline } from './Timeline'
+import styles from './timeline.module.css'
 
 describe('Timeline', () => {
   it('explains unavailable resize actions without presenting inert row links', async () => {
@@ -51,6 +52,29 @@ describe('Timeline', () => {
     )
     expect(screen.getByText('Unscheduled')).toBeVisible()
     expect(screen.getByRole('img', { name: /Review/ })).toBeVisible()
+  })
+  it('activates the blank track without treating its checkbox as an edit target', async () => {
+    const row = { id: '1', label: 'Task', start: null, end: null }
+    const activate = vi.fn()
+    const edit = vi.fn()
+    const { container } = render(
+      <Timeline
+        start="2026-11-01"
+        end="2026-11-30"
+        rows={[row]}
+        selectedIds={[]}
+        onSelectionChange={vi.fn()}
+        onRowActivate={activate}
+        onRowDoubleClick={edit}
+      />,
+    )
+    await userEvent.dblClick(screen.getByRole('checkbox'))
+    expect(activate).not.toHaveBeenCalled()
+    expect(edit).not.toHaveBeenCalled()
+    const track = container.querySelector(`.${styles.track}`)
+    expect(track).not.toBeNull()
+    if (track) fireEvent.click(track)
+    expect(activate).toHaveBeenCalledExactlyOnceWith(row)
   })
   it('selects and proposes keyboard moves and endpoint edits without mutating rows', async () => {
     const row = {
