@@ -33,7 +33,10 @@ function renderPage(
 }
 describe('job controls', () => {
   it('opens an authorized related document from jobId and closes without reopening on filter', async () => {
-    const api = createStubApi({ databaseName: crypto.randomUUID() })
+    const api = createStubApi({
+      databaseName: crypto.randomUUID(),
+      scenario: { attachmentScan: 'pending' },
+    })
     clients.push(api)
     await api.savePreferences({
       ...(await api.getPreferences()),
@@ -180,11 +183,15 @@ describe('job controls', () => {
       'process-1',
     )
     await user.type(
-      screen.getByLabelText('開始日', { selector: 'input[placeholder="yyyy-MM-dd"]' }),
+      screen.getByLabelText('開始日', {
+        selector: 'input[placeholder="yyyy-MM-dd"]',
+      }),
       '2026-11-01',
     )
     await user.type(
-      screen.getByLabelText('終了日', { selector: 'input[placeholder="yyyy-MM-dd"]' }),
+      screen.getByLabelText('終了日', {
+        selector: 'input[placeholder="yyyy-MM-dd"]',
+      }),
       '2026-12-31',
     )
     await user.click(screen.getByRole('button', { name: /状態$/ }))
