@@ -1590,11 +1590,14 @@ describe('persistent workspace adapter', () => {
       resource: 'projects',
       entity: project,
     })
+    const legacyPreferences = Object.fromEntries(
+      Object.entries(defaultPreferences).filter(([key]) => key !== 'density'),
+    )
     await old.table('metadata').bulkPut([
       { key: 'initialized', value: true },
       { key: 'schemaVersion', value: 1 },
       { key: 'session', value: true },
-      { key: 'preferences', value: defaultPreferences },
+      { key: 'preferences', value: legacyPreferences },
     ])
     old.close()
     const migrated = client(name)
@@ -1604,6 +1607,9 @@ describe('persistent workspace adapter', () => {
     expect(
       (await migrated.getProcessMetadata(project.id)).processTypes,
     ).not.toHaveLength(0)
+    expect(await migrated.getPreferences()).toMatchObject({
+      density: 'compact',
+    })
     expect((await migrated.list('projects')).items).toHaveLength(1)
     expect((await migrated.list('processes')).items).toHaveLength(0)
     expect((await migrated.list('jobs')).items).toHaveLength(0)

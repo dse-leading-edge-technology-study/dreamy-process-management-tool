@@ -26,6 +26,30 @@ afterEach(async () => {
   for (const client of clients.splice(0)) await client.dispose()
 })
 describe('settings persistence', () => {
+  it('defaults to compact density and persists a standard density selection', async () => {
+    const api = createStubApi({ databaseName: crypto.randomUUID() })
+    clients.push(api)
+    render(
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <ApiProvider api={api}>
+          <ThemeProvider>
+            <SettingsRoute />
+          </ThemeProvider>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    const density = await screen.findByLabelText('表示密度')
+    expect(density).toHaveValue('compact')
+    await userEvent.selectOptions(density, 'standard')
+    await userEvent.click(screen.getByRole('button', { name: '保存' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('保存しました')
+    expect(await api.getPreferences()).toMatchObject({ density: 'standard' })
+  })
+
   it('saves language and theme, applies both, persists reload and cancel leaves stored preferences intact', async () => {
     registerNamespace(namespace, { ja, en })
     const name = crypto.randomUUID()
