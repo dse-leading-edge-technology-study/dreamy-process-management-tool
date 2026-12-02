@@ -70,6 +70,90 @@ describe('alerts controls', () => {
       expect.anything(),
     )
   })
+  it('keeps filters cleared when reset happens before the keyword debounce fires', async () => {
+    const api = createStubApi({ databaseName: crypto.randomUUID() })
+    clients.push(api)
+    const list = vi.spyOn(api, 'list')
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ApiProvider api={api}>
+          <MemoryRouter>
+            <AlertsPage />
+          </MemoryRouter>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    const user = userEvent.setup()
+    await user.type(screen.getByLabelText('検索'), 'progress')
+    await user.click(screen.getByRole('button', { name: '条件を解除' }))
+    list.mockClear()
+    await new Promise((resolve) => setTimeout(resolve, 450))
+    expect(screen.getByLabelText('検索')).toHaveValue('')
+    expect(list).not.toHaveBeenCalledWith(
+      'alerts',
+      expect.objectContaining({ search: 'progress' }),
+      expect.anything(),
+    )
+  })
+  it('selects same-named processes by id using project and deleted state', async () => {
+    const api = createStubApi({ databaseName: crypto.randomUUID() })
+    clients.push(api)
+    const first = (await api.list('processes')).items[0]
+    const twin = {
+      ...first,
+      id: 'twin-process',
+      projectId: 'project-2',
+      deletedAt: '2026-01-01T00:00:00.000Z',
+    }
+    const original = api.list.bind(api)
+    const list = vi
+      .spyOn(api, 'list')
+      .mockImplementation((resource, query, signal) =>
+        resource === 'processes'
+          ? Promise.resolve({
+              items: [first, twin],
+              nextCursor: null,
+              total: 2,
+            } as Awaited<ReturnType<typeof api.list>>)
+          : original(resource, query, signal),
+      )
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ApiProvider api={api}>
+          <MemoryRouter>
+            <AlertsPage />
+          </MemoryRouter>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: '詳細条件' }))
+    let values: string[] = []
+    await waitFor(() => {
+      values = [
+        ...document.querySelectorAll<HTMLOptionElement>(
+          '#alert-process-options option',
+        ),
+      ].map((option) => option.value)
+      expect(values).toHaveLength(2)
+      expect(values.join()).not.toContain('project-2')
+    })
+    expect(new Set(values).size).toBe(2)
+    const deleted = values.find((value) => value.includes('削除済み'))!
+    expect(deleted).toBeTruthy()
+    await user.click(screen.getByLabelText('対象工程'))
+    await user.paste(deleted)
+    await user.click(screen.getByRole('button', { name: '絞り込む' }))
+    expect(list).toHaveBeenCalledWith(
+      'alerts',
+      expect.objectContaining({
+        conditions: expect.arrayContaining([
+          { field: 'processId', operator: 'eq', value: 'twin-process' },
+        ]),
+      }),
+      expect.anything(),
+    )
+  })
   it('offers configured warning families from authorized master metadata', async () => {
     const api = createStubApi({ databaseName: crypto.randomUUID() })
     clients.push(api)

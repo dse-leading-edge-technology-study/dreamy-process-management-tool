@@ -77,6 +77,11 @@ export default function AlertsPage() {
     queryFn: ({ signal }) =>
       collectAll(api, 'processes', { includeDeleted: true }, signal),
   })
+  const projects = useQuery({
+    queryKey: ['workspace', 'alert-projects'],
+    queryFn: ({ signal }) =>
+      collectAll(api, 'projects', { includeDeleted: true }, signal),
+  })
   const session = useSession()
   const userNames = new Map(
     (definitions.data ?? [])
@@ -123,23 +128,54 @@ export default function AlertsPage() {
       ),
     )
   }
-  const applyKeyword = useDebouncedCallback(
+  const [applyKeyword, cancelKeyword] = useDebouncedCallback(
     (value: string) => applyParams({ q: value }),
     300,
   )
-  const processLabel = (id: string | undefined) => {
-    const process = processes.data?.items.find((row) => row.id === id)
-    return process
-      ? `${process.code} — ${process.names[locale] || process.name}`
-      : ''
+  const processById = new Map(
+    (processes.data?.items ?? []).map((process) => [process.id, process]),
+  )
+  const projectCodes = new Map(
+    (projects.data?.items ?? []).map((project) => [project.id, project.code]),
+  )
+  const processItems = processes.data?.items ?? []
+  const baseLabels = new Map(
+    processItems.map((process) => [
+      process.id,
+      `${process.code} — ${process.names[locale] || process.name}`,
+    ]),
+  )
+  const baseCounts = new Map<string, number>()
+  for (const label of baseLabels.values())
+    baseCounts.set(label, (baseCounts.get(label) ?? 0) + 1)
+  const detailed = new Map<string, string>()
+  for (const process of processItems) {
+    const base = baseLabels.get(process.id)!
+    detailed.set(
+      process.id,
+      baseCounts.get(base)! > 1
+        ? `${base} [${projectCodes.get(process.projectId) ?? process.projectId}${process.deletedAt ? `, ${t('deleted')}` : ''}]`
+        : base,
+    )
   }
+  const detailedCounts = new Map<string, number>()
+  for (const label of detailed.values())
+    detailedCounts.set(label, (detailedCounts.get(label) ?? 0) + 1)
+  const processLabels = new Map<string, string>()
+  const processIdByLabel = new Map<string, string>()
+  for (const process of processItems) {
+    const label = detailed.get(process.id)!
+    const unique =
+      detailedCounts.get(label)! > 1 ? `${label} #${process.id}` : label
+    processLabels.set(process.id, unique)
+    processIdByLabel.set(unique, process.id)
+  }
+  const processLabel = (id: string | undefined) =>
+    (id && processLabels.get(id)) || ''
   const [processText, setProcessText] = useState<string | null>(null)
   const changeProcess = (text: string) => {
     setProcessText(text)
-    const match = processes.data?.items.find(
-      (process) => processLabel(process.id) === text,
-    )
-    changeDraft('processId', match?.id ?? '')
+    changeDraft('processId', processIdByLabel.get(text) ?? '')
   }
   const options = (prefix: string, values: string[]) => [
     { value: '', label: t('all') },
@@ -195,6 +231,7 @@ export default function AlertsPage() {
             </Button>
             <Button
               onClick={() => {
+                cancelKeyword()
                 setDraft({})
                 setProcessText(null)
                 setParams({})
@@ -240,8 +277,11 @@ export default function AlertsPage() {
                 placeholder={t('targetPlaceholder')}
               />
               <datalist id="alert-process-options">
-                {processes.data?.items.map((process) => (
-                  <option key={process.id} value={processLabel(process.id)} />
+                {processItems.map((process) => (
+                  <option
+                    key={process.id}
+                    value={processLabels.get(process.id)}
+                  />
                 ))}
               </datalist>
               <Field
@@ -340,9 +380,8 @@ export default function AlertsPage() {
                     className={styles.link}
                     to={`/projects/${encodeURIComponent(alert.projectId)}/processes/${encodeURIComponent(alert.processId)}`}
                   >
-                    {processes.data?.items.find(
-                      (row) => row.id === alert.processId,
-                    )?.names[locale] ?? alert.processId}
+                    {processById.get(alert.processId)?.names[locale] ??
+                      alert.processId}
                   </Link>
                 ) : (
                   '—'

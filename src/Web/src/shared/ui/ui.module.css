@@ -342,6 +342,7 @@ textarea.input {
 }
 .tableFill {
   max-height: none;
+  flex-shrink: 0;
 }
 .table {
   width: 100%;

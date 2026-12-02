@@ -9,12 +9,14 @@ export function useDebouncedCallback<A extends unknown[]>(
   useEffect(() => {
     latest.current = callback
   })
-  useEffect(() => () => clearTimeout(timer.current), [])
-  return useCallback(
+  const cancel = useCallback(() => clearTimeout(timer.current), [])
+  useEffect(() => cancel, [cancel])
+  const schedule = useCallback(
     (...args: A) => {
       clearTimeout(timer.current)
       timer.current = setTimeout(() => latest.current(...args), delay)
     },
     [delay],
   )
+  return [schedule, cancel] as const
 }

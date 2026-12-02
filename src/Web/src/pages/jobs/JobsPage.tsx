@@ -206,7 +206,7 @@ export default function JobsPage() {
       else next.delete(key)
     setParams(next)
   }
-  const applyKeyword = useDebouncedCallback(
+  const [applyKeyword, cancelKeyword] = useDebouncedCallback(
     (value: string) => applyParams({ q: value }),
     300,
   )
@@ -324,6 +324,7 @@ export default function JobsPage() {
               </Button>
               <Button
                 onClick={() => {
+                  cancelKeyword()
                   setDraft({})
                   setParams({})
                   setCursors([])
