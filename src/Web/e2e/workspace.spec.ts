@@ -99,6 +99,19 @@ test('gantt names fit inside or outside bars and task pane width survives reload
   await page.screenshot({
     path: join(screenshotFolder, '04-columns-reloaded.png'),
   })
+  const nameFits = await timeline
+    .locator('[class*="labelColumns"] > span > button')
+    .first()
+    .evaluate((button) => {
+      button.textContent = '長い工程名'.repeat(40)
+      const cell = button.parentElement!.getBoundingClientRect()
+      const name = button.getBoundingClientRect()
+      return (
+        name.right <= cell.right + 0.5 &&
+        getComputedStyle(button).textOverflow === 'ellipsis'
+      )
+    })
+  expect(nameFits).toBe(true)
 })
 
 test('project navigation preserves the selected project and opens planning views', async ({
