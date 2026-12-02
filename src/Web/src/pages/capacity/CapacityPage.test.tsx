@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
 import { ApiProvider, type WorkspaceApi } from '../../shared/api'
@@ -20,7 +21,7 @@ describe('CapacityPage', () => {
         policy: {
           warningThreshold: 90,
           overloadThreshold: 100,
-          weekStartsOn: 1,
+          weekStartsOn: 0,
         },
         items: [
           {
@@ -40,6 +41,15 @@ describe('CapacityPage', () => {
             remaining: 8,
             unit: 'h',
             processIds: [],
+          },
+          {
+            resourceId: 'r2',
+            date: '2026-11-27',
+            capacity: 2,
+            demand: 3,
+            remaining: -1,
+            unit: 'h',
+            processIds: ['p1'],
           },
         ],
       })
@@ -64,6 +74,13 @@ describe('CapacityPage', () => {
                     parentId: null,
                     name: 'Design',
                     names: { ja: '設計', en: 'Design' },
+                    unit: 'h',
+                  },
+                  {
+                    id: 'r2',
+                    parentId: 'r1',
+                    name: 'Team',
+                    names: { ja: '設計班', en: 'Team' },
                     unit: 'h',
                   },
                 ]
@@ -136,6 +153,47 @@ describe('CapacityPage', () => {
       await act(async () => {
         await i18n.changeLanguage('ja')
       })
+      if (demand !== null) {
+        const user = userEvent.setup()
+        const branch = screen.getByRole('button', { name: '設計' })
+        expect(branch).toHaveAttribute('aria-expanded', 'false')
+        await user.click(branch)
+        const overload = screen.getByRole('button', {
+          name: /設計班.*150%.*過負荷/,
+        })
+        await user.click(overload)
+        expect(
+          screen.getByText('寄与工程数').nextElementSibling,
+        ).toHaveTextContent('1')
+        await user.click(screen.getByRole('button', { name: '閉じる' }))
+        await waitFor(() => expect(overload).toHaveFocus())
+        await user.click(branch)
+        expect(
+          screen.queryByRole('button', { name: /設計班.*150%/ }),
+        ).not.toBeInTheDocument()
+        await user.click(screen.getByRole('button', { name: /粒度/ }))
+        await user.click(await screen.findByRole('option', { name: '週' }))
+        expect(
+          screen.getByRole('button', {
+            name: /設計.*2026-11-26.*2026-11-28.*50%/,
+          }),
+        ).toBeVisible()
+        await user.click(screen.getByRole('button', { name: /粒度/ }))
+        await user.click(await screen.findByRole('option', { name: '月' }))
+        expect(
+          screen.getByRole('button', {
+            name: /設計.*2026-11-26.*2026-11-28.*50%/,
+          }),
+        ).toBeVisible()
+        const end = screen.getByLabelText('完了日')
+        fireEvent.change(end, { target: { value: '2026-11-25' } })
+        expect(
+          screen.getByText('完了日は開始日以降にしてください'),
+        ).toBeVisible()
+        fireEvent.change(end, { target: { value: '' } })
+        expect(screen.getByText('日付を入力してください')).toBeVisible()
+        expect(getCapacity).toHaveBeenCalledTimes(2)
+      }
     },
   )
 })

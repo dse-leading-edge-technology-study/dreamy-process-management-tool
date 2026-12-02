@@ -1,11 +1,14 @@
-import { addDays, toUTCDate } from '../../shared/lib/dateOnly'
+import { addDays, dateOnly, toUTCDate } from '../../shared/lib/dateOnly'
 import type { CapacityRow } from '../../shared/api'
 
 export function capacityStatus(
   capacity: number | null,
   demand: number | null,
   policy?: { warningThreshold: number; overloadThreshold: number },
-): { status: string; ratio: number | null } {
+): {
+  status: 'unknown' | 'no-capacity' | 'normal' | 'warning' | 'overload'
+  ratio: number | null
+} {
   if (capacity === null || demand === null)
     return { status: 'unknown', ratio: null }
   if (capacity === 0)
@@ -24,6 +27,44 @@ export function capacityStatus(
 }
 
 type CapacityInput = Omit<CapacityRow, 'remaining'>
+type Scale = 'day' | 'week' | 'month'
+
+export function initialCapacityPeriod(
+  project: { startDate: string; endDate: string },
+  today: string,
+) {
+  try {
+    const startDate = dateOnly(project.startDate)
+    const endDate = dateOnly(project.endDate)
+    if (startDate <= endDate) return { startDate, endDate }
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error
+  }
+  return { startDate: today, endDate: addDays(today, 27) }
+}
+
+export function capacityPeriodStart(
+  date: string,
+  scale: Scale,
+  weekStartsOn: 0 | 1,
+) {
+  if (scale === 'month') return `${date.slice(0, 7)}-01`
+  if (scale === 'week') {
+    return addDays(
+      date,
+      -((toUTCDate(date).getUTCDay() - weekStartsOn + 7) % 7),
+    )
+  }
+  return date
+}
+
+export function nextCapacityPeriod(date: string, scale: Scale) {
+  if (scale !== 'month') return addDays(date, scale === 'week' ? 7 : 1)
+  const next = toUTCDate(date)
+  next.setUTCMonth(next.getUTCMonth() + 1)
+  return next.toISOString().slice(0, 10)
+}
+
 export function resourceScope(
   resources: readonly { id: string; parentId: string | null }[],
   id: string,
@@ -42,7 +83,7 @@ export function resourceScope(
 
 export function groupCapacity(
   rows: readonly CapacityInput[],
-  scale: 'day' | 'week' | 'month',
+  scale: Scale,
   filters: { resourceId?: string; startDate?: string; endDate?: string },
   weekStartsOn: 0 | 1 = 1,
 ): CapacityInput[] {
@@ -54,15 +95,7 @@ export function groupCapacity(
       (filters.endDate && row.date > filters.endDate)
     )
       continue
-    const date =
-      scale === 'day'
-        ? row.date
-        : scale === 'month'
-          ? `${row.date.slice(0, 7)}-01`
-          : addDays(
-              row.date,
-              -((toUTCDate(row.date).getUTCDay() - weekStartsOn + 7) % 7),
-            )
+    const date = capacityPeriodStart(row.date, scale, weekStartsOn)
     const key = JSON.stringify([row.resourceId, row.unit, date])
     const prior = groups.get(key)
     if (!prior)

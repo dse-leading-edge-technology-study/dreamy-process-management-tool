@@ -951,6 +951,23 @@ describe('persistent workspace adapter', () => {
     })
     expect(unknown.items[0]).toMatchObject({ capacity: null, remaining: null })
   })
+  it('counts seeded resource assignments within the project period', async () => {
+    const api = client()
+    const project = await api.get('projects', 'project-1')
+    const { items } = await api.getCapacity(project.id, {
+      startDate: project.startDate,
+      endDate: project.endDate,
+    })
+    expect(items).toContainEqual(
+      expect.objectContaining({
+        resourceId: 'resource-1',
+        date: '2026-11-16',
+        capacity: 8,
+        demand: 8,
+        processIds: ['process-1-4'],
+      }),
+    )
+  })
   it('surfaces database initialization failure without changing to memory', async () => {
     vi.spyOn(WorkspaceDatabase.prototype, 'open').mockRejectedValue(
       new Error('Blocked'),

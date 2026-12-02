@@ -1,254 +1,182 @@
-import { useState } from 'react'
+import { useState, type CSSProperties } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate, useParams } from 'react-router-dom'
 import {
   useApi,
-  useCollection,
+  useCollectionPages,
+  useEntity,
   useSession,
-  type CapacityResult,
   type Resource,
 } from '../../shared/api'
 import { useTranslation } from '../../shared/i18n'
 import { useDisplayPreferences } from '../../shared/hooks'
+import { addDays, toDateOnly } from '../../shared/lib/dateOnly'
 import {
   Button,
   Card,
   DataTable,
   Drawer,
+  EmptyState,
   ErrorState,
   Field,
   PageHeader,
   SelectField,
   StatusBadge,
+  Timeline,
   Toolbar,
 } from '../../shared/ui'
 import {
+  capacityPeriodStart,
   capacityStatus,
   groupCapacity,
+  initialCapacityPeriod,
+  nextCapacityPeriod,
   resourceScope,
 } from '../../features/capacity/capacity'
 import styles from './capacity.module.css'
 
 type SummaryRow = ReturnType<typeof groupCapacity>[number]
-function ResourceBranch({
-  resource,
-  resources,
-  rows,
-  expanded,
-  toggle,
-  showContributions,
-  policy,
-  display,
-  depth = 0,
-}: {
-  resource: Resource
-  resources: Resource[]
-  rows: SummaryRow[]
-  expanded: string[]
-  toggle: (id: string) => void
-  showContributions: (row: SummaryRow) => void
-  policy: CapacityResult['policy']
-  display: ReturnType<typeof useDisplayPreferences>
-  depth?: number
-}) {
-  const { t, i18n } = useTranslation('capacity')
-  const children = resources.filter((item) => item.parentId === resource.id)
-  const ownRows = rows.filter((row) => row.resourceId === resource.id)
-  const open = expanded.includes(resource.id)
-  const number = (value: number | null) =>
-    value === null
-      ? '—'
-      : display.formatNumber(value, { maximumFractionDigits: 2 })
-  return (
-    <section
-      className={styles.branch}
-      style={{ marginInlineStart: depth ? 16 : 0 }}
-    >
-      <header className={styles.branchHeader}>
-        {children.length > 0 ? (
-          <Button
-            size="sm"
-            variant="ghost"
-            aria-expanded={open}
-            onClick={() => toggle(resource.id)}
-          >
-            {open ? '−' : '+'}{' '}
-            {resource.names?.[i18n.resolvedLanguage === 'en' ? 'en' : 'ja'] ||
-              resource.name}
-          </Button>
-        ) : (
-          <h2>
-            {resource.names?.[i18n.resolvedLanguage === 'en' ? 'en' : 'ja'] ||
-              resource.name}
-          </h2>
-        )}
-      </header>
-      {ownRows.length > 0 && (
-        <DataTable
-          rows={ownRows}
-          rowKey={(row) => `${row.resourceId}:${row.date}:${row.unit}`}
-          columns={[
-            {
-              key: 'date',
-              label: t('period'),
-              render: (row) => display.formatDate(row.date),
-            },
-            { key: 'unit', label: t('unit') },
-            {
-              key: 'capacity',
-              label: t('capacity'),
-              render: (row) => number(row.capacity),
-            },
-            {
-              key: 'demand',
-              label: t('demand'),
-              render: (row) => number(row.demand),
-            },
-            {
-              key: 'remaining',
-              label: t('remaining'),
-              render: (row) =>
-                number(
-                  row.capacity === null || row.demand === null
-                    ? null
-                    : row.capacity - row.demand,
-                ),
-            },
-            {
-              key: 'ratio',
-              label: t('ratio'),
-              render: (row) => {
-                const state = capacityStatus(row.capacity, row.demand, policy)
-                return (
-                  <StatusBadge
-                    status={
-                      state.status === 'no-capacity' ||
-                      state.status === 'overload'
-                        ? 'error'
-                        : state.status === 'warning'
-                          ? 'warning'
-                          : 'info'
-                    }
-                    label={
-                      state.ratio === null
-                        ? t(state.status)
-                        : `${number(state.ratio)}% · ${t(state.status)}`
-                    }
-                  />
-                )
-              },
-            },
-            {
-              key: 'exceeded',
-              label: t('exceeded'),
-              render: (row) =>
-                number(
-                  row.capacity === null || row.demand === null
-                    ? null
-                    : Math.max(0, row.demand - row.capacity),
-                ),
-            },
-            {
-              key: 'processIds',
-              label: t('contribution'),
-              render: (row) => (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => showContributions(row)}
-                  disabled={row.processIds.length === 0}
-                  disabledReason={t('common:disabledReasons.noContributions')}
-                >
-                  {t('contribution')} ({row.processIds.length})
-                </Button>
-              ),
-            },
-          ]}
-        />
-      )}
-      {open &&
-        children.map((child) => (
-          <ResourceBranch
-            key={child.id}
-            resource={child}
-            resources={resources}
-            rows={rows}
-            expanded={expanded}
-            toggle={toggle}
-            showContributions={showContributions}
-            policy={policy}
-            display={display}
-            depth={depth + 1}
-          />
-        ))}
-    </section>
-  )
+type Period = { startDate: string; endDate: string }
+type Contribution = { row: SummaryRow; period: Period; resource: string }
+const capacityStates = [
+  'normal',
+  'warning',
+  'overload',
+  'no-capacity',
+  'unknown',
+  'noData',
+] as const
+const statusMarks: Partial<Record<(typeof capacityStates)[number], string>> = {
+  'no-capacity': '!',
+  unknown: '?',
+  noData: '—',
 }
 
 export default function CapacityPage() {
   const { id = '' } = useParams()
-  const api = useApi(),
-    navigate = useNavigate()
+  return <ProjectCapacity key={id} id={id} />
+}
+
+function ProjectCapacity({ id }: { id: string }) {
+  const api = useApi()
+  const navigate = useNavigate()
   const { t, i18n } = useTranslation('capacity')
   const [scale, setScale] = useState<'day' | 'week' | 'month'>('day')
-  const [period, setPeriod] = useState({ startDate: '', endDate: '' })
+  const [editedPeriod, setEditedPeriod] = useState<Period | null>(null)
   const [resourceId, setResourceId] = useState('')
   const [expanded, setExpanded] = useState<string[]>([])
-  const [contribution, setContribution] = useState<SummaryRow | null>(null)
-  const resources = useCollection('resources')
-  const processes = useCollection('processes', { projectId: id })
+  const [contribution, setContribution] = useState<Contribution | null>(null)
+  const project = useEntity('projects', id)
+  const resources = useCollectionPages('resources')
+  const processes = useCollectionPages('processes', { projectId: id })
   const session = useSession()
   const display = useDisplayPreferences()
-  const invalidDates = Boolean(
-    period.startDate && period.endDate && period.endDate < period.startDate,
-  )
-  const filters = {
-    startDate: period.startDate || undefined,
-    endDate: period.endDate || undefined,
-  }
+  const period =
+    editedPeriod ??
+    (project.data
+      ? initialCapacityPeriod(
+          project.data,
+          toDateOnly(new Date(), display.timeZone),
+        )
+      : { startDate: '', endDate: '' })
+  const { startDate, endDate } = period
+  const completePeriod = Boolean(startDate && endDate)
+  const invalidDates = completePeriod && endDate < startDate
+  const canLoad = project.isSuccess && completePeriod && !invalidDates
   const query = useQuery({
-    queryKey: ['workspace', 'capacity', id, filters],
-    queryFn: ({ signal }) => api.getCapacity(id, filters, signal),
-    enabled: !invalidDates,
+    queryKey: ['workspace', 'capacity', id, period],
+    queryFn: ({ signal }) => api.getCapacity(id, period, signal),
+    enabled: canLoad,
   })
-  const activeResources = (resources.data?.items ?? []).filter(
+  const activeResources = (resources.data ?? []).filter(
     (resource) => resource.projectId == null || resource.projectId === id,
   )
-  const scope = resourceId
-    ? resourceScope(activeResources, resourceId)
-    : new Set(activeResources.map((resource) => resource.id))
+  const scope = resourceId ? resourceScope(activeResources, resourceId) : null
+  const weekStartsOn = query.data?.policy?.weekStartsOn ?? display.weekStartsOn
   const rows = groupCapacity(
-    (query.data?.items ?? []).filter((row) => scope.has(row.resourceId)),
+    (query.data?.items ?? []).filter(
+      (row) => !scope || scope.has(row.resourceId),
+    ),
     scale,
-    filters,
-    query.data?.policy?.weekStartsOn,
+    period,
+    weekStartsOn,
   )
-  const visibleIds = new Set(rows.map((row) => row.resourceId))
-  for (const resourceKey of [...visibleIds]) {
-    let parent = activeResources.find(
-      (resource) => resource.id === resourceKey,
-    )?.parentId
-    const visited = new Set<string>()
-    while (parent && !visited.has(parent)) {
-      visited.add(parent)
+  const resourcesById = new Map(
+    activeResources.map((resource) => [resource.id, resource]),
+  )
+  const cellsByResource = new Map<string, Map<string, SummaryRow[]>>()
+  for (const row of rows) {
+    let cells = cellsByResource.get(row.resourceId)
+    if (!cells) {
+      cells = new Map()
+      cellsByResource.set(row.resourceId, cells)
+    }
+    const bucket = cells.get(row.date)
+    if (bucket) bucket.push(row)
+    else cells.set(row.date, [row])
+  }
+  const visibleIds = new Set(cellsByResource.keys())
+  for (const id of cellsByResource.keys()) {
+    let parent = resourcesById.get(id)?.parentId
+    while (parent && !visibleIds.has(parent)) {
       visibleIds.add(parent)
-      parent = activeResources.find(
-        (resource) => resource.id === parent,
-      )?.parentId
+      parent = resourcesById.get(parent)?.parentId
     }
   }
-  const allowedResources = activeResources.filter((resource) =>
-    visibleIds.has(resource.id),
-  )
-  const roots = allowedResources.filter(
-    (resource) => !resource.parentId || !visibleIds.has(resource.parentId),
-  )
-  const localeName = (resource: {
-    names: { ja: string; en: string }
-    name: string
-  }) =>
-    resource.names[i18n.resolvedLanguage === 'en' ? 'en' : 'ja'] ||
-    resource.name
+  const childrenByParent = new Map<string | null, Resource[]>()
+  for (const resource of activeResources) {
+    if (!visibleIds.has(resource.id)) continue
+    const parent =
+      resource.parentId && resourcesById.has(resource.parentId)
+        ? resource.parentId
+        : null
+    const children = childrenByParent.get(parent)
+    if (children) children.push(resource)
+    else childrenByParent.set(parent, [resource])
+  }
+  const localeName = (entity: Pick<Resource, 'name' | 'names'>) =>
+    entity.names?.[i18n.resolvedLanguage === 'en' ? 'en' : 'ja'] || entity.name
+  const branch = (
+    parent: string | null,
+    depth: number,
+  ): {
+    id: string
+    label: string
+    depth: number
+    start: null
+    end: null
+  }[] =>
+    (childrenByParent.get(parent) ?? []).flatMap((resource) => [
+      {
+        id: resource.id,
+        label: localeName(resource),
+        depth,
+        start: null,
+        end: null,
+      },
+      ...(expanded.includes(resource.id) ? branch(resource.id, depth + 1) : []),
+    ])
+  const timelineRows = branch(null, 0)
+  const depths = new Map(timelineRows.map((row) => [row.id, row.depth]))
+  const number = (value: number | null) =>
+    value === null
+      ? '—'
+      : display.formatNumber(value, { maximumFractionDigits: 2 })
+  const periodLabel = ({ startDate, endDate }: Period) =>
+    startDate === endDate
+      ? display.formatDate(startDate)
+      : `${display.formatDate(startDate)} – ${display.formatDate(endDate)}`
+  const statusOf = (row: SummaryRow) =>
+    capacityStatus(row.capacity, row.demand, query.data?.policy)
+  const ratioLabel = (ratio: number | null) =>
+    ratio === null ? '—' : `${number(ratio)}%`
+  const selected = contribution?.row
+  const selectedStatus = selected && statusOf(selected)
+  const remaining =
+    selected?.capacity != null && selected.demand != null
+      ? selected.capacity - selected.demand
+      : null
+
   return (
     <div className={styles.page}>
       <PageHeader
@@ -262,8 +190,8 @@ export default function CapacityPage() {
             )}
             <Button
               onClick={() => void query.refetch()}
-              pending={query.isFetching}
-              disabled={invalidDates}
+              pending={query.isFetching || project.isPending}
+              disabled={!canLoad}
               disabledReason={t('common:disabledReasons.date')}
             >
               {t('refresh')}
@@ -288,7 +216,10 @@ export default function CapacityPage() {
           <SelectField
             label={t('scale')}
             value={scale}
-            onChange={(value) => setScale(value as typeof scale)}
+            onChange={(value) => {
+              if (value === 'day' || value === 'week' || value === 'month')
+                setScale(value)
+            }}
             options={(['day', 'week', 'month'] as const).map((value) => ({
               value,
               label: t(value),
@@ -297,61 +228,179 @@ export default function CapacityPage() {
           <Field
             label={t('startDate')}
             type="date"
-            value={period.startDate}
-            onChange={(startDate) => setPeriod({ ...period, startDate })}
+            value={startDate}
+            onChange={(startDate) => setEditedPeriod({ ...period, startDate })}
+            error={editedPeriod && !startDate ? t('requiredDate') : undefined}
           />
           <Field
             label={t('endDate')}
             type="date"
-            value={period.endDate}
-            onChange={(endDate) => setPeriod({ ...period, endDate })}
-            error={invalidDates ? t('invalidDates') : undefined}
+            value={endDate}
+            onChange={(endDate) => setEditedPeriod({ ...period, endDate })}
+            error={
+              invalidDates
+                ? t('invalidDates')
+                : editedPeriod && !endDate
+                  ? t('requiredDate')
+                  : undefined
+            }
           />
         </Toolbar>
       </Card>
-      {query.data?.calculatedAt && (
+      {canLoad && query.data?.calculatedAt && (
         <p className={styles.timestamp}>
           {t('calculatedAt')}: {display.formatDateTime(query.data.calculatedAt)}
         </p>
       )}
-      {(query.isPending || resources.isPending) && (
-        <p role="status">{t('loading')}</p>
-      )}
-      {(query.isError || resources.isError) && (
+      {!project.isError &&
+        !resources.isError &&
+        (project.isPending ||
+          resources.isPending ||
+          (canLoad && query.isPending)) && <p role="status">{t('loading')}</p>}
+      {(project.isError || resources.isError || (canLoad && query.isError)) && (
         <ErrorState
           onRetry={() => {
-            void query.refetch()
-            void resources.refetch()
+            if (project.isError) void project.refetch()
+            if (resources.isError) void resources.refetch()
+            if (canLoad && query.isError) void query.refetch()
           }}
         />
       )}
-      {query.data && (
+      {canLoad && query.data && resources.isSuccess && (
         <Card>
-          {roots.map((resource) => (
-            <ResourceBranch
-              key={resource.id}
-              resource={resource}
-              resources={allowedResources}
-              rows={rows}
-              expanded={expanded}
-              toggle={(resourceKey) =>
-                setExpanded((current) =>
-                  current.includes(resourceKey)
-                    ? current.filter((key) => key !== resourceKey)
-                    : [...current, resourceKey],
-                )
-              }
-              showContributions={setContribution}
-              policy={query.data.policy}
-              display={display}
-            />
-          ))}
-          {rows.length === 0 && (
-            <DataTable
-              rows={[]}
-              rowKey={() => ''}
-              columns={[{ key: 'resource', label: t('resource') }]}
-            />
+          {timelineRows.length === 0 ? (
+            <EmptyState />
+          ) : (
+            <>
+              <ul className={styles.legend} aria-label={t('legend')}>
+                {capacityStates.map((status) => (
+                  <li key={status} data-load={status}>
+                    {statusMarks[status] && (
+                      <strong aria-hidden="true">{statusMarks[status]} </strong>
+                    )}
+                    {t(status)}
+                  </li>
+                ))}
+              </ul>
+              <Timeline
+                rows={timelineRows}
+                regionLabel={t('title')}
+                start={startDate}
+                end={endDate}
+                scale={scale}
+                locale={display.locale}
+                dateFormat={display.dateFormat}
+                weekStartsOn={weekStartsOn}
+                allowIsoWeekLabels={weekStartsOn === 1}
+                labelColumns={[{ id: 'resource', label: t('resource') }]}
+                renderRowLabel={(row) => (
+                  <div
+                    className={styles.resource}
+                    style={{
+                      paddingInlineStart: (depths.get(row.id) ?? 0) * 16,
+                    }}
+                  >
+                    {childrenByParent.has(row.id) ? (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        aria-expanded={expanded.includes(row.id)}
+                        onClick={() =>
+                          setExpanded((current) =>
+                            current.includes(row.id)
+                              ? current.filter((key) => key !== row.id)
+                              : [...current, row.id],
+                          )
+                        }
+                      >
+                        <span aria-hidden="true">
+                          {expanded.includes(row.id) ? '−' : '+'}{' '}
+                        </span>
+                        {row.label}
+                      </Button>
+                    ) : (
+                      <span title={row.label}>{row.label}</span>
+                    )}
+                  </div>
+                )}
+                renderTrack={(row, { firstDate, lastDate, position }) => {
+                  const cells = cellsByResource.get(row.id)
+                  const result = []
+                  for (
+                    let date = capacityPeriodStart(
+                      firstDate,
+                      scale,
+                      weekStartsOn,
+                    );
+                    date <= lastDate;
+                  ) {
+                    const next = nextCapacityPeriod(date, scale)
+                    const from = date < startDate ? startDate : date
+                    const to = next > endDate ? endDate : addDays(next, -1)
+                    const cellPeriod = { startDate: from, endDate: to }
+                    const left = position(from)
+                    const width = position(addDays(to, 1)) - left
+                    const bucket = cells?.get(date)
+                    const label = `${row.label} · ${periodLabel(cellPeriod)}`
+                    result.push(
+                      <div
+                        key={date}
+                        className={styles.bucket}
+                        style={{ left, width }}
+                      >
+                        {bucket?.length ? (
+                          bucket.map((item) => {
+                            const { status, ratio } = statusOf(item)
+                            const value =
+                              ratio === null ? t(status) : ratioLabel(ratio)
+                            const accessibleLabel = `${label} · ${item.unit} · ${value}${ratio === null ? '' : ` · ${t(status)}`}`
+                            const tint =
+                              ratio === null
+                                ? 16
+                                : 8 + Math.min(150, Math.max(0, ratio)) * 0.19
+                            return (
+                              <button
+                                key={item.unit}
+                                type="button"
+                                data-load={status}
+                                className={styles.cell}
+                                style={
+                                  { '--load-tint': `${tint}%` } as CSSProperties
+                                }
+                                aria-label={accessibleLabel}
+                                title={accessibleLabel}
+                                onClick={() =>
+                                  setContribution({
+                                    row: item,
+                                    period: cellPeriod,
+                                    resource: row.label,
+                                  })
+                                }
+                              >
+                                {ratio !== null
+                                  ? value
+                                  : (statusMarks[status] ?? '·')}
+                              </button>
+                            )
+                          })
+                        ) : (
+                          <span
+                            className={styles.cell}
+                            data-load="noData"
+                            role="img"
+                            aria-label={`${label} · ${t('noData')}`}
+                          >
+                            {statusMarks.noData}
+                          </span>
+                        )}
+                      </div>,
+                    )
+                    date = next
+                  }
+                  return result
+                }}
+              />
+            </>
           )}
         </Card>
       )}
@@ -360,32 +409,64 @@ export default function CapacityPage() {
         open={contribution !== null}
         onClose={() => setContribution(null)}
       >
-        {processes.isError ? (
-          <ErrorState onRetry={() => void processes.refetch()} />
+        {contribution && selected && selectedStatus && (
+          <dl className={styles.details}>
+            {(
+              [
+                ['resource', contribution.resource],
+                ['period', periodLabel(contribution.period)],
+                ['unit', selected.unit],
+                ['capacity', number(selected.capacity)],
+                ['demand', number(selected.demand)],
+                ['remaining', number(remaining)],
+                ['ratio', ratioLabel(selectedStatus.ratio)],
+                ['status', t(selectedStatus.status)],
+                [
+                  'exceeded',
+                  number(remaining === null ? null : Math.max(0, -remaining)),
+                ],
+                ['count', number(selected.processIds.length)],
+              ] as const
+            ).map(([key, value]) => (
+              <div key={key}>
+                <dt>{t(key)}</dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+        {selected?.processIds.length ? (
+          processes.isError ? (
+            <ErrorState onRetry={() => void processes.refetch()} />
+          ) : processes.isPending ? (
+            <p role="status">{t('loading')}</p>
+          ) : (
+            <DataTable
+              rows={(processes.data ?? []).filter((process) =>
+                selected.processIds.includes(process.id),
+              )}
+              rowKey={(process) => process.id}
+              onRowClick={(process) =>
+                navigate(`/projects/${id}/processes/${process.id}`)
+              }
+              columns={[
+                { key: 'code', label: t('code') },
+                { key: 'name', label: t('name'), render: localeName },
+                {
+                  key: 'status',
+                  label: t('status'),
+                  render: (process) => (
+                    <StatusBadge
+                      status={process.status}
+                      label={t(`processStatuses.${process.status}`)}
+                    />
+                  ),
+                },
+              ]}
+            />
+          )
         ) : (
-          <DataTable
-            rows={(processes.data?.items ?? []).filter((process) =>
-              contribution?.processIds.includes(process.id),
-            )}
-            rowKey={(process) => process.id}
-            onRowClick={(process) =>
-              navigate(`/projects/${id}/processes/${process.id}`)
-            }
-            columns={[
-              { key: 'code', label: t('code') },
-              { key: 'name', label: t('name'), render: localeName },
-              {
-                key: 'status',
-                label: t('status'),
-                render: (process) => (
-                  <StatusBadge
-                    status={process.status}
-                    label={t(`processStatuses.${process.status}`)}
-                  />
-                ),
-              },
-            ]}
-          />
+          <EmptyState />
         )}
       </Drawer>
     </div>
