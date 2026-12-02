@@ -423,6 +423,66 @@ describe('job controls', () => {
       await waitFor(() => expect(dialog).toHaveTextContent(target.names.ja))
     },
   )
+  it('ignores an export that finishes after history changes the project', async () => {
+    const api = createStubApi({ databaseName: crypto.randomUUID() })
+    clients.push(api)
+    const createExport = api.createExport.bind(api)
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    const create = vi
+      .spyOn(api, 'createExport')
+      .mockImplementation(async (input) => {
+        await gate
+        return createExport(input)
+      })
+    function Back() {
+      const navigate = useNavigate()
+      return <button onClick={() => navigate(-1)}>history back</button>
+    }
+    render(
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <ApiProvider api={api}>
+          <MemoryRouter
+            initialEntries={[
+              '/jobs?projectId=project-2',
+              '/jobs?projectId=project-1',
+            ]}
+            initialIndex={1}
+          >
+            <Back />
+            <JobsPage />
+          </MemoryRouter>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: '出力条件' }))
+    await user.type(screen.getByLabelText('処理名'), 'late-export')
+    await user.click(screen.getByRole('button', { name: '出力を開始' }))
+    await waitFor(() => expect(create).toHaveBeenCalled())
+    fireEvent.click(
+      screen.getByRole('button', { name: 'history back', hidden: true }),
+    )
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument(),
+    )
+    release()
+    await waitFor(async () =>
+      expect(
+        (await api.list('jobs', { projectId: 'project-1' })).items.some(
+          (job) => job.name === 'late-export',
+        ),
+      ).toBe(true),
+    )
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    expect(
+      screen.queryByRole('heading', { name: '処理詳細' }),
+    ).not.toBeInTheDocument()
+  })
   it.each(['新規取込', '出力条件'])(
     'closes the %s dialog when history changes the project',
     async (opener) => {

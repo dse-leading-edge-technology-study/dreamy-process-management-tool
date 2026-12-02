@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import {
@@ -232,7 +232,12 @@ export default function JobsPage() {
   )
   useKeywordHistorySync(cancelKeyword, syncKeyword)
   const [importOpen, setImportOpen] = useState(false),
-    [exportOpen, setExportOpen] = useState(false)
+    [exportOpen, setExportOpen] = useState(false),
+    [dialogOwner, setDialogOwner] = useState(projectId)
+  const currentProjectId = useRef(projectId)
+  useEffect(() => {
+    currentProjectId.current = projectId
+  }, [projectId])
   const [selected, setSelected] = useState<{
     id: string
     kind: Job['kind']
@@ -281,7 +286,8 @@ export default function JobsPage() {
   const locale = i18n.resolvedLanguage === 'en' ? 'en' : 'ja'
   const time = (value: string | undefined | null) =>
     value ? display.formatDateTime(value) : '—'
-  const onCreated = (job: Job) => {
+  const onCreated = (job: Job, owner: string) => {
+    if (owner !== currentProjectId.current) return
     setImportOpen(false)
     setExportOpen(false)
     setSelected({ id: job.id, kind: job.kind })
@@ -297,14 +303,20 @@ export default function JobsPage() {
               variant="primary"
               disabled={session.data?.user?.roles.includes('guest')}
               disabledReason={t('common:disabledReasons.permission')}
-              onClick={() => setImportOpen(true)}
+              onClick={() => {
+                setDialogOwner(projectId)
+                setImportOpen(true)
+              }}
             >
               {t('newImport')}
             </Button>
             <Button
               disabled={session.data?.user?.roles.includes('guest')}
               disabledReason={t('common:disabledReasons.permission')}
-              onClick={() => setExportOpen(true)}
+              onClick={() => {
+                setDialogOwner(projectId)
+                setExportOpen(true)
+              }}
             >
               {t('exportConditions')}
             </Button>
@@ -563,14 +575,14 @@ export default function JobsPage() {
           open
           projectId={params.get('projectId') ?? ''}
           onClose={() => setImportOpen(false)}
-          onValidated={onCreated}
+          onValidated={(job) => onCreated(job, dialogOwner)}
         />
       )}
       {exportOpen && (
         <ExportDialog
           projectId={params.get('projectId') ?? ''}
           onClose={() => setExportOpen(false)}
-          onCreated={onCreated}
+          onCreated={(job) => onCreated(job, dialogOwner)}
         />
       )}
       {activeJob &&
