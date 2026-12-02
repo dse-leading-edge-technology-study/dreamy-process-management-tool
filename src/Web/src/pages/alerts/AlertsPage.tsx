@@ -1,10 +1,14 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useApi, useCollection, useSession } from '../../shared/api'
 import type { Alert } from '../../shared/api'
 import { registerNamespace, useTranslation } from '../../shared/i18n'
-import { useDebouncedCallback, useDisplayPreferences } from '../../shared/hooks'
+import {
+  useDebouncedCallback,
+  useDisplayPreferences,
+  useKeywordHistorySync,
+} from '../../shared/hooks'
 import {
   Button,
   Card,
@@ -129,22 +133,15 @@ export default function AlertsPage() {
       ),
     )
   }
-  const appliedKeyword = useRef(params.get('q') ?? '')
   const [applyKeyword, cancelKeyword] = useDebouncedCallback(
-    (value: string) => {
-      appliedKeyword.current = value
-      applyParams({ q: value })
-    },
+    (value: string) => applyParams({ q: value }),
     300,
   )
-  const urlKeyword = params.get('q') ?? ''
-  // Back/forward changes q from outside; drop a pending edit and follow the URL.
-  useEffect(() => {
-    if (urlKeyword === appliedKeyword.current) return
-    appliedKeyword.current = urlKeyword
-    cancelKeyword()
-    setDraft((current) => ({ ...current, q: urlKeyword }))
-  }, [urlKeyword, cancelKeyword])
+  const syncKeyword = useCallback(
+    (q: string) => setDraft((current) => ({ ...current, q })),
+    [],
+  )
+  useKeywordHistorySync(cancelKeyword, syncKeyword)
   const processById = new Map(
     (processes.data?.items ?? []).map((process) => [process.id, process]),
   )

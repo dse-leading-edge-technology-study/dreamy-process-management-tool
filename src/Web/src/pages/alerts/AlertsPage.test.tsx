@@ -1,9 +1,9 @@
 import 'fake-indexeddb/auto'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, useNavigate } from 'react-router-dom'
 import { ApiProvider } from '../../shared/api'
 import { createStubApi } from '../../shared/api/stub'
 import AlertsPage from './AlertsPage'
@@ -90,6 +90,43 @@ describe('alerts controls', () => {
     expect(list).not.toHaveBeenCalledWith(
       'alerts',
       expect.objectContaining({ search: 'progress' }),
+      expect.anything(),
+    )
+  })
+  it('drops a pending keyword on back/forward even when q is identical, but keeps it on push', async () => {
+    const api = createStubApi({ databaseName: crypto.randomUUID() })
+    clients.push(api)
+    const list = vi.spyOn(api, 'list')
+    let navigate!: ReturnType<typeof useNavigate>
+    const Probe = () => {
+      navigate = useNavigate()
+      return null
+    }
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ApiProvider api={api}>
+          <MemoryRouter
+            initialEntries={['/?status=acknowledged', '/?status=resolved']}
+            initialIndex={1}
+          >
+            <Probe />
+            <AlertsPage />
+          </MemoryRouter>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    const user = userEvent.setup()
+    const search = screen.getByRole('searchbox')
+    await user.type(search, 'draft')
+    act(() => void navigate('/?status=open'))
+    expect(search).toHaveValue('draft')
+    act(() => void navigate(-1))
+    await waitFor(() => expect(search).toHaveValue(''))
+    list.mockClear()
+    await new Promise((resolve) => setTimeout(resolve, 450))
+    expect(list).not.toHaveBeenCalledWith(
+      'alerts',
+      expect.objectContaining({ search: 'draft' }),
       expect.anything(),
     )
   })
