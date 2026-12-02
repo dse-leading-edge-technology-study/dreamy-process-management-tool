@@ -26,6 +26,8 @@ export interface DataTableProps<T> {
   onSelectionChange?: (ids: RowId[]) => void
   caption?: string
   stickyHeader?: boolean
+  // Let the table use the page's remaining height instead of an inner scroll area.
+  fill?: boolean
   scrollLeft?: number
   scrollTop?: number
   rowHeight?: number
@@ -41,6 +43,7 @@ export function DataTable<T>({
   onSelectionChange,
   caption,
   stickyHeader = true,
+  fill = false,
   scrollLeft,
   scrollTop,
   onScrollChange,
@@ -56,6 +59,41 @@ export function DataTable<T>({
     if (scrollTop !== undefined && element.scrollTop !== scrollTop)
       element.scrollTop = scrollTop
   }, [scrollLeft, scrollTop])
+  // In fill mode the app's main scrolls vertically, so a CSS sticky header
+  // (bound to this horizontal scroller) cannot follow it; offset it instead.
+  useEffect(() => {
+    const element = container.current
+    if (!fill || !element || !stickyHeader) return
+    const table = element.querySelector('table')
+    let parent = element.parentElement
+    while (parent && !/(auto|scroll)/.test(getComputedStyle(parent).overflowY))
+      parent = parent.parentElement
+    if (!table || !parent) return
+    const scroller = parent
+    const update = () => {
+      const pinned = scroller.firstElementChild
+      const line =
+        pinned && getComputedStyle(pinned).position === 'sticky'
+          ? pinned.getBoundingClientRect().bottom
+          : scroller.getBoundingClientRect().top
+      const head = table.tHead?.getBoundingClientRect()
+      if (!head) return
+      const max = Math.max(
+        0,
+        table.getBoundingClientRect().bottom - head.bottom - head.height,
+      )
+      const top = head.top
+      const offset = Math.min(max, Math.max(0, line - top))
+      table.style.setProperty('--sticky-offset', `${offset}px`)
+    }
+    update()
+    scroller.addEventListener('scroll', update, { passive: true })
+    window.addEventListener('resize', update)
+    return () => {
+      scroller.removeEventListener('scroll', update)
+      window.removeEventListener('resize', update)
+    }
+  }, [fill, stickyHeader, rows.length])
   const [sort, setSort] = useState<{
     key: string
     direction: 'ascending' | 'descending'
@@ -85,7 +123,7 @@ export function DataTable<T>({
   return (
     <div
       ref={container}
-      className={styles.tableScroll}
+      className={`${styles.tableScroll} ${fill ? styles.tableFill : ''}`}
       onScroll={(event) =>
         onScrollChange?.({
           scrollLeft: event.currentTarget.scrollLeft,

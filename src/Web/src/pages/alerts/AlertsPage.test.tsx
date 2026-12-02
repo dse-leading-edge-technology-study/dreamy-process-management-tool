@@ -1,9 +1,9 @@
 import 'fake-indexeddb/auto'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, useNavigate } from 'react-router-dom'
 import { ApiProvider } from '../../shared/api'
 import { createStubApi } from '../../shared/api/stub'
 import AlertsPage from './AlertsPage'
@@ -47,16 +47,16 @@ describe('alerts controls', () => {
         </ApiProvider>
       </QueryClientProvider>,
     )
-    await screen.findByRole('option', {
-      name: `${target.code} — ${target.names.ja}`,
-    })
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: '詳細条件' }))
+    const label = `${target.code} — ${target.names.ja}`
     expect(list).toHaveBeenCalledWith(
       'processes',
       expect.objectContaining({ includeDeleted: true }),
       expect.anything(),
     )
-    const user = userEvent.setup()
-    await user.selectOptions(screen.getByLabelText('対象工程'), target.id)
+    await user.click(screen.getByLabelText('対象工程'))
+    await user.click(await screen.findByRole('option', { name: label }))
     await user.click(screen.getByRole('button', { name: '絞り込む' }))
     expect(list).toHaveBeenCalledWith(
       'alerts',
@@ -67,6 +67,113 @@ describe('alerts controls', () => {
       }),
       expect.anything(),
     )
+  })
+  it('keeps filters cleared when reset happens before the keyword debounce fires', async () => {
+    const api = createStubApi({ databaseName: crypto.randomUUID() })
+    clients.push(api)
+    const list = vi.spyOn(api, 'list')
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ApiProvider api={api}>
+          <MemoryRouter>
+            <AlertsPage />
+          </MemoryRouter>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    const user = userEvent.setup()
+    await user.type(screen.getByLabelText('検索'), 'progress')
+    await user.click(screen.getByRole('button', { name: '条件を解除' }))
+    list.mockClear()
+    await new Promise((resolve) => setTimeout(resolve, 450))
+    expect(screen.getByLabelText('検索')).toHaveValue('')
+    expect(list).not.toHaveBeenCalledWith(
+      'alerts',
+      expect.objectContaining({ search: 'progress' }),
+      expect.anything(),
+    )
+  })
+  it('drops a pending keyword on back/forward even when q is identical, but keeps it on push', async () => {
+    const api = createStubApi({ databaseName: crypto.randomUUID() })
+    clients.push(api)
+    const list = vi.spyOn(api, 'list')
+    let navigate!: ReturnType<typeof useNavigate>
+    const Probe = () => {
+      navigate = useNavigate()
+      return null
+    }
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ApiProvider api={api}>
+          <MemoryRouter
+            initialEntries={['/?status=acknowledged', '/?status=resolved']}
+            initialIndex={1}
+          >
+            <Probe />
+            <AlertsPage />
+          </MemoryRouter>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    const user = userEvent.setup()
+    const search = screen.getByRole('searchbox')
+    await user.type(search, 'draft')
+    act(() => void navigate('/?status=open'))
+    expect(search).toHaveValue('draft')
+    act(() => void navigate(-1))
+    await waitFor(() => expect(search).toHaveValue(''))
+    list.mockClear()
+    await new Promise((resolve) => setTimeout(resolve, 450))
+    expect(list).not.toHaveBeenCalledWith(
+      'alerts',
+      expect.objectContaining({ search: 'draft' }),
+      expect.anything(),
+    )
+  })
+  it('stores the process id even when two processes share the same display text', async () => {
+    const api = createStubApi({ databaseName: crypto.randomUUID() })
+    clients.push(api)
+    const first = (await api.list('processes')).items[0]
+    const twin = { ...first, id: 'twin-process' }
+    const original = api.list.bind(api)
+    const list = vi
+      .spyOn(api, 'list')
+      .mockImplementation((resource, query, signal) =>
+        resource === 'processes'
+          ? Promise.resolve({
+              items: [first, twin],
+              nextCursor: null,
+              total: 2,
+            } as Awaited<ReturnType<typeof api.list>>)
+          : original(resource, query, signal),
+      )
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ApiProvider api={api}>
+          <MemoryRouter>
+            <AlertsPage />
+          </MemoryRouter>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: '詳細条件' }))
+    const lastProcessId = () =>
+      (
+        list.mock.calls
+          .filter(([resource]) => resource === 'alerts')
+          .at(-1)![1] as {
+          conditions: { field: string; value: string }[]
+        }
+      ).conditions.find((condition) => condition.field === 'processId')?.value
+    for (const [index, id] of [first.id, twin.id].entries()) {
+      await user.click(screen.getByLabelText('対象工程'))
+      const options = await screen.findAllByRole('option')
+      expect(options).toHaveLength(2)
+      await user.click(options[index])
+      await user.click(screen.getByRole('button', { name: '絞り込む' }))
+      await waitFor(() => expect(lastProcessId()).toBe(id))
+    }
   })
   it('offers configured warning families from authorized master metadata', async () => {
     const api = createStubApi({ databaseName: crypto.randomUUID() })
@@ -86,6 +193,7 @@ describe('alerts controls', () => {
       </QueryClientProvider>,
     )
     const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: '詳細条件' }))
     await user.click(await screen.findByRole('button', { name: /種別$/ }))
     await user.click(
       await screen.findByRole('option', { name: family.names.ja }),
@@ -122,6 +230,7 @@ describe('alerts controls', () => {
     )
     const user = userEvent.setup()
     await screen.findAllByText(alert.names.ja)
+    await user.click(screen.getByRole('button', { name: '詳細条件' }))
     await user.type(screen.getByLabelText('件名'), '設計')
     await user.click(screen.getByRole('button', { name: '絞り込む' }))
     expect(list).toHaveBeenCalledWith(
@@ -183,13 +292,13 @@ describe('alerts controls', () => {
     )
     const user = userEvent.setup()
     await user.type(screen.getByLabelText('検索'), 'progress')
+    await user.click(screen.getByRole('button', { name: '詳細条件' }))
     await user.type(screen.getByLabelText('判定条件'), 'deadline')
     await user.type(screen.getByLabelText('宛先'), 'user')
     const process = (await api.list('processes')).items[0]
-    await screen.findByRole('option', {
-      name: `${process.code} — ${process.names.ja}`,
-    })
-    await user.selectOptions(screen.getByLabelText('対象工程'), process.id)
+    const processLabel = `${process.code} — ${process.names.ja}`
+    await user.click(screen.getByLabelText('対象工程'))
+    await user.click(await screen.findByRole('option', { name: processLabel }))
     await user.type(screen.getByLabelText('発生日時（開始日）'), '2026-11-01')
     await user.type(screen.getByLabelText('発生日時（終了日）'), '2026-11-30')
     await user.click(screen.getByRole('button', { name: /対応状態/ }))
@@ -212,6 +321,40 @@ describe('alerts controls', () => {
     )
     await user.click(screen.getByRole('button', { name: '条件を解除' }))
     expect(screen.getByLabelText('検索')).toHaveValue('')
+  })
+  it('applies keyword and status immediately and keeps other filters in advanced conditions', async () => {
+    const api = createStubApi({ databaseName: crypto.randomUUID() })
+    clients.push(api)
+    const list = vi.spyOn(api, 'list')
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ApiProvider api={api}>
+          <MemoryRouter>
+            <AlertsPage />
+          </MemoryRouter>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    const user = userEvent.setup()
+    expect(screen.queryByLabelText('判定条件')).toBeNull()
+    expect(screen.queryByLabelText('対象工程')).toBeNull()
+    await user.type(screen.getByLabelText('検索'), 'progress')
+    await waitFor(() =>
+      expect(list).toHaveBeenCalledWith(
+        'alerts',
+        expect.objectContaining({ search: 'progress' }),
+        expect.anything(),
+      ),
+    )
+    await user.click(screen.getByRole('button', { name: /対応状態/ }))
+    await user.click(screen.getByRole('option', { name: '対応中' }))
+    await waitFor(() =>
+      expect(list).toHaveBeenCalledWith(
+        'alerts',
+        expect.objectContaining({ status: 'in-progress' }),
+        expect.anything(),
+      ),
+    )
   })
   it('reloads the selected revision after conflict before saving again', async () => {
     const api = createStubApi({ databaseName: crypto.randomUUID() })
