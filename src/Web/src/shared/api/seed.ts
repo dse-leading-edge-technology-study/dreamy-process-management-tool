@@ -14,7 +14,7 @@ export const syntheticUser: User = {
   initials: 'WU',
   photoUrl: null,
   roles: ['employee', 'admin', 'approver'],
-  projectIds: ['project-1', 'project-2', 'project-3'],
+  projectIds: ['project-1', 'project-2', 'project-3', 'project-4'],
 }
 export const defaultPreferences: Preferences = {
   version: 1,
@@ -44,6 +44,190 @@ export const resourceNames: ResourceName[] = [
   'activities',
 ]
 export type SeedData = { [K in ResourceName]: ResourceMap[K][] }
+const staff = [
+  ['佐藤 一郎', 'Ichiro Sato'],
+  ['鈴木 花子', 'Hanako Suzuki'],
+  ['高橋 健', 'Ken Takahashi'],
+  ['田中 美咲', 'Misaki Tanaka'],
+  ['伊藤 大輔', 'Daisuke Ito'],
+  ['渡辺 結衣', 'Yui Watanabe'],
+  ['山本 翔', 'Sho Yamamoto'],
+  ['中村 愛', 'Ai Nakamura'],
+  ['小林 拓也', 'Takuya Kobayashi'],
+  ['加藤 真由', 'Mayu Kato'],
+]
+const phases = [
+  ['基本設計', 'Basic design'],
+  ['詳細設計', 'Detailed design'],
+  ['調達・製作', 'Procurement and fabrication'],
+  ['組立・据付', 'Assembly and installation'],
+  ['試運転', 'Commissioning'],
+  ['検収・引渡し', 'Acceptance and delivery'],
+]
+const addDays = (date: string, days: number) => {
+  const d = new Date(`${date}T00:00:00Z`)
+  d.setUTCDate(d.getUTCDate() + days)
+  return d.toISOString().slice(0, 10)
+}
+
+// 3 階層・約 190 工程・10 名・過負荷と遅れを含む大規模な案件計画を追加する。
+function addLargePlan(
+  data: SeedData,
+  project: ResourceMap['projects'],
+  named: (
+    id: string,
+    ja: string,
+    en: string,
+  ) => Entity & {
+    name: string
+    names: { ja: string; en: string }
+    description: string
+  },
+) {
+  const projectId = project.id
+  const people = staff.map(([ja, en], i) => {
+    const id = `resource-person-${i + 1}`
+    data.resources.push({
+      ...named(id, ja, en),
+      projectId,
+      code: `EMP-${String(i + 1).padStart(3, '0')}`,
+      parentId: null,
+      kind: 'person',
+      capacity: 8,
+      unit: 'h',
+      calendarId: 'calendar-standard',
+    })
+    return id
+  })
+  const today = '2026-11-26'
+  const push = (
+    id: string,
+    ja: string,
+    en: string,
+    parentId: string | null,
+    order: number,
+    start: string,
+    end: string,
+    effort: number | null,
+    owner: string | null,
+    progress: number,
+  ) => {
+    const done = progress >= 100
+    const started = progress > 0
+    const delayed = !done && end < today
+    data.processes.push({
+      ...named(id, ja, en),
+      projectId,
+      code: `${project.code}-${id.replace('process-1x-', '')}`,
+      parentId,
+      wbsId: null,
+      order,
+      status: done
+        ? 'completed'
+        : started || delayed
+          ? 'in-progress'
+          : 'not-started',
+      startDate: start,
+      endDate: end,
+      actualStartDate: started ? start : null,
+      actualEndDate: done ? end : null,
+      fixed: false,
+      progress,
+      effort,
+      unit: 'h',
+      resourceIds: owner ? [owner] : [],
+      assigneeIds: owner ? [owner] : [],
+      dependencies: [],
+      milestone: false,
+      calendarId: 'calendar-standard',
+      attributes: { barColor: null, quantity: 1 },
+      source: 'manual',
+      generationKey: null,
+      typeCode: 'WORK',
+      typeId: 'WORK',
+      barColor: null,
+      defaultBarColor: '#3b82f6',
+      responsibleId: owner ? syntheticUser.id : null,
+      dependencyLinks: [],
+    } as ResourceMap['processes'])
+    if (delayed && effort !== null) {
+      data.alerts.push({
+        id: `alert-${id}`,
+        version: 1,
+        updatedAt: '2026-11-26T00:00:00.000Z',
+        deletedAt: null,
+        projectId,
+        processId: id,
+        type: 'delay',
+        severity: 'warning',
+        status: 'open',
+        message: '',
+        names: { ja: '日程の確認', en: 'Schedule review' },
+        notificationStatus: 'sent',
+        condition: '完了予定日 < 本日',
+        recipientIds: [syntheticUser.id],
+        occurredAt: '2026-11-26T00:00:00.000Z',
+      })
+    }
+  }
+  let seq = 0
+  phases.forEach(([phaseJa, phaseEn], p) => {
+    const phaseId = `process-1x-${p + 1}`
+    const phaseStart = addDays(project.startDate!, p * 28)
+    const phaseEnd = addDays(phaseStart, 27)
+    push(
+      phaseId,
+      phaseJa,
+      phaseEn,
+      null,
+      p,
+      phaseStart,
+      phaseEnd,
+      null,
+      null,
+      0,
+    )
+    for (let g = 0; g < 5; g++) {
+      const groupId = `${phaseId}-${g + 1}`
+      const gStart = addDays(phaseStart, g * 5)
+      const gEnd = addDays(gStart, 6)
+      push(
+        groupId,
+        `${phaseJa} 第${g + 1}群`,
+        `${phaseEn} group ${g + 1}`,
+        phaseId,
+        g,
+        gStart,
+        gEnd,
+        null,
+        null,
+        0,
+      )
+      for (let t = 0; t < 5; t++) {
+        const taskId = `${groupId}-${t + 1}`
+        const tStart = addDays(gStart, t)
+        const tEnd = addDays(tStart, 2)
+        // 前半の工程は完了、直近は進行中で遅れ、後半は未着手。担当者は偏らせて過負荷を作る。
+        const owner = people[p < 2 && t < 2 ? seq % 2 : seq % people.length]
+        const progress = tEnd < '2026-11-10' ? 100 : tEnd < today ? 40 : 0
+        push(
+          taskId,
+          `${phaseJa} 作業 ${g + 1}-${t + 1}`,
+          `${phaseEn} task ${g + 1}-${t + 1}`,
+          groupId,
+          t,
+          tStart,
+          tEnd,
+          p < 2 && t < 2 ? 24 : 8,
+          owner,
+          progress,
+        )
+        seq++
+      }
+    }
+  })
+}
+
 export function seedData(): SeedData {
   const now = '2026-11-26T00:00:00.000Z'
   const base = (id: string): Entity => ({
@@ -76,6 +260,16 @@ export function seedData(): SeedData {
     ['物流ライン構築', 'Logistics line installation'],
     ['検査装置開発', 'Inspection system development'],
   ]
+  const customers = [
+    '株式会社東洋製作所',
+    '日本ロジスティクス株式会社',
+    '北斗精機株式会社',
+  ]
+  const projectDates = [
+    ['2026-10-05', '2027-03-26'],
+    ['2026-11-16', '2027-02-26'],
+    ['2026-12-07', '2027-05-28'],
+  ]
   titles.forEach(([ja, en], index) => {
     const n = index + 1,
       projectId = `project-${n}`
@@ -83,17 +277,19 @@ export function seedData(): SeedData {
       ...named(projectId, ja, en),
       code: `PJ-2026-00${n}`,
       status: n === 3 ? 'inquiry' : 'active',
-      customer: `Customer ${n}`,
-      startDate: '2026-11-02',
-      endDate: '2026-12-25',
+      customer: customers[index],
+      startDate: projectDates[index][0],
+      endDate: projectDates[index][1],
       ownerId: syntheticUser.id,
       memberIds: [syntheticUser.id],
-      progress: 35,
+      progress: [42, 18, 5][index],
       calendarId: 'calendar-standard',
       tags: ['2026'],
       attributes: { quantity: n, orderNumber: `0000${n}` },
     }
     data.projects.push(project)
+    // project-3 は 12 月開始のため、工程・WBS も案件期間へ合わせる。
+    const shift = (date: string) => (n === 3 ? addDays(date, 35) : date)
     const steps = [
       ['設計', 'Design'],
       ['調達', 'Procurement'],
@@ -111,16 +307,17 @@ export function seedData(): SeedData {
         parentId: i === 0 ? null : `process-${n}-1`,
         wbsId,
         order: i,
-        status: i === 0 ? 'in-progress' : 'not-started',
-        startDate: `2026-11-${String(2 + i * 4).padStart(2, '0')}`,
-        endDate:
+        status: i === 0 && n !== 3 ? 'in-progress' : 'not-started',
+        startDate: shift(`2026-11-${String(2 + i * 4).padStart(2, '0')}`),
+        endDate: shift(
           i === 0
             ? '2026-11-21'
             : `2026-11-${String(5 + i * 4).padStart(2, '0')}`,
-        actualStartDate: i === 0 ? '2026-11-02' : null,
+        ),
+        actualStartDate: i === 0 && n !== 3 ? '2026-11-02' : null,
         actualEndDate: null,
         fixed: i === 1,
-        progress: i === 0 ? 70 : 0,
+        progress: i === 0 && n !== 3 ? 70 : 0,
         effort: i === 0 || i === 4 ? null : 16,
         unit: 'h',
         resourceIds: i === 0 || i === 4 ? [] : [`resource-${n}`],
@@ -145,13 +342,14 @@ export function seedData(): SeedData {
         parentId: i === 0 ? null : `wbs-${n}-1`,
         order: i,
         kind: i === 4 ? 'milestone' : 'task',
-        status: i === 0 ? 'in-progress' : 'open',
-        startDate: `2026-11-${String(2 + i * 4).padStart(2, '0')}`,
-        endDate:
+        status: i === 0 && n !== 3 ? 'in-progress' : 'open',
+        startDate: shift(`2026-11-${String(2 + i * 4).padStart(2, '0')}`),
+        endDate: shift(
           i === 0
             ? '2026-11-21'
             : `2026-11-${String(5 + i * 4).padStart(2, '0')}`,
-        progress: i === 0 ? 70 : 0,
+        ),
+        progress: i === 0 && n !== 3 ? 70 : 0,
         assigneeIds: [syntheticUser.id],
         processIds: [id],
         progressBasis: '',
@@ -225,6 +423,26 @@ export function seedData(): SeedData {
       }),
     )
   })
+  const largeProject: ResourceMap['projects'] = {
+    ...named(
+      'project-4',
+      '西工場 搬送設備増設',
+      'West plant conveyor expansion',
+    ),
+    code: 'PJ-2026-004',
+    status: 'active',
+    customer: '株式会社西日本フーズ',
+    startDate: '2026-10-05',
+    endDate: '2027-03-26',
+    ownerId: syntheticUser.id,
+    memberIds: [syntheticUser.id],
+    progress: 20,
+    calendarId: 'calendar-standard',
+    tags: ['2026', 'large'],
+    attributes: { quantity: 4, orderNumber: '00004' },
+  }
+  data.projects.push(largeProject)
+  addLargePlan(data, largeProject, named)
   data.masters.push({
     ...named('calendar-standard', '標準カレンダー', 'Standard calendar'),
     kind: 'calendar',
