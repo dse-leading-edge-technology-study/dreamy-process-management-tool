@@ -654,9 +654,14 @@ export default function ProcessesPage() {
         assignees:
           row.assigneeIds
             .map((id) => {
-              const person = metadata.data?.assignees?.find(
-                (candidate) => candidate.id === id,
-              )
+              const person =
+                metadata.data?.assignees?.find(
+                  (candidate) => candidate.id === id,
+                ) ??
+                resources.data?.items.find(
+                  (resource) =>
+                    resource.id === id && resource.kind === 'person',
+                )
               return person?.names[locale] || person?.names.ja || id
             })
             .join(', ') || '—',
