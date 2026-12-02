@@ -44,9 +44,7 @@ test('the app entry opens the project workspace instead of the scaffold screen',
     </AppProviders>,
   )
   expect(screen.getByRole('status').textContent).toBe('読み込み中')
-  expect(
-    await screen.findByRole('heading', { name: 'プロジェクト' }),
-  ).toBeTruthy()
+  expect(await screen.findByRole('heading', { name: '案件一覧' })).toBeTruthy()
   expect(screen.getByRole('main')).toBeTruthy()
   expect(screen.queryByText('Vite + React')).toBeNull()
 })
@@ -80,9 +78,7 @@ test.each([
     </AppProviders>,
   )
   await act(() => router.navigate(target))
-  expect(
-    await screen.findByRole('heading', { name: 'プロジェクト' }),
-  ).toBeTruthy()
+  expect(await screen.findByRole('heading', { name: '案件一覧' })).toBeTruthy()
   expect(router.state.location.pathname).toBe('/projects')
 })
 
