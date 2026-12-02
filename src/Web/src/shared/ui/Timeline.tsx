@@ -19,10 +19,38 @@ import {
 import { getLocale, useTranslation } from '../i18n'
 import { Button } from './Button'
 import { SelectField } from './Fields'
-import { axisPeriods, weekLabel, type WeekLabelMode } from './timelineAxis'
+import {
+  axisPeriods,
+  fittingLabel,
+  timelineHeaderHeight,
+  weekLabel,
+  type WeekLabelMode,
+} from './timelineAxis'
 import styles from './timeline.module.css'
 
 export type TimelineScale = 'day' | 'week' | 'month'
+// Narrow periods use an abbreviated label, or keep the full label only for assistive technology.
+function PeriodLabel({
+  labels,
+  width,
+}: {
+  labels: readonly string[]
+  width: number
+}) {
+  const visible = fittingLabel(labels, width)
+  if (visible === labels[0])
+    return <span className={styles.periodLabel}>{visible}</span>
+  return (
+    <>
+      {visible && (
+        <span className={styles.periodLabel} aria-hidden="true">
+          {visible}
+        </span>
+      )}
+      <span className={styles.visuallyHidden}>{labels[0]}</span>
+    </>
+  )
+}
 export interface TimelineRow {
   id: string
   label: string
@@ -111,7 +139,7 @@ export function Timeline({
   const [weekLabelMode, setWeekLabelMode] = useState<WeekLabelMode>('start')
   const [viewportWidth, setViewportWidth] = useState(0)
   const length = daysBetween(start, end) + 1
-  const headerHeight = scale === 'month' ? 56 : 84
+  const headerHeight = timelineHeaderHeight(scale)
   const dayWidth = scale === 'day' ? 36 : scale === 'week' ? 18 : 8
   const holidaySet = new Set(holidays)
   const holidayKey = holidays.join(',')
@@ -127,9 +155,10 @@ export function Timeline({
   const years = axisPeriods(dates, 'year', weekStartsOn)
   const months = axisPeriods(dates, 'month', weekStartsOn)
   const weeks = axisPeriods(dates, 'week', weekStartsOn)
-  const widths: number[] = days.map((day) =>
+  const baseWidths: number[] = days.map((day) =>
     day.holiday && compressHolidays ? 6 : dayWidth,
   )
+  const widths = [...baseWidths]
   if (scale === 'month') {
     for (const month of months) {
       const periodWidth = widths
@@ -146,6 +175,11 @@ export function Timeline({
   const offsets = [0]
   widths.forEach((width) => offsets.push(offsets[offsets.length - 1] + width))
   const width = offsets[offsets.length - 1]
+  // Dates outside the range follow the fitted scale of the nearest displayed day.
+  const outsideDayWidth = (index: number) =>
+    days.length ? (dayWidth * widths[index]) / baseWidths[index] : dayWidth
+  const leadingDayWidth = outsideDayWidth(0)
+  const trailingDayWidth = outsideDayWidth(days.length - 1)
   const rowVirtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => container.current,
@@ -167,6 +201,7 @@ export function Timeline({
   const visibleEnd =
     rowVirtualizer.range?.endIndex ??
     Math.min(rows.length - 1, Math.ceil(height / 40) - 1)
+  const hasDays = length > 0
   useEffect(() => {
     const element = container.current
     if (!element) return
@@ -176,7 +211,7 @@ export function Timeline({
     setViewportWidth(element.clientWidth)
     observer.observe(element)
     return () => observer.disconnect()
-  }, [])
+  }, [hasDays])
   useEffect(() => {
     axisVirtualizer.measure()
   }, [
@@ -202,16 +237,19 @@ export function Timeline({
   useEffect(() => () => activeGesture.current?.(), [])
   const position = (date: DateOnly) => {
     const index = daysBetween(start, date)
-    if (index < 0) return index * dayWidth
-    if (index >= days.length) return width + (index - days.length) * dayWidth
+    if (index < 0) return index * leadingDayWidth
+    if (index >= days.length)
+      return width + (index - days.length) * trailingDayWidth
     return offsets[index]
   }
   const dateAt = (pixel: number) => {
-    if (pixel < 0) return addDays(start, Math.floor(pixel / dayWidth))
+    if (pixel < 0) return addDays(start, Math.floor(pixel / leadingDayWidth))
     const index = offsets.findIndex((offset) => offset > pixel) - 1
     return addDays(
       start,
-      index < 0 ? days.length + Math.floor((pixel - width) / dayWidth) : index,
+      index < 0
+        ? days.length + Math.floor((pixel - width) / trailingDayWidth)
+        : index,
     )
   }
   const gesture = (
@@ -367,18 +405,26 @@ export function Timeline({
                     locale,
                     unit === 'year' ? { year: 'numeric' } : { month: 'short' },
                   )
+                  const compact =
+                    unit === 'year'
+                      ? period.date.slice(2, 4)
+                      : String(Number(period.date.slice(5, 7)))
+                  const periodWidth =
+                    offsets[period.endIndex] - offsets[period.startIndex]
                   return (
                     <div
                       className={styles.axisPeriod}
                       key={period.date}
                       style={{
                         left: offsets[period.startIndex],
-                        width:
-                          offsets[period.endIndex] - offsets[period.startIndex],
+                        width: periodWidth,
                       }}
                       title={label}
                     >
-                      <span className={styles.periodLabel}>{label}</span>
+                      <PeriodLabel
+                        labels={[label, compact]}
+                        width={periodWidth}
+                      />
                     </div>
                   )
                 })}
@@ -403,18 +449,26 @@ export function Timeline({
                             month: week.month,
                             number: week.number,
                           })
+                  const compact =
+                    weekLabelMode === 'start'
+                      ? String(Number(period.date.slice(8)))
+                      : String(week.number)
+                  const periodWidth =
+                    offsets[period.endIndex] - offsets[period.startIndex]
                   return (
                     <div
                       className={styles.axisPeriod}
                       key={period.date}
                       style={{
                         left: offsets[period.startIndex],
-                        width:
-                          offsets[period.endIndex] - offsets[period.startIndex],
+                        width: periodWidth,
                       }}
                       title={displayDate(period.date)}
                     >
-                      <span className={styles.periodLabel}>{label}</span>
+                      <PeriodLabel
+                        labels={[label, compact]}
+                        width={periodWidth}
+                      />
                     </div>
                   )
                 })}

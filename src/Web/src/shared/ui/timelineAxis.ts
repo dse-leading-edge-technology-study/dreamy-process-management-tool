@@ -15,6 +15,24 @@ export interface AxisPeriod {
   endIndex: number
 }
 
+export function timelineHeaderHeight(scale: 'day' | 'week' | 'month') {
+  return scale === 'month' ? 56 : 84
+}
+
+// Approximates the rendered width of a 0.78rem label with 4px padding on each side.
+const labelWidth = (label: string) =>
+  [...label].reduce(
+    (sum, character) => sum + (character.charCodeAt(0) > 0xff ? 13 : 8),
+    8,
+  )
+
+export function fittingLabel(
+  labels: readonly string[],
+  width: number,
+): string | undefined {
+  return labels.find((label) => labelWidth(label) <= width)
+}
+
 export function axisPeriods(
   dates: readonly DateOnly[],
   unit: 'year' | 'month' | 'week',
