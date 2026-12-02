@@ -9,6 +9,8 @@ import {
   ListBoxItem,
   FieldError,
   Text,
+  ComboBox,
+  Input,
 } from 'react-aria-components'
 import { ChevronDown } from 'lucide-react'
 import styles from './ui.module.css'
@@ -218,6 +220,48 @@ export function SelectField({
         </ListBox>
       </Popover>
     </Select>
+  )
+}
+export interface ComboBoxFieldProps {
+  label: string
+  value: string
+  onChange: (value: string) => void
+  options: readonly { value: string; label: string }[]
+  placeholder?: string
+  className?: string
+}
+export function ComboBoxField({
+  label,
+  value,
+  onChange,
+  options,
+  placeholder,
+  className = '',
+}: ComboBoxFieldProps) {
+  return (
+    <ComboBox
+      className={`${styles.field} ${className}`}
+      selectedKey={value || null}
+      onSelectionChange={(key) => onChange(key === null ? '' : String(key))}
+      menuTrigger="focus"
+    >
+      <Label>{label}</Label>
+      <Input className={styles.input} placeholder={placeholder} />
+      <Popover className={styles.popover}>
+        <ListBox className={styles.listbox}>
+          {options.map((option) => (
+            <ListBoxItem
+              id={option.value}
+              key={option.value}
+              textValue={option.label}
+              className={styles.option}
+            >
+              {option.label}
+            </ListBoxItem>
+          ))}
+        </ListBox>
+      </Popover>
+    </ComboBox>
   )
 }
 export interface CheckboxFieldProps extends Omit<

@@ -50,15 +50,13 @@ describe('alerts controls', () => {
     const user = userEvent.setup()
     await user.click(screen.getByRole('button', { name: '詳細条件' }))
     const label = `${target.code} — ${target.names.ja}`
-    await waitFor(() =>
-      expect(document.querySelector(`option[value="${label}"]`)).not.toBeNull(),
-    )
     expect(list).toHaveBeenCalledWith(
       'processes',
       expect.objectContaining({ includeDeleted: true }),
       expect.anything(),
     )
-    await user.type(screen.getByLabelText('対象工程'), label)
+    await user.click(screen.getByLabelText('対象工程'))
+    await user.click(await screen.findByRole('option', { name: label }))
     await user.click(screen.getByRole('button', { name: '絞り込む' }))
     expect(list).toHaveBeenCalledWith(
       'alerts',
@@ -95,16 +93,11 @@ describe('alerts controls', () => {
       expect.anything(),
     )
   })
-  it('selects same-named processes by id using project and deleted state', async () => {
+  it('stores the process id even when two processes share the same display text', async () => {
     const api = createStubApi({ databaseName: crypto.randomUUID() })
     clients.push(api)
     const first = (await api.list('processes')).items[0]
-    const twin = {
-      ...first,
-      id: 'twin-process',
-      projectId: 'project-2',
-      deletedAt: '2026-01-01T00:00:00.000Z',
-    }
+    const twin = { ...first, id: 'twin-process' }
     const original = api.list.bind(api)
     const list = vi
       .spyOn(api, 'list')
@@ -128,31 +121,22 @@ describe('alerts controls', () => {
     )
     const user = userEvent.setup()
     await user.click(screen.getByRole('button', { name: '詳細条件' }))
-    let values: string[] = []
-    await waitFor(() => {
-      values = [
-        ...document.querySelectorAll<HTMLOptionElement>(
-          '#alert-process-options option',
-        ),
-      ].map((option) => option.value)
-      expect(values).toHaveLength(2)
-      expect(values.join()).not.toContain('project-2')
-    })
-    expect(new Set(values).size).toBe(2)
-    const deleted = values.find((value) => value.includes('削除済み'))!
-    expect(deleted).toBeTruthy()
-    await user.click(screen.getByLabelText('対象工程'))
-    await user.paste(deleted)
-    await user.click(screen.getByRole('button', { name: '絞り込む' }))
-    expect(list).toHaveBeenCalledWith(
-      'alerts',
-      expect.objectContaining({
-        conditions: expect.arrayContaining([
-          { field: 'processId', operator: 'eq', value: 'twin-process' },
-        ]),
-      }),
-      expect.anything(),
-    )
+    const lastProcessId = () =>
+      (
+        list.mock.calls
+          .filter(([resource]) => resource === 'alerts')
+          .at(-1)![1] as {
+          conditions: { field: string; value: string }[]
+        }
+      ).conditions.find((condition) => condition.field === 'processId')?.value
+    for (const [index, id] of [first.id, twin.id].entries()) {
+      await user.click(screen.getByLabelText('対象工程'))
+      const options = await screen.findAllByRole('option')
+      expect(options).toHaveLength(2)
+      await user.click(options[index])
+      await user.click(screen.getByRole('button', { name: '絞り込む' }))
+      await waitFor(() => expect(lastProcessId()).toBe(id))
+    }
   })
   it('offers configured warning families from authorized master metadata', async () => {
     const api = createStubApi({ databaseName: crypto.randomUUID() })
@@ -276,12 +260,8 @@ describe('alerts controls', () => {
     await user.type(screen.getByLabelText('宛先'), 'user')
     const process = (await api.list('processes')).items[0]
     const processLabel = `${process.code} — ${process.names.ja}`
-    await waitFor(() =>
-      expect(
-        document.querySelector(`option[value="${processLabel}"]`),
-      ).not.toBeNull(),
-    )
-    await user.type(screen.getByLabelText('対象工程'), processLabel)
+    await user.click(screen.getByLabelText('対象工程'))
+    await user.click(await screen.findByRole('option', { name: processLabel }))
     await user.type(screen.getByLabelText('発生日時（開始日）'), '2026-11-01')
     await user.type(screen.getByLabelText('発生日時（終了日）'), '2026-11-30')
     await user.click(screen.getByRole('button', { name: /対応状態/ }))

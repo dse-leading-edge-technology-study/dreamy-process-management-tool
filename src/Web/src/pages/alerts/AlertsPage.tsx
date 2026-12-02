@@ -8,6 +8,7 @@ import { useDebouncedCallback, useDisplayPreferences } from '../../shared/hooks'
 import {
   Button,
   Card,
+  ComboBoxField,
   DataTable,
   Dialog,
   ErrorState,
@@ -148,35 +149,14 @@ export default function AlertsPage() {
   const baseCounts = new Map<string, number>()
   for (const label of baseLabels.values())
     baseCounts.set(label, (baseCounts.get(label) ?? 0) + 1)
-  const detailed = new Map<string, string>()
-  for (const process of processItems) {
+  const processOptions = processItems.map((process) => {
     const base = baseLabels.get(process.id)!
-    detailed.set(
-      process.id,
+    const detail =
       baseCounts.get(base)! > 1
-        ? `${base} [${projectCodes.get(process.projectId) ?? process.projectId}${process.deletedAt ? `, ${t('deleted')}` : ''}]`
-        : base,
-    )
-  }
-  const detailedCounts = new Map<string, number>()
-  for (const label of detailed.values())
-    detailedCounts.set(label, (detailedCounts.get(label) ?? 0) + 1)
-  const processLabels = new Map<string, string>()
-  const processIdByLabel = new Map<string, string>()
-  for (const process of processItems) {
-    const label = detailed.get(process.id)!
-    const unique =
-      detailedCounts.get(label)! > 1 ? `${label} #${process.id}` : label
-    processLabels.set(process.id, unique)
-    processIdByLabel.set(unique, process.id)
-  }
-  const processLabel = (id: string | undefined) =>
-    (id && processLabels.get(id)) || ''
-  const [processText, setProcessText] = useState<string | null>(null)
-  const changeProcess = (text: string) => {
-    setProcessText(text)
-    changeDraft('processId', processIdByLabel.get(text) ?? '')
-  }
+        ? ` [${projectCodes.get(process.projectId) ?? process.projectId}${process.deletedAt ? `, ${t('deleted')}` : ''}]`
+        : ''
+    return { value: process.id, label: base + detail }
+  })
   const options = (prefix: string, values: string[]) => [
     { value: '', label: t('all') },
     ...values.map((value) => ({ value, label: t(`${prefix}.${value}`) })),
@@ -233,7 +213,6 @@ export default function AlertsPage() {
               onClick={() => {
                 cancelKeyword()
                 setDraft({})
-                setProcessText(null)
                 setParams({})
                 setCursors([])
               }}
@@ -269,21 +248,13 @@ export default function AlertsPage() {
                   onChange={(value) => changeDraft(field, value)}
                 />
               ))}
-              <Field
-                list="alert-process-options"
+              <ComboBoxField
                 label={t('target')}
-                value={processText ?? processLabel(draft.processId)}
-                onChange={changeProcess}
+                value={draft.processId ?? ''}
+                onChange={(value) => changeDraft('processId', value)}
+                options={processOptions}
                 placeholder={t('targetPlaceholder')}
               />
-              <datalist id="alert-process-options">
-                {processItems.map((process) => (
-                  <option
-                    key={process.id}
-                    value={processLabels.get(process.id)}
-                  />
-                ))}
-              </datalist>
               <Field
                 label={t('from')}
                 value={draft.from ?? ''}
