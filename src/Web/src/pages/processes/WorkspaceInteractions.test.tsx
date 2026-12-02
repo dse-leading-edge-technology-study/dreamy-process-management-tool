@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   cleanup,
   fireEvent,
@@ -98,6 +98,51 @@ describe('workspace display and scheduling interactions', () => {
       timeline.queryByText('Progress', { exact: true }),
     ).not.toBeInTheDocument()
   })
+  it.each([
+    { blankJapanese: false, expected: 'Japanese name' },
+    { blankJapanese: true, expected: 'ID' },
+  ])(
+    'falls back to the $expected for blank localized gantt assignee names',
+    async ({ blankJapanese }) => {
+      const records = (await api.list('processes', { projectId: 'project-1' }))
+        .items
+      const assigneeId = records.find((row) => row.assigneeIds.length > 0)!
+        .assigneeIds[0]
+      const original = api.getProcessMetadata.bind(api)
+      const person = (await original('project-1')).assignees!.find(
+        (candidate) => candidate.id === assigneeId,
+      )!
+      vi.spyOn(api, 'getProcessMetadata').mockImplementation(
+        async (...args) => {
+          const metadata = await original(...args)
+          return {
+            ...metadata,
+            assignees: (metadata.assignees ?? []).map((candidate) => ({
+              ...candidate,
+              names: { ja: blankJapanese ? '' : candidate.names.ja, en: '' },
+            })),
+          }
+        },
+      )
+      const preferences = await api.getPreferences()
+      await api.savePreferences({
+        ...preferences,
+        timeline: { labelWidth: 560, columns: ['code', 'assignees'] },
+      })
+      setup()
+      await screen.findByRole('button', { name: 'PJ-2026-001-1' })
+      await userEvent.click(
+        screen.getByRole('button', { name: i18n.t('processes:gantt') }),
+      )
+      const timeline = within(screen.getByRole('region', { name: 'Timeline' }))
+      expect(
+        await timeline.findAllByText(
+          blankJapanese ? assigneeId : person.names.ja,
+          { exact: true },
+        ),
+      ).not.toHaveLength(0)
+    },
+  )
   it('creates a process through the workspace and selects its server-generated identity', async () => {
     setup()
     const create = await screen.findByRole('button', {

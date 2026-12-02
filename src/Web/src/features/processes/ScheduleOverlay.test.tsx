@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
-import type { Process } from '../../shared/api'
+import type { Process, Version } from '../../shared/api'
 import { seedData } from '../../shared/api/seed'
 import { addDays, daysBetween } from '../../shared/lib/dateOnly'
 import { Timeline } from '../../shared/ui'
@@ -314,4 +314,80 @@ describe('schedule dependency arrows', () => {
       expect(paths()).toEqual(originalPaths)
     },
   )
+})
+
+describe('schedule overlay lanes', () => {
+  it('keeps comparison and key plan strips clear of bars and milestones in milestone rows', () => {
+    const [first, second] = seedData().processes.slice(1, 3)
+    const keyPlan = (processId: string) => ({
+      id: `key-${processId}`,
+      names: { ja: '主要', en: 'Key' },
+      source: 'generated' as const,
+      processId,
+      versionId: null,
+      startDate: '2026-11-03',
+      endDate: '2026-11-05',
+    })
+    const processes: Process[] = [first, second].map((process) => ({
+      ...process,
+      startDate: '2026-11-03',
+      endDate: '2026-11-08',
+      actualStartDate: '2026-11-03',
+      actualEndDate: '2026-11-06',
+      dependencies: [],
+      keyPlans: [keyPlan(process.id)],
+    }))
+    const baseline = { snapshot: { processes } } as unknown as Version
+    const { container } = render(
+      <Timeline
+        rows={processes.map((process) => ({
+          id: process.id,
+          label: process.name,
+          start: process.startDate,
+          end: process.endDate,
+        }))}
+        start="2026-11-01"
+        end="2026-11-30"
+        milestones={[
+          {
+            id: 'milestone',
+            rowId: first.id,
+            date: '2026-11-05',
+            label: 'Review',
+          },
+        ]}
+        renderOverlay={(context) => (
+          <ScheduleOverlay
+            {...context}
+            processes={processes}
+            baseline={baseline}
+            drafts={[]}
+            today="2026-11-30"
+            showDependencies={false}
+            showKeyPlans
+          />
+        )}
+      />,
+    )
+    const lanes = (row: number) =>
+      Array.from(container.querySelectorAll('svg rect'), (rect) => {
+        const top = Number(rect.getAttribute('y')) - row * 40
+        return { top, bottom: top + Number(rect.getAttribute('height')) }
+      })
+        .filter((lane) => lane.top >= 0 && lane.top < 40)
+        .sort((a, b) => a.top - b.top)
+    const [milestoneKeyPlan, ...milestoneStrips] = lanes(0)
+    // Milestone rows draw the bar at 3–21px and milestones from 29px.
+    expect(milestoneKeyPlan.bottom).toBeLessThanOrEqual(3)
+    expect(milestoneStrips).toHaveLength(2)
+    for (const strip of milestoneStrips) {
+      expect(strip.top).toBeGreaterThanOrEqual(21)
+      expect(strip.bottom).toBeLessThanOrEqual(29)
+    }
+    expect(lanes(1)).toEqual([
+      { top: 4, bottom: 9 },
+      { top: 29, bottom: 32 },
+      { top: 32, bottom: 37 },
+    ])
+  })
 })
