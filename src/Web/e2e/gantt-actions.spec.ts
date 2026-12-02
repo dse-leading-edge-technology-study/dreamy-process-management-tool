@@ -57,6 +57,10 @@ test('Gantt bars open details, editing and contextual workflows without checkbox
     await page.getByRole('menuitem', { name: action, exact: true }).click()
     const dialog = page.getByRole('dialog', { name: title, exact: true })
     await expect(dialog).toBeVisible()
+    if (action === '依存関係の追加')
+      await expect(
+        dialog.getByRole('button', { name: /先行工程 1/ }),
+      ).toBeVisible()
     await page.keyboard.press('Escape')
     await expect(dialog).not.toBeVisible()
     if (await panel.isVisible())
