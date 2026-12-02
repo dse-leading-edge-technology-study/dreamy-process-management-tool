@@ -44,7 +44,9 @@ function setup(path = '/projects/project-1/processes') {
 describe('integrated process workspace', () => {
   it('explains selection requirements for unavailable toolbar actions', async () => {
     setup()
-    await userEvent.click(await screen.findByText('View', { selector: 'summary' }))
+    await userEvent.click(
+      await screen.findByText('View', { selector: 'summary' }),
+    )
     for (const name of [
       'Process details',
       'Bulk change',
@@ -128,7 +130,9 @@ describe('integrated process workspace', () => {
   })
   it('exposes named draft creation, sharing and promotion controls', async () => {
     setup('/projects/project-1/gantt')
-    await userEvent.click(await screen.findByText('View', { selector: 'summary' }))
+    await userEvent.click(
+      await screen.findByText('View', { selector: 'summary' }),
+    )
     await userEvent.click(
       await screen.findByRole('button', { name: 'Plan drafts' }),
     )
@@ -224,7 +228,9 @@ describe('integrated process workspace', () => {
     setup()
     await screen.findByRole('heading', { name: 'Processes & Gantt' })
     await userEvent.click(screen.getByText('View', { selector: 'summary' }))
-    expect(screen.getByRole('button', { name: 'Process list' })).toHaveAttribute('aria-pressed', 'true')
+    expect(
+      screen.getByRole('button', { name: 'Process list' }),
+    ).toHaveAttribute('aria-pressed', 'true')
     await userEvent.click(screen.getByRole('button', { name: 'Side by side' }))
     await screen.findByLabelText('Display start')
     await userEvent.clear(screen.getByLabelText('Display start'))
@@ -243,7 +249,8 @@ describe('integrated process workspace', () => {
       await userEvent.click(screen.getByRole('button', { name: mode }))
       if (mode !== 'Process list')
         expect(screen.getByLabelText('Display start')).toHaveValue('2026-11-01')
-      else expect(screen.queryByLabelText('Display start')).not.toBeInTheDocument()
+      else
+        expect(screen.queryByLabelText('Display start')).not.toBeInTheDocument()
       expect(screen.getByText('1 selected')).toBeVisible()
     }
     expect(
@@ -308,7 +315,7 @@ describe('integrated process workspace', () => {
   it('saves numeric baseline delta conditions with the selected baseline', async () => {
     const baseline = (await api.list('versions', { projectId: 'project-1' }))
       .items[0]
-    setup()
+    setup('/projects/project-1/gantt')
     await userEvent.click(await screen.findByLabelText('Baseline'))
     await userEvent.click(
       await screen.findByRole('option', {

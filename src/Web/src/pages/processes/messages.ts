@@ -8,7 +8,8 @@ export const processes = {
     delete: '削除',
     addDependency: '依存関係の追加',
     keyPlansHelp: '工程内の主要な計画期間と節目をガントに表示します。',
-    compressionHelp: '休日の幅を狭めて表示します。日程や稼働日計算は変わりません。',
+    compressionHelp:
+      '休日の幅を狭めて表示します。日程や稼働日計算は変わりません。',
     assignedHelp: '自分が担当する工程だけを表示します。',
     dueDate: '期日',
     planDrafts: '日程案',
@@ -157,8 +158,10 @@ export const processes = {
     duplicate: 'Duplicate',
     delete: 'Delete',
     addDependency: 'Add dependency',
-    keyPlansHelp: 'Show key planned periods and milestones within each process.',
-    compressionHelp: 'Narrow holiday columns without changing schedules or working-day calculations.',
+    keyPlansHelp:
+      'Show key planned periods and milestones within each process.',
+    compressionHelp:
+      'Narrow holiday columns without changing schedules or working-day calculations.',
     assignedHelp: 'Show only processes assigned to you.',
     dueDate: 'Due date',
     planDrafts: 'Plan drafts',

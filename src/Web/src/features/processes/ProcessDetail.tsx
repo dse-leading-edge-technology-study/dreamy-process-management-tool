@@ -65,7 +65,9 @@ export function ProcessDetail({
   const formats = useDisplayPreferences()
   const api = useApi(),
     client = useQueryClient()
-  const [editing, setEditing] = useState(startEditing || initialAction === 'edit')
+  const [editing, setEditing] = useState(
+    startEditing || initialAction === 'edit',
+  )
   const [confirming, setConfirming] = useState(initialAction === 'delete')
   const [duplicating, setDuplicating] = useState(initialAction === 'duplicate')
   const [releasing, setReleasing] = useState(false)

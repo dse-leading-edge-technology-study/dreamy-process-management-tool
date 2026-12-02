@@ -22,6 +22,7 @@ export interface DataTableProps<T> {
   rowKey: (item: T) => RowId
   rowLabel?: (item: T) => string
   onRowClick?: (item: T) => void
+  onRowActivate?: (item: T) => void
   onRowDoubleClick?: (item: T) => void
   onRowContextMenu?: (item: T) => void
   selectedIds?: readonly RowId[]
@@ -41,6 +42,7 @@ export function DataTable<T>({
   rowKey,
   rowLabel,
   onRowClick,
+  onRowActivate,
   onRowDoubleClick,
   onRowContextMenu,
   selectedIds = [],
@@ -216,15 +218,33 @@ export function DataTable<T>({
               <tr
                 key={id}
                 data-selected={selected.has(id)}
-                onDoubleClick={() => onRowDoubleClick?.(row)}
+                onClick={(event) => {
+                  if (
+                    !(event.target as HTMLElement).closest(
+                      'button, a, input, select, textarea',
+                    )
+                  )
+                    onRowActivate?.(row)
+                }}
+                onDoubleClick={(event) => {
+                  if (
+                    !(event.target as HTMLElement).closest(
+                      'input, select, textarea',
+                    )
+                  )
+                    onRowDoubleClick?.(row)
+                }}
                 onContextMenu={(event) => {
                   if (!onRowContextMenu) return
                   event.preventDefault()
                   onRowContextMenu(row)
                 }}
                 onKeyDown={(event) => {
-                  if (onRowContextMenu &&
-                    (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) {
+                  if (
+                    onRowContextMenu &&
+                    (event.key === 'ContextMenu' ||
+                      (event.shiftKey && event.key === 'F10'))
+                  ) {
                     event.preventDefault()
                     onRowContextMenu(row)
                   }

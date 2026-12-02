@@ -55,6 +55,7 @@ test('unavailable actions explain prerequisites and selected projects open the a
     .check()
   await gantt.click()
   await expect(page).toHaveURL(/\/projects\/project-1\/gantt$/)
+  await page.locator('summary', { hasText: /^表示$/ }).click()
   await expect(
     page.getByRole('button', { name: '工程詳細', exact: true }),
   ).toBeVisible()
@@ -71,6 +72,7 @@ test('unavailable actions explain prerequisites and selected projects open the a
   await expect(page).toHaveURL(
     /\/cross-projects\/gantt\?projects=project-1,project-2$/,
   )
+  await page.locator('summary', { hasText: /^表示$/ }).click()
   await expect(
     page.getByRole('button', { name: '工程詳細', exact: true }),
   ).toBeVisible()
@@ -83,8 +85,10 @@ test('unavailable actions explain prerequisites and selected projects open the a
     ['versions', '比較する'],
   ]) {
     await page.goto(`/projects/project-1/${route}`)
+    if (route === 'processes')
+      await page.locator('summary', { hasText: /^表示$/ }).click()
     await expect(
-      page.getByRole('button', { name: action, exact: true }),
+      page.getByRole('button', { name: action, exact: true }).first(),
     ).toBeDisabled()
     const missing = await page
       .locator('button:disabled')
@@ -121,6 +125,7 @@ test('a schedule proposal changes canonical dates only after approval and surviv
   await shot('initial-schedule')
 
   await row.getByRole('checkbox').check()
+  await page.locator('summary', { hasText: /^表示$/ }).click()
   await page.getByRole('button', { name: '日程変更案', exact: true }).click()
   const preview = page.getByRole('dialog', { name: '変更プレビュー・申請' })
   await preview.getByRole('spinbutton', { name: '移動日数' }).fill('2')
@@ -227,6 +232,8 @@ test('all four planning modes retain selection and the visible date period', asy
   const shot = capture(page, info)
   await page.goto('/projects/project-1/processes')
   await deliveryRow(page).getByRole('checkbox').check()
+  await page.locator('summary', { hasText: /^表示$/ }).click()
+  await page.getByRole('button', { name: '左右分割', exact: true }).click()
   await page.getByRole('textbox', { name: '表示開始日' }).fill('2026-11-01')
   await page.getByRole('textbox', { name: '表示完了日' }).fill('2026-12-15')
   await shot('selection-and-period')
@@ -243,12 +250,18 @@ test('all four planning modes retain selection and the visible date period', asy
     await expect(
       page.getByRole('status').filter({ hasText: /^1件選択$/ }),
     ).toBeVisible()
-    await expect(page.getByRole('textbox', { name: '表示開始日' })).toHaveValue(
-      '2026-11-01',
-    )
-    await expect(page.getByRole('textbox', { name: '表示完了日' })).toHaveValue(
-      '2026-12-15',
-    )
+    if (mode !== '工程一覧のみ') {
+      await expect(
+        page.getByRole('textbox', { name: '表示開始日' }),
+      ).toHaveValue('2026-11-01')
+      await expect(
+        page.getByRole('textbox', { name: '表示完了日' }),
+      ).toHaveValue('2026-12-15')
+    } else {
+      await expect(
+        page.getByRole('textbox', { name: '表示開始日' }),
+      ).toHaveCount(0)
+    }
     await shot(`mode-${index + 1}`)
   }
 })

@@ -31,13 +31,16 @@ afterEach(async () => {
   cleanup()
   await api.dispose()
 })
-function setup() {
+function setup(
+  path = '/projects/project-1/processes?from=2026-11-01&to=2026-11-30',
+) {
   return renderProcessTest(
     api,
     <Routes>
       <Route path="/projects/:id/processes" element={<ProcessesPage />} />
+      <Route path="/cross-projects/gantt" element={<ProcessesPage />} />
     </Routes>,
-    '/projects/project-1/processes?from=2026-11-01&to=2026-11-30',
+    path,
   )
 }
 async function choose(label: string, option: string) {
@@ -48,17 +51,43 @@ async function choose(label: string, option: string) {
 }
 
 describe('workspace display and scheduling interactions', () => {
+  it('opens cross-project details and disables all context mutations', async () => {
+    const process = await api.get('processes', 'process-1-3')
+    setup(
+      '/cross-projects/gantt?projects=project-1,project-2&from=2026-11-01&to=2026-11-30',
+    )
+    const label = await screen.findByRole('button', {
+      name: new RegExp(`${process.code}.*:.*–`),
+    })
+    await userEvent.click(label)
+    expect(
+      await screen.findByRole('complementary', { name: 'Process details' }),
+    ).toBeVisible()
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }))
+    label.focus()
+    await userEvent.keyboard('{Shift>}{F10}{/Shift}')
+    const menu = await screen.findByRole('menu')
+    for (const item of within(menu).getAllByRole('menuitem'))
+      expect(item).toHaveAttribute('aria-disabled', 'true')
+    await userEvent.keyboard('{Escape}')
+    expect(label).toHaveFocus()
+  })
+
   it('opens a non-modal detail panel from a bar without selecting a checkbox', async () => {
     setup()
     const process = await api.get('processes', 'process-1-3')
     await screen.findByRole('button', { name: process.code })
     await userEvent.click(screen.getByRole('button', { name: 'Gantt only' }))
-    const bar = screen.getByRole('button', { name: new RegExp(`${process.code}.*:.*–`) })
+    const bar = screen.getByRole('button', {
+      name: new RegExp(`${process.code}.*:.*–`),
+    })
     await userEvent.click(bar)
     const panel = await screen.findByRole('complementary', {
       name: 'Process details',
     })
-    expect(await within(panel).findByText(`${process.code} ${process.name}`)).toBeVisible()
+    expect(
+      await within(panel).findByText(`${process.code} ${process.name}`),
+    ).toBeVisible()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     await userEvent.click(within(panel).getByRole('button', { name: 'Close' }))
     await waitFor(() => expect(bar).toHaveFocus())
@@ -69,15 +98,27 @@ describe('workspace display and scheduling interactions', () => {
     const process = await api.get('processes', 'process-1-3')
     await screen.findByRole('button', { name: process.code })
     await userEvent.click(screen.getByRole('button', { name: 'Gantt only' }))
-    const bar = screen.getByRole('button', { name: new RegExp(`${process.code}.*:.*–`) })
+    const bar = screen.getByRole('button', {
+      name: new RegExp(`${process.code}.*:.*–`),
+    })
     await userEvent.dblClick(bar)
-    expect(await screen.findByRole('dialog', { name: 'Edit process' })).toBeVisible()
+    expect(
+      await screen.findByRole('dialog', { name: 'Edit process' }),
+    ).toBeVisible()
     await userEvent.click(
-      within(screen.getByRole('dialog')).getAllByRole('button', { name: 'Close' })[0],
+      within(screen.getByRole('dialog')).getAllByRole('button', {
+        name: 'Close',
+      })[0],
     )
     fireEvent.contextMenu(bar)
     const menu = await screen.findByRole('menu')
-    for (const name of ['Edit', 'Duplicate', 'Delete', 'Add dependency', 'Schedule change']) {
+    for (const name of [
+      'Edit',
+      'Duplicate',
+      'Delete',
+      'Add dependency',
+      'Schedule change',
+    ]) {
       expect(within(menu).getByRole('menuitem', { name })).toBeVisible()
     }
     await userEvent.keyboard('{Escape}')
@@ -88,15 +129,25 @@ describe('workspace display and scheduling interactions', () => {
     setup()
     const process = await api.get('processes', 'process-1-3')
     await screen.findByRole('button', { name: process.code })
-    expect(screen.queryByRole('button', { name: 'Today' })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Today' }),
+    ).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Columns' })).not.toBeVisible()
     await userEvent.click(screen.getByText('View', { selector: 'summary' }))
     expect(screen.getByRole('button', { name: 'Columns' })).toBeVisible()
-    expect(screen.queryByRole('checkbox', { name: 'Compress holidays' })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('checkbox', { name: 'Compress holidays' }),
+    ).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Gantt only' }))
     expect(screen.getByRole('button', { name: 'Today' })).toBeVisible()
-    expect(screen.queryByRole('button', { name: 'Columns' })).not.toBeInTheDocument()
-    expect(screen.getByRole('checkbox', { name: 'Compress holidays' }).closest('[title]')).toHaveAttribute('title')
+    expect(
+      screen.queryByRole('button', { name: 'Columns' }),
+    ).not.toBeInTheDocument()
+    expect(
+      screen
+        .getByRole('checkbox', { name: 'Compress holidays' })
+        .closest('[title]'),
+    ).toHaveAttribute('title')
   })
 
   it('creates a process through the workspace and selects its server-generated identity', async () => {

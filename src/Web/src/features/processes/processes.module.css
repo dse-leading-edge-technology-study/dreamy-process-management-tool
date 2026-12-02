@@ -9,14 +9,14 @@
 .controls {
   position: sticky;
   top: 0;
-  z-index: 3;
+  z-index: 10;
   background: var(--color-bg, var(--bg));
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
 .viewMenu {
-  position: relative;
+  position: static;
 }
 .viewMenu > summary {
   cursor: pointer;
@@ -27,8 +27,8 @@
 .viewOptions {
   position: absolute;
   top: 100%;
-  right: 0;
-  width: min(720px, calc(100vw - 48px));
+  left: 0;
+  width: min(720px, 100%);
   max-height: 65vh;
   overflow: auto;
   padding: 16px;
@@ -36,32 +36,32 @@
   gap: 12px;
   background: var(--color-surface, var(--surface));
   border: 1px solid var(--color-border, var(--border));
-  box-shadow: var(--shadow-md);
+  box-shadow: var(--shadow);
 }
 .detailPanel {
   position: fixed;
-  top: 96px;
+  top: 130px;
   right: 24px;
   bottom: 24px;
   width: min(520px, calc(100vw - 48px));
   padding: 16px;
-  z-index: 4;
+  z-index: 50;
   overflow: auto;
   background: var(--color-surface, var(--surface));
   border: 1px solid var(--color-border, var(--border));
-  box-shadow: var(--shadow-md);
+  box-shadow: var(--shadow);
 }
 .detailPanel > header {
   justify-content: space-between;
 }
-.workspace [role='menuitem'] {
+.contextMenu [role='menuitem'] {
   padding: 10px;
   cursor: pointer;
 }
-.workspace [role='menuitem'][data-focused] {
+.contextMenu [role='menuitem'][data-focused] {
   background: var(--color-selected);
 }
-.workspace [role='menuitem'][data-disabled] {
+.contextMenu [role='menuitem'][data-disabled] {
   color: var(--color-text-muted);
 }
 .modes {

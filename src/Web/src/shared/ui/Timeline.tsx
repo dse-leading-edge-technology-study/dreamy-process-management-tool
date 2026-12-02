@@ -191,7 +191,7 @@ export function Timeline({
       return
     const rowStart = row.start,
       rowEnd = row.end
-    event.preventDefault()
+    if (mode !== 'move') event.preventDefault()
     event.stopPropagation()
     const element = event.currentTarget
     element.focus({ preventScroll: true })
@@ -381,8 +381,12 @@ export function Timeline({
                   onRowContextMenu(row)
                 }}
                 onKeyDown={(event) => {
-                  if (!row.group && onRowContextMenu &&
-                    (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) {
+                  if (
+                    !row.group &&
+                    onRowContextMenu &&
+                    (event.key === 'ContextMenu' ||
+                      (event.shiftKey && event.key === 'F10'))
+                  ) {
                     event.preventDefault()
                     onRowContextMenu(row)
                   }
