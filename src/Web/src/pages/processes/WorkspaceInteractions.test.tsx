@@ -69,7 +69,7 @@ describe('workspace display and scheduling interactions', () => {
     setup()
     await screen.findByRole('button', { name: 'PJ-2026-001-1' })
     await userEvent.click(
-      screen.getByRole('button', { name: i18n.t('processes:gantt'), exact: true }),
+      screen.getByRole('button', { name: i18n.t('processes:gantt') }),
     )
     const separator = screen.getByRole('separator')
     expect(separator).toHaveAttribute('aria-valuenow', '420')
@@ -81,11 +81,11 @@ describe('workspace display and scheduling interactions', () => {
     setup()
     await screen.findByRole('button', { name: 'PJ-2026-001-1' })
     await userEvent.click(
-      screen.getByRole('button', { name: i18n.t('processes:gantt'), exact: true }),
+      screen.getByRole('button', { name: i18n.t('processes:gantt') }),
     )
     expect(screen.getByRole('separator')).toHaveAttribute('aria-valuenow', '440')
     await choose('Saved views', 'Task owners')
-    expect(screen.getByRole('separator')).toHaveAttribute('aria-valuenow', '560')
+    expect(await screen.findByRole('separator')).toHaveAttribute('aria-valuenow', '560')
     const timeline = within(screen.getByRole('region', { name: 'Timeline' }))
     expect(timeline.getByText('Assignees', { exact: true })).toBeVisible()
     expect(timeline.queryByText('Progress', { exact: true })).not.toBeInTheDocument()

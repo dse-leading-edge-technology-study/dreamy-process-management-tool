@@ -141,7 +141,7 @@ export function Timeline({
   const [resizingWidth, setResizingWidth] = useState<number | null>(null)
   const clampWidth = (value: number) => Math.max(160, Math.min(960, value))
   const paneWidth = clampWidth(resizingWidth ?? labelWidth)
-  const rowHeight = milestones.length ? 60 : 40
+  const rowHeight = 40
   const length = daysBetween(start, end) + 1
   const dayWidth = scale === 'day' ? 36 : scale === 'week' ? 18 : 8
   const holidaySet = new Set(holidays)
@@ -478,6 +478,7 @@ export function Timeline({
                 className={styles.row}
                 data-selected={selected}
                 data-group={row.group}
+                data-has-milestones={milestones.some((milestone) => milestone.rowId === row.id)}
                 style={{
                   top: item.start - 40,
                   height: item.size,

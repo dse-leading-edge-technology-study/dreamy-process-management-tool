@@ -16,6 +16,9 @@
   border-bottom: 1px solid var(--border);
 }
 .corner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   width: var(--label-width, 240px);
   flex-shrink: 0;
   position: sticky;
@@ -126,6 +129,7 @@
   gap: 8px;
   min-width: 0;
   font-size: 0.8rem;
+  flex: 1;
 }
 .labelColumns > span {
   overflow: hidden;
@@ -179,6 +183,10 @@
 }
 .bar[data-gesture-active='true'] {
   opacity: 0.35;
+}
+.row[data-has-milestones='true'] .bar {
+  top: 2px;
+  height: 20px;
 }
 .gesturePreview {
   position: absolute;
@@ -237,9 +245,10 @@
 }
 .milestone {
   position: absolute;
-  top: 34px;
+  top: 24px;
   color: var(--warning);
-  font-size: 16px;
+  font-size: 14px;
+  line-height: 14px;
   transform: translateX(-50%);
   text-shadow: 0 1px var(--surface);
 }

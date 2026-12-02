@@ -47,6 +47,35 @@
 .hidden {
   display: none;
 }
+.timelineColumns {
+  position: relative;
+  flex-shrink: 0;
+  font-size: 0.75rem;
+  z-index: 7;
+}
+.timelineColumns > summary {
+  cursor: pointer;
+  white-space: nowrap;
+}
+.timelineColumns[open] > summary {
+  position: static;
+  background: var(--surface);
+}
+.timelineColumns fieldset {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  display: grid;
+  gap: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  padding: 8px;
+  min-width: 180px;
+}
+.timelineColumns label {
+  display: flex;
+  gap: 8px;
+}
 /* Keep list rows at the Gantt row height (40px) so both panes stay aligned. */
 .pane table th {
   height: 40px;
