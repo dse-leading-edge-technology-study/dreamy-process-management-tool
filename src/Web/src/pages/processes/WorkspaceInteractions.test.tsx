@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   cleanup,
   fireEvent,
@@ -130,6 +130,88 @@ describe('workspace display and scheduling interactions', () => {
     expect(
       await screen.findByRole('button', { name: /Predecessor 1/ }),
     ).toBeVisible()
+    expect(
+      screen.getByRole('spinbutton', { name: 'Days to move' }),
+    ).toHaveValue(0)
+  })
+
+  it('can reopen the same contextual editor after closing it', async () => {
+    const process = await api.get('processes', 'process-1-3')
+    setup()
+    const row = (
+      await screen.findByRole('button', { name: process.code })
+    ).closest('tr')!
+    for (let attempt = 0; attempt < 2; attempt++) {
+      fireEvent.contextMenu(row)
+      await userEvent.click(
+        await screen.findByRole('menuitem', { name: 'Edit' }),
+      )
+      const editor = await screen.findByRole('dialog', { name: 'Edit process' })
+      await userEvent.click(
+        within(editor).getAllByRole('button', { name: 'Close' })[0],
+      )
+      await waitFor(() => expect(editor).not.toBeVisible())
+    }
+  })
+
+  it('edits from a process name double-click without editing from the code button', async () => {
+    const process = await api.get('processes', 'process-1-3')
+    setup()
+    const code = await screen.findByRole('button', { name: process.code })
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'New process' })).toBeEnabled(),
+    )
+    fireEvent.doubleClick(code)
+    expect(
+      screen.queryByRole('complementary', { name: 'Process details' }),
+    ).not.toBeInTheDocument()
+    await userEvent.dblClick(
+      screen.getByRole('button', { name: process.name, exact: true }),
+    )
+    expect(
+      await screen.findByRole('dialog', { name: 'Edit process' }),
+    ).toBeVisible()
+  })
+
+  it('suspends hidden Gantt filters in list mode and restores them on return', async () => {
+    const list = vi.spyOn(api, 'list')
+    setup()
+    await screen.findByRole('button', { name: 'Gantt only' })
+    await userEvent.click(screen.getByRole('button', { name: 'Gantt only' }))
+    const assigned = screen.getByRole('checkbox', { name: 'My assignments' })
+    await waitFor(() => expect(assigned).toBeEnabled())
+    await userEvent.click(assigned)
+    await waitFor(() =>
+      expect(list).toHaveBeenCalledWith(
+        'processes',
+        expect.objectContaining({
+          startDate: '2026-11-01',
+          assigneeId: expect.any(String),
+          limit: 60,
+        }),
+        expect.anything(),
+      ),
+    )
+    list.mockClear()
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Process list', exact: true }),
+    )
+    await waitFor(() =>
+      expect(list).toHaveBeenCalledWith(
+        'processes',
+        expect.objectContaining({
+          startDate: undefined,
+          endDate: undefined,
+          assigneeId: undefined,
+          limit: 60,
+        }),
+        expect.anything(),
+      ),
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Gantt only' }))
+    expect(
+      screen.getByRole('checkbox', { name: 'My assignments' }),
+    ).toBeChecked()
   })
 
   it('keeps only frequent actions in the toolbar and hides Gantt-only settings in list mode', async () => {
