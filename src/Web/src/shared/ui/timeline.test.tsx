@@ -4,6 +4,50 @@ import { describe, expect, it, vi } from 'vitest'
 import { Timeline } from './Timeline'
 
 describe('Timeline', () => {
+  it.each(['day', 'week', 'month'] as const)(
+    'shows only the complete task name on the bar at %s scale',
+    (scale) => {
+      render(
+        <Timeline
+          start="2026-11-01"
+          end="2026-11-30"
+          scale={scale}
+          rows={[
+            {
+              id: '1',
+              label: 'PJ-2026-001-2 Procurement · 25%',
+              barLabel: 'Procurement',
+              start: '2026-11-03',
+              end: '2026-11-03',
+            },
+          ]}
+        />,
+      )
+      const bar = screen.getByRole('button', { name: /PJ-2026-001-2.*:/ })
+      expect(bar).toHaveTextContent(/^Procurement$/)
+      expect(bar).toHaveAttribute('title', expect.stringContaining('25%'))
+    },
+  )
+  it('resizes the label pane with the keyboard and pointer without changing dates', () => {
+    const onLabelWidthChange = vi.fn()
+    render(
+      <Timeline
+        start="2026-11-01"
+        end="2026-11-30"
+        labelWidth={320}
+        onLabelWidthChange={onLabelWidthChange}
+        rows={[{ id: '1', label: 'Task', start: null, end: null }]}
+      />,
+    )
+    const separator = screen.getByRole('separator')
+    expect(separator).toHaveAttribute('aria-valuenow', '320')
+    fireEvent.keyDown(separator, { key: 'ArrowRight' })
+    expect(onLabelWidthChange).toHaveBeenLastCalledWith(340)
+    fireEvent.pointerDown(separator, { pointerId: 1, clientX: 100 })
+    fireEvent.pointerMove(separator, { pointerId: 1, clientX: 180 })
+    fireEvent.pointerUp(separator, { pointerId: 1, clientX: 180 })
+    expect(onLabelWidthChange).toHaveBeenLastCalledWith(400)
+  })
   it('explains unavailable resize actions without presenting inert row links', async () => {
     const user = userEvent.setup()
     const onResize = vi.fn()
