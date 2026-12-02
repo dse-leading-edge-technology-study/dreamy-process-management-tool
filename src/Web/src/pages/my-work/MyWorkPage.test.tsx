@@ -1,4 +1,4 @@
-﻿import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
@@ -213,5 +213,49 @@ describe('my work tabs and access', () => {
     await waitFor(async () =>
       expect((await api.get('processes', target.id)).progress).toBe(88),
     )
+  })
+  async function openFirstProcess() {
+    const api = setup()
+    const session = await api.getSession()
+    const target = (await api.list('processes', { limit: 10000 })).items
+      .filter(
+        (item) =>
+          item.projectId === 'project-1' &&
+          item.status !== 'completed' &&
+          item.assigneeIds.includes(session.user!.id),
+      )
+      .sort((a, b) => a.endDate.localeCompare(b.endDate))[0]
+    await userEvent.click(
+      await screen.findByRole('button', { name: target.names.ja }),
+    )
+    const input = await screen.findByLabelText('進捗率（%）')
+    await userEvent.clear(input)
+    await userEvent.type(input, '55')
+    return { api, target, input }
+  }
+  it('confirms before discarding unsaved progress from footer actions', async () => {
+    await openFirstProcess()
+    const closers = screen.getAllByRole('button', { name: '閉じる' })
+    await userEvent.click(closers[closers.length - 1])
+    expect(await screen.findByText('変更を破棄しますか？')).toBeVisible()
+    await userEvent.click(screen.getByRole('button', { name: '編集を続ける' }))
+    expect(screen.getByLabelText('進捗率（%）')).toHaveValue(55)
+    await userEvent.click(
+      screen.getByRole('button', { name: '工程の詳細を開く' }),
+    )
+    await userEvent.click(await screen.findByRole('button', { name: '破棄' }))
+    expect(
+      await screen.findByText(/\/projects\/project-1\/processes\//),
+    ).toBeVisible()
+  })
+  it('keeps the base version captured when editing started', async () => {
+    const { api, target } = await openFirstProcess()
+    await api.update('processes', target.id, {
+      version: target.version,
+      progress: 10,
+    })
+    await userEvent.click(screen.getByRole('button', { name: '保存' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('保存できません')
+    expect((await api.get('processes', target.id)).progress).toBe(10)
   })
 })

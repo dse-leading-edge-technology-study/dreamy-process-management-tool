@@ -3,7 +3,14 @@ import { useNavigate } from 'react-router-dom'
 import { useSave, type Process, type Project } from '../../shared/api'
 import { useTranslation } from '../../shared/i18n'
 import { useDisplayPreferences } from '../../shared/hooks'
-import { Button, DataTable, Dialog, Field, Toolbar } from '../../shared/ui'
+import {
+  Button,
+  ConfirmDialog,
+  DataTable,
+  Dialog,
+  Field,
+  Toolbar,
+} from '../../shared/ui'
 import {
   filterMyProcesses,
   processWarnings,
@@ -29,11 +36,16 @@ interface Props {
 
 export function MyProcesses({ processes, projects, userId, locale }: Props) {
   const { t } = useTranslation(namespace)
+  const { t: tc } = useTranslation('common')
   const display = useDisplayPreferences()
   const navigate = useNavigate()
   const save = useSave('processes')
   const [filter, setFilter] = useState<ProcessFilter>('all')
-  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [snapshot, setSnapshot] = useState<{
+    process: Process
+    baseline: string
+  } | null>(null)
+  const [confirming, setConfirming] = useState<'close' | 'detail' | null>(null)
   const [progress, setProgress] = useState('')
   const [failed, setFailed] = useState(false)
   const today = toDateOnly(new Date())
@@ -44,23 +56,38 @@ export function MyProcesses({ processes, projects, userId, locale }: Props) {
     filter,
     today,
   )
-  const selected = processes.find((process) => process.id === selectedId)
+  const selected = snapshot?.process
   const project = projects.find((item) => item.id === selected?.projectId)
   const projectName = (item?: Project) => item?.names[locale] || item?.names.ja
   const parsed = /^\d{1,3}$/.test(progress.trim()) ? Number(progress) : NaN
   const valid = parsed >= 0 && parsed <= 100
   const canEdit = selected?.permissions?.editableFields.includes('progress')
+  const dirty = Boolean(snapshot) && progress !== snapshot?.baseline
   const close = () => {
-    setSelectedId(null)
+    setSnapshot(null)
+    setConfirming(null)
     setFailed(false)
   }
+  const goDetail = () => {
+    if (!selected) return
+    navigate(
+      `/projects/${encodeURIComponent(selected.projectId)}/processes/${encodeURIComponent(selected.id)}`,
+    )
+  }
+  const request = (action: 'close' | 'detail') => {
+    if (save.isPending) return
+    if (dirty) setConfirming(action)
+    else if (action === 'close') close()
+    else goDetail()
+  }
   const submit = async () => {
-    if (!selected || !valid) return
+    if (!snapshot || !valid || save.isPending) return
+    const submitted = snapshot
     setFailed(false)
     try {
       await save.mutateAsync({
-        id: selected.id,
-        input: { version: selected.version, progress: parsed },
+        id: submitted.process.id,
+        input: { version: submitted.process.version, progress: parsed },
       })
       close()
     } catch {
@@ -128,29 +155,32 @@ export function MyProcesses({ processes, projects, userId, locale }: Props) {
         rows={rows}
         rowKey={(process) => process.id}
         onRowClick={(process) => {
+          if (save.isPending) return
           setProgress(String(process.progress))
           setFailed(false)
-          setSelectedId(process.id)
+          setSnapshot({ process, baseline: String(process.progress) })
         }}
       />
       <Dialog
         title={t('detailTitle')}
         open={Boolean(selected)}
-        onClose={close}
-        dirty={Boolean(selected) && progress !== String(selected?.progress)}
+        onClose={() => request('close')}
         footer={
           <>
             <Button
-              onClick={() => {
-                if (!selected) return
-                navigate(
-                  `/projects/${encodeURIComponent(selected.projectId)}/processes/${encodeURIComponent(selected.id)}`,
-                )
-              }}
+              disabled={save.isPending}
+              disabledReason={tc('disabledReasons.pending')}
+              onClick={() => request('detail')}
             >
               {t('openDetail')}
             </Button>
-            <Button onClick={close}>{t('cancel')}</Button>
+            <Button
+              disabled={save.isPending}
+              disabledReason={tc('disabledReasons.pending')}
+              onClick={() => request('close')}
+            >
+              {t('cancel')}
+            </Button>
             <Button
               variant="primary"
               pending={save.isPending}
@@ -187,12 +217,27 @@ export function MyProcesses({ processes, projects, userId, locale }: Props) {
           min={0}
           max={100}
           value={progress}
-          disabled={!canEdit}
+          disabled={!canEdit || save.isPending}
           onChange={setProgress}
           error={progress !== '' && !valid ? t('progressInvalid') : undefined}
         />
         {failed && <p role="alert">{t('saveFailed')}</p>}
       </Dialog>
+      <ConfirmDialog
+        title={tc('discardTitle')}
+        open={confirming !== null}
+        onClose={() => setConfirming(null)}
+        onConfirm={() => {
+          const action = confirming
+          if (action === 'detail') goDetail()
+          else close()
+        }}
+        confirmLabel={tc('discard')}
+        cancelLabel={tc('keepEditing')}
+        danger
+      >
+        {tc('discardDescription')}
+      </ConfirmDialog>
     </>
   )
 }
