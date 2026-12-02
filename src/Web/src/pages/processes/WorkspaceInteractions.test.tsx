@@ -48,6 +48,48 @@ async function choose(label: string, option: string) {
 }
 
 describe('workspace display and scheduling interactions', () => {
+  it('persists gantt width across remounts and restores task columns from saved views', async () => {
+    const preferences = await api.getPreferences()
+    await api.savePreferences({
+      ...preferences,
+      timeline: { labelWidth: 420, columns: ['code', 'name', 'progress'] },
+      views: [
+        ...preferences.views,
+        {
+          id: 'gantt-columns',
+          name: 'Task owners',
+          resource: 'processes',
+          mode: 'gantt',
+          filters: {},
+          columns: [],
+          timeline: { labelWidth: 560, columns: ['name', 'assignees'] },
+        },
+      ],
+    })
+    setup()
+    await screen.findByRole('button', { name: 'PJ-2026-001-1' })
+    await userEvent.click(
+      screen.getByRole('button', { name: i18n.t('processes:gantt'), exact: true }),
+    )
+    const separator = screen.getByRole('separator')
+    expect(separator).toHaveAttribute('aria-valuenow', '420')
+    fireEvent.keyDown(separator, { key: 'ArrowRight' })
+    await waitFor(async () =>
+      expect((await api.getPreferences()).timeline?.labelWidth).toBe(440),
+    )
+    cleanup()
+    setup()
+    await screen.findByRole('button', { name: 'PJ-2026-001-1' })
+    await userEvent.click(
+      screen.getByRole('button', { name: i18n.t('processes:gantt'), exact: true }),
+    )
+    expect(screen.getByRole('separator')).toHaveAttribute('aria-valuenow', '440')
+    await choose('Saved views', 'Task owners')
+    expect(screen.getByRole('separator')).toHaveAttribute('aria-valuenow', '560')
+    const timeline = within(screen.getByRole('region', { name: 'Timeline' }))
+    expect(timeline.getByText('Assignees', { exact: true })).toBeVisible()
+    expect(timeline.queryByText('Progress', { exact: true })).not.toBeInTheDocument()
+  })
   it('creates a process through the workspace and selects its server-generated identity', async () => {
     setup()
     const create = await screen.findByRole('button', {
