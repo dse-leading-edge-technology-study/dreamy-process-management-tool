@@ -4,6 +4,49 @@ import { describe, expect, it, vi } from 'vitest'
 import { Timeline } from './Timeline'
 
 describe('Timeline', () => {
+  it('groups the axis by year and month across a year boundary', () => {
+    render(
+      <Timeline start="2026-12-28" end="2027-01-05" rows={[]} locale="ja-JP" />,
+    )
+    expect(screen.getByText('2026年')).toBeVisible()
+    expect(screen.getByText('2027年')).toBeVisible()
+    expect(screen.getByText('12月')).toBeVisible()
+    expect(screen.getByText('1月')).toBeVisible()
+    expect(screen.getByTitle('2026/12/28')).toHaveTextContent('月')
+  })
+  it('offers start-date, ISO and month-relative week labels', async () => {
+    render(
+      <Timeline
+        start="2026-12-28"
+        end="2027-01-10"
+        scale="week"
+        rows={[]}
+        locale="ja-JP"
+      />,
+    )
+    expect(screen.getByTitle('2026/12/28')).toHaveTextContent('12/28')
+    const setting = screen.getByRole('combobox', { name: '週の表示' })
+    await userEvent.selectOptions(setting, 'iso')
+    expect(screen.getByTitle('2026/12/28')).toHaveTextContent('第53週')
+    expect(screen.getByTitle('2027/01/04')).toHaveTextContent('第1週')
+    await userEvent.selectOptions(setting, 'month')
+    expect(screen.getByTitle('2026/12/28')).toHaveTextContent('12月 第5週')
+    expect(screen.getByTitle('2027/01/04')).toHaveTextContent('1月 第2週')
+  })
+  it('renders month labels over the entire month rather than one day', () => {
+    render(
+      <Timeline
+        start="2026-11-01"
+        end="2026-12-31"
+        scale="month"
+        rows={[]}
+        locale="ja-JP"
+      />,
+    )
+    const november = screen.getByText('11月').parentElement!
+    expect(parseFloat(november.style.width)).toBeGreaterThanOrEqual(240)
+    expect(screen.queryByTitle('2026/11/02')).not.toBeInTheDocument()
+  })
   it('explains unavailable resize actions without presenting inert row links', async () => {
     const user = userEvent.setup()
     const onResize = vi.fn()
