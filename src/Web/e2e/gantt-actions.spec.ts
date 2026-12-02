@@ -99,8 +99,7 @@ test('a process row remains clickable as details open during a double-click', as
   await page.getByRole('button', { name: '工程一覧のみ', exact: true }).click()
   const cell = page
     .getByRole('row', { name: /PJ-2026-001-3/ })
-    .getByRole('cell')
-    .last()
+    .getByRole('cell', { name: '2026-11-13', exact: true })
   await expect(cell).toBeInViewport()
   const box = (await cell.boundingBox())!
   const x = box.x + box.width / 2
