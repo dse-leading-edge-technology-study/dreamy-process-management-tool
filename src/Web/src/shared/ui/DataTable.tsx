@@ -22,6 +22,8 @@ export interface DataTableProps<T> {
   rowKey: (item: T) => RowId
   rowLabel?: (item: T) => string
   onRowClick?: (item: T) => void
+  onRowDoubleClick?: (item: T) => void
+  onRowContextMenu?: (item: T) => void
   selectedIds?: readonly RowId[]
   onSelectionChange?: (ids: RowId[]) => void
   caption?: string
@@ -39,6 +41,8 @@ export function DataTable<T>({
   rowKey,
   rowLabel,
   onRowClick,
+  onRowDoubleClick,
+  onRowContextMenu,
   selectedIds = [],
   onSelectionChange,
   caption,
@@ -209,7 +213,23 @@ export function DataTable<T>({
           {sorted.map((row) => {
             const id = rowKey(row)
             return (
-              <tr key={id} data-selected={selected.has(id)}>
+              <tr
+                key={id}
+                data-selected={selected.has(id)}
+                onDoubleClick={() => onRowDoubleClick?.(row)}
+                onContextMenu={(event) => {
+                  if (!onRowContextMenu) return
+                  event.preventDefault()
+                  onRowContextMenu(row)
+                }}
+                onKeyDown={(event) => {
+                  if (onRowContextMenu &&
+                    (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) {
+                    event.preventDefault()
+                    onRowContextMenu(row)
+                  }
+                }}
+              >
                 {onSelectionChange && (
                   <td>
                     <input

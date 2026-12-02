@@ -16,6 +16,7 @@ import {
 } from 'react-router-dom'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { ChevronDown, ChevronRight, Circle, Flag, Square } from 'lucide-react'
+import { Menu, MenuItem } from 'react-aria-components'
 import {
   useApi,
   useCollection,
@@ -153,6 +154,10 @@ export default function ProcessesPage() {
   const [baselineId, setBaselineId] = useState('')
   const [draftIds, setDraftIds] = useState<string[]>([])
   const [detailId, setDetailId] = useState<string>()
+  const [directDetail, setDirectDetail] = useState(false)
+  const [detailAction, setDetailAction] = useState<'edit' | 'duplicate' | 'delete'>()
+  const [contextId, setContextId] = useState<string>()
+  const detailOpener = useRef<HTMLElement>(null)
   const [creating, setCreating] = useState(false)
   const [changing, setChanging] = useState<{
     processes: Process[]
@@ -346,6 +351,13 @@ export default function ProcessesPage() {
     const missing =
       detail.data?.deletedAt || !rows.some((row) => row.id === detailId)
     setDetailId(undefined)
+    setDetailAction(undefined)
+    setDirectDetail(false)
+    if (directDetail) requestAnimationFrame(() => {
+      const opener = detailOpener.current
+      if (!missing && opener?.isConnected) opener.focus({ preventScroll: true })
+      else fallbackFocus.current?.focus()
+    })
     if (missing) requestAnimationFrame(() => fallbackFocus.current?.focus())
   }
   function scrollPane(pane: 'list' | 'gantt', left: number, top: number) {
@@ -379,6 +391,19 @@ export default function ProcessesPage() {
     )
       return
     openChange([processId], [{ processId, startDate, endDate }])
+  }
+  function openDirectDetail(id: string, action?: 'edit' | 'duplicate' | 'delete') {
+    if (!contextId) detailOpener.current = document.activeElement instanceof HTMLElement
+      ? document.activeElement : null
+    dispatch({ type: 'select', ids: [id] })
+    setDetailAction(action)
+    setDirectDetail(true)
+    setDetailId(id)
+  }
+  function openContext(id: string) {
+    detailOpener.current = document.activeElement instanceof HTMLElement
+      ? document.activeElement : null
+    setContextId(id)
   }
   function toggleRow(id: string) {
     dispatch({
@@ -450,7 +475,7 @@ export default function ProcessesPage() {
             >
               <TypeIcon size={10} fill="currentColor" aria-hidden="true" />
             </span>
-            <Button variant="ghost" onClick={() => toggleRow(row.id)}>
+            <Button variant="ghost" onClick={() => openDirectDetail(row.id)}>
               {row.name}
             </Button>
           </div>
@@ -661,6 +686,10 @@ export default function ProcessesPage() {
       rowKey={(row) => row.id}
       rowLabel={(row) => `${row.code} ${row.name}`}
       selectedIds={state.selectedIds}
+      onRowDoubleClick={(row) => {
+        if (canEdit && row.permissions?.canEdit) openDirectDetail(row.id, 'edit')
+      }}
+      onRowContextMenu={(row) => openContext(row.id)}
       onSelectionChange={(ids) =>
         dispatch({ type: 'select', ids: ids.map(String) })
       }
@@ -685,16 +714,6 @@ export default function ProcessesPage() {
         }
         actions={
           <>
-            <Button
-              variant="primary"
-              disabled={!canCreate}
-              disabledReason={t(
-                `common:disabledReasons.${cross ? 'readOnly' : 'permission'}`,
-              )}
-              onClick={() => setCreating(true)}
-            >
-              {t('new')}
-            </Button>
             <Link to={`/projects/${primaryProject}/versions`}>
               {t('versions')}
             </Link>
@@ -706,6 +725,31 @@ export default function ProcessesPage() {
         }
       />
       <div className={styles.controls}>
+        <Toolbar>
+          <Button
+            variant="primary"
+            disabled={!canCreate}
+            disabledReason={t(`common:disabledReasons.${cross ? 'readOnly' : 'permission'}`)}
+            onClick={() => setCreating(true)}
+          >{t('new')}</Button>
+          <Button ref={fallbackFocus} onClick={() => dispatch({ type: 'drawer', open: true })}>
+            {t('search')}
+          </Button>
+          {state.mode !== 'list' && <>
+            <SelectField
+              label={t('grain')}
+              value={scale}
+              onChange={(value) => setScale(value as TimelineScale)}
+              options={['day', 'week', 'month'].map((value) => ({ value, label: t(value) }))}
+            />
+            <Button onClick={() => {
+              dispatch({ type: 'period', startDate: addDays(today, -7), endDate: addDays(today, 35) })
+              dispatch({ type: 'scroll', pane: 'gantt', left: 0, top: state.scroll.gantt.top })
+            }}>{t('today')}</Button>
+          </>}
+          <details className={styles.viewMenu}>
+            <summary>{t('view')}</summary>
+            <div className={styles.viewOptions}>
         <div role="group" aria-label={t('mode')} className={styles.modes}>
           {modes.map((mode) => (
             <Button
@@ -735,24 +779,20 @@ export default function ProcessesPage() {
           >
             {t(state.expandedIds.length ? 'collapse' : 'expand')}
           </Button>
-          <Button
-            ref={fallbackFocus}
-            onClick={() => dispatch({ type: 'drawer', open: true })}
-          >
-            {t('search')}
-          </Button>
-          <Button onClick={() => setColumnPicker(true)}>{t('columns')}</Button>
+          {state.mode !== 'gantt' && <Button onClick={() => setColumnPicker(true)}>{t('columns')}</Button>}
+          {state.mode !== 'list' && <>
           <PlanDrafts
             projectId={primaryProject}
             readOnly={cross}
             selectedIds={selectedPlanIds}
             onSelectionChange={setSelectedPlanIds}
           />
-          <CheckboxField
+          <span title={t('keyPlansHelp')}><CheckboxField
             label={t('keyPlans')}
             checked={showKeyPlans}
             onChange={setShowKeyPlans}
-          />
+          /></span>
+          </>}
           <Button
             disabled={!selectedProcess}
             disabledReason={t('common:disabledReasons.process')}
@@ -799,12 +839,9 @@ export default function ProcessesPage() {
           >
             {t('dependencies')}
           </Button>
-          <span role="status">
-            {t('selected', { count: state.selectedIds.length })}
-          </span>
-          {cross && <StatusBadge status="info" label={t('readOnly')} />}
         </Toolbar>
         <div className={styles.period}>
+          {state.mode !== 'list' && <>
           <Field
             label={t('periodStart')}
             type="date"
@@ -817,43 +854,18 @@ export default function ProcessesPage() {
             value={state.endDate}
             onChange={(endDate) => changePeriod(state.startDate, endDate)}
           />
-          <SelectField
-            label={t('grain')}
-            value={scale}
-            onChange={(value) => setScale(value as TimelineScale)}
-            options={['day', 'week', 'month'].map((value) => ({
-              value,
-              label: t(value),
-            }))}
-          />
-          <Button
-            onClick={() => {
-              dispatch({
-                type: 'period',
-                startDate: addDays(today, -7),
-                endDate: addDays(today, 35),
-              })
-              dispatch({
-                type: 'scroll',
-                pane: 'gantt',
-                left: 0,
-                top: state.scroll.gantt.top,
-              })
-            }}
-          >
-            {t('today')}
-          </Button>
-          <CheckboxField
+          <span title={t('compressionHelp')}><CheckboxField
             label={t('compression')}
             checked={compress}
             onChange={setCompress}
-          />
-          <CheckboxField
+          /></span>
+          <span title={t('assignedHelp')}><CheckboxField
             label={t('assigned')}
             checked={assigned}
             onChange={setAssigned}
             disabled={!session.data?.user}
-          />
+          /></span>
+          </>}
           <SelectField
             label={t('assignees')}
             value={state.filters.assigneeId ?? ''}
@@ -874,7 +886,7 @@ export default function ProcessesPage() {
               })),
             ]}
           />
-          <SelectField
+          {state.mode !== 'list' && <SelectField
             label={t('baseline')}
             value={baselineId}
             onChange={setBaselineId}
@@ -885,7 +897,7 @@ export default function ProcessesPage() {
                 label: version.names[locale] || version.names.ja,
               })),
             ]}
-          />
+          />}
           <SelectField
             label={t('views')}
             value=""
@@ -905,7 +917,7 @@ export default function ProcessesPage() {
             ]}
           />
         </div>
-        <Toolbar>
+        {state.mode !== 'list' && <Toolbar>
           {changes.data?.items
             .filter(
               (change) =>
@@ -925,6 +937,12 @@ export default function ProcessesPage() {
                 }
               />
             ))}
+          {accepted && <StatusBadge status="pending" label={t('pending')} />}
+        </Toolbar>}
+            </div>
+          </details>
+          <span role="status">{t('selected', { count: state.selectedIds.length })}</span>
+          {cross && <StatusBadge status="info" label={t('readOnly')} />}
           {accepted && <StatusBadge status="pending" label={t('pending')} />}
         </Toolbar>
         {state.expandedIds.length > 0 && (
@@ -1043,9 +1061,12 @@ export default function ProcessesPage() {
                   compressHolidays={compress}
                   selectedIds={state.selectedIds}
                   onSelectionChange={(ids) => dispatch({ type: 'select', ids })}
-                  onRowClick={(row) =>
-                    dispatch({ type: 'select', ids: [row.id] })
-                  }
+                  onRowClick={(row) => openDirectDetail(row.id)}
+                  onRowDoubleClick={(row) => {
+                    const process = rows.find((process) => process.id === row.id)
+                    if (canEdit && process?.permissions?.canEdit) openDirectDetail(row.id, 'edit')
+                  }}
+                  onRowContextMenu={(row) => openContext(row.id)}
                   onMove={editDate}
                   onResize={editDate}
                   scrollLeft={state.scroll.gantt.left}
@@ -1226,7 +1247,53 @@ export default function ProcessesPage() {
           <ApiFeedback error={savePreferences.error} />
         </Dialog>
       )}
-      {detailId &&
+      {contextId && (() => {
+        const process = rows.find((row) => row.id === contextId)
+        if (!process) return null
+        const editable = canEdit && Boolean(process.permissions?.canEdit)
+        const deletable = !cross && (process.permissions?.canDelete ?? metadata.data?.canDelete)
+        return <Dialog open title={`${process.code} ${process.name}`} onClose={() => setContextId(undefined)}>
+          <Menu aria-label={t('actions')} autoFocus
+            disabledKeys={[
+              ...(!editable ? ['edit', 'duplicate', 'dependency'] : []),
+              ...(!deletable ? ['delete'] : []),
+              ...(!canEdit || !process.permissions?.canSchedule || process.fixed || process.actualStartDate || process.actualEndDate ? ['schedule'] : []),
+            ]}
+            onAction={(key) => {
+              setContextId(undefined)
+              if (key === 'schedule' || key === 'dependency') openChange([process.id])
+              else if (key === 'edit' || key === 'duplicate' || key === 'delete') openDirectDetail(process.id, key)
+            }}>
+            <MenuItem id="edit" textValue={t('edit')}>{t('edit')}</MenuItem>
+            <MenuItem id="duplicate" textValue={t('duplicate')}>{t('duplicate')}</MenuItem>
+            <MenuItem id="delete" textValue={t('delete')}>{t('delete')}</MenuItem>
+            <MenuItem id="dependency" textValue={t('addDependency')}>{t('addDependency')}</MenuItem>
+            <MenuItem id="schedule" textValue={t('schedule')}>{t('schedule')}</MenuItem>
+          </Menu>
+          {!editable && <p>{t(`common:disabledReasons.${cross ? 'readOnly' : 'permission'}`)}</p>}
+        </Dialog>
+      })()}
+      {detailId && directDetail && (
+        <aside className={styles.detailPanel} aria-label={t('detail')}>
+          <header className={styles.status}>
+            <h2>{t('detail')}</h2>
+            <Button onClick={closeDetail}>{t('close')}</Button>
+          </header>
+          {detail.isPending ? <p role="status">{t('loading')}</p> : detail.error ? (
+            <ApiFeedback error={detail.error} onRetry={() => void detail.refetch()} />
+          ) : detail.data && (
+            <ProcessDetail
+              key={`${detailId}-${detailAction ?? 'view'}`}
+              initialAction={detailAction}
+              readOnly={cross}
+              process={detail.data}
+              onClose={closeDetail}
+              onChanged={() => void detail.refetch()}
+            />
+          )}
+        </aside>
+      )}
+      {detailId && !directDetail &&
         (detail.isPending ? (
           <Dialog open title={t('detail')} onClose={closeDetail}>
             <p role="status">{t('loading')}</p>

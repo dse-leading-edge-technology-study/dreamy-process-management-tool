@@ -53,6 +53,8 @@ export interface TimelineProps {
   selectedIds?: readonly string[]
   onSelectionChange?: (ids: string[]) => void
   onRowClick?: (row: TimelineRow) => void
+  onRowDoubleClick?: (row: TimelineRow) => void
+  onRowContextMenu?: (row: TimelineRow) => void
   onMove?: (id: string, start: DateOnly, end: DateOnly) => void
   onResize?: (id: string, start: DateOnly, end: DateOnly) => void
   holidays?: readonly DateOnly[]
@@ -82,6 +84,8 @@ export function Timeline({
   selectedIds = [],
   onSelectionChange,
   onRowClick,
+  onRowDoubleClick,
+  onRowContextMenu,
   onMove,
   onResize,
   holidays = [],
@@ -177,6 +181,7 @@ export function Timeline({
   ) => {
     suppressClick.current = null
     if (
+      event.button !== 0 ||
       activeGesture.current ||
       row.disabled ||
       !row.start ||
@@ -189,6 +194,7 @@ export function Timeline({
     event.preventDefault()
     event.stopPropagation()
     const element = event.currentTarget
+    element.focus({ preventScroll: true })
     const ownerDocument = element.ownerDocument
     const initial = event.clientX
     const pointerId = event.pointerId
@@ -368,6 +374,19 @@ export function Timeline({
                 className={styles.row}
                 data-selected={selected}
                 data-group={row.group}
+                onDoubleClick={() => !row.group && onRowDoubleClick?.(row)}
+                onContextMenu={(event) => {
+                  if (row.group || !onRowContextMenu) return
+                  event.preventDefault()
+                  onRowContextMenu(row)
+                }}
+                onKeyDown={(event) => {
+                  if (!row.group && onRowContextMenu &&
+                    (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) {
+                    event.preventDefault()
+                    onRowContextMenu(row)
+                  }
+                }}
                 style={{
                   top: item.start - 40,
                   height: item.size,
@@ -490,13 +509,13 @@ export function Timeline({
                             suppressClick.current = null
                             return
                           }
-                          onRowClick?.(row)
                           if (onSelectionChange)
                             onSelectionChange(
                               selected
                                 ? selectedIds.filter((id) => id !== row.id)
                                 : [...selectedIds, row.id],
                             )
+                          onRowClick?.(row)
                         }}
                         onPointerDown={(event) => gesture(event, row, 'move')}
                         onKeyDown={(event) => {

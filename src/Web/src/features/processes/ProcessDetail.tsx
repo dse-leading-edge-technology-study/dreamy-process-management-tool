@@ -46,6 +46,7 @@ export interface ProcessDetailProps {
   modal?: boolean
   onChanged?: (process: Process) => void
   startEditing?: boolean
+  initialAction?: 'edit' | 'duplicate' | 'delete'
   draft?: Record<string, AttributeValue>
   readOnly?: boolean
 }
@@ -55,6 +56,7 @@ export function ProcessDetail({
   modal = false,
   onChanged,
   startEditing = false,
+  initialAction,
   draft,
   readOnly = false,
 }: ProcessDetailProps) {
@@ -63,9 +65,9 @@ export function ProcessDetail({
   const formats = useDisplayPreferences()
   const api = useApi(),
     client = useQueryClient()
-  const [editing, setEditing] = useState(startEditing)
-  const [confirming, setConfirming] = useState(false)
-  const [duplicating, setDuplicating] = useState(false)
+  const [editing, setEditing] = useState(startEditing || initialAction === 'edit')
+  const [confirming, setConfirming] = useState(initialAction === 'delete')
+  const [duplicating, setDuplicating] = useState(initialAction === 'duplicate')
   const [releasing, setReleasing] = useState(false)
   const metadata = useQuery({
     queryKey: ['process-metadata', process.projectId],

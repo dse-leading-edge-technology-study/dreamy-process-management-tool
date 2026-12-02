@@ -58,7 +58,7 @@ describe('workspace display and scheduling interactions', () => {
     const panel = await screen.findByRole('complementary', {
       name: 'Process details',
     })
-    expect(within(panel).getByText(`${process.code} ${process.name}`)).toBeVisible()
+    expect(await within(panel).findByText(`${process.code} ${process.name}`)).toBeVisible()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     await userEvent.click(within(panel).getByRole('button', { name: 'Close' }))
     await waitFor(() => expect(bar).toHaveFocus())
@@ -319,6 +319,7 @@ describe('workspace display and scheduling interactions', () => {
       dependencyDialog.getByRole('checkbox', { name: 'Dependencies' }),
     )
     await userEvent.click(screen.getByRole('button', { name: 'Close' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Side by side' }))
     await choose('Assignees', (metadata.assignees ?? [])[0].names.en)
     await choose('Assignees', 'All')
     await waitFor(() =>
