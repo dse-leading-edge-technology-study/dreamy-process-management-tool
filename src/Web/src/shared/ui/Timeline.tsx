@@ -53,6 +53,7 @@ export interface TimelineProps {
   selectedIds?: readonly string[]
   onSelectionChange?: (ids: string[]) => void
   onRowClick?: (row: TimelineRow) => void
+  onRowActivate?: (row: TimelineRow) => void
   onRowDoubleClick?: (row: TimelineRow) => void
   onRowContextMenu?: (row: TimelineRow) => void
   onMove?: (id: string, start: DateOnly, end: DateOnly) => void
@@ -84,6 +85,7 @@ export function Timeline({
   selectedIds = [],
   onSelectionChange,
   onRowClick,
+  onRowActivate,
   onRowDoubleClick,
   onRowContextMenu,
   onMove,
@@ -374,7 +376,10 @@ export function Timeline({
                 className={styles.row}
                 data-selected={selected}
                 data-group={row.group}
-                onDoubleClick={() => !row.group && onRowDoubleClick?.(row)}
+                onDoubleClick={(event) => {
+                  if (!row.group && !(event.target instanceof HTMLInputElement))
+                    onRowDoubleClick?.(row)
+                }}
                 onContextMenu={(event) => {
                   if (row.group || !onRowContextMenu) return
                   event.preventDefault()
@@ -433,7 +438,14 @@ export function Timeline({
                     )}
                   </div>
                 </div>
-                <div className={styles.track} style={{ width }}>
+                <div
+                  className={styles.track}
+                  style={{ width }}
+                  onClick={(event) => {
+                    if (!row.group && event.target === event.currentTarget)
+                      onRowActivate?.(row)
+                  }}
+                >
                   {axisVirtualizer
                     .getVirtualItems()
                     .filter((day) => days[day.index].holiday)

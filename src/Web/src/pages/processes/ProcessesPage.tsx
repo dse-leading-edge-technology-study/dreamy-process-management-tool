@@ -1141,6 +1141,7 @@ export default function ProcessesPage() {
                   selectedIds={state.selectedIds}
                   onSelectionChange={(ids) => dispatch({ type: 'select', ids })}
                   onRowClick={(row) => openDirectDetail(row.id)}
+                  onRowActivate={(row) => openDirectDetail(row.id)}
                   onRowDoubleClick={(row) => {
                     const process = rows.find(
                       (process) => process.id === row.id,
