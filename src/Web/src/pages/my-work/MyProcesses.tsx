@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { useSave, type Process, type Project } from '../../shared/api'
+import { useQuery } from '@tanstack/react-query'
+import { useApi, useSave, type Process, type Project } from '../../shared/api'
+import { useProcessOptions } from '../../features/processes/queries'
 import { useTranslation } from '../../shared/i18n'
 import { useDisplayPreferences } from '../../shared/hooks'
 import {
@@ -8,6 +10,8 @@ import {
   ConfirmDialog,
   DataTable,
   Dialog,
+  EmptyState,
+  ErrorState,
   Field,
   Toolbar,
 } from '../../shared/ui'
@@ -28,13 +32,15 @@ const filterKeys = {
 } as const
 
 interface Props {
-  processes: readonly Process[]
   projects: readonly Project[]
   userId: string
   locale: 'ja' | 'en'
 }
 
-export function MyProcesses({ processes, projects, userId, locale }: Props) {
+export function MyProcesses({ projects, userId, locale }: Props) {
+  const api = useApi()
+  const mine = useProcessOptions('processes', { assigneeId: userId })
+  const processes = mine.data?.items ?? []
   const { t } = useTranslation(namespace)
   const { t: tc } = useTranslation('common')
   const display = useDisplayPreferences()
@@ -48,7 +54,7 @@ export function MyProcesses({ processes, projects, userId, locale }: Props) {
   const [confirming, setConfirming] = useState<'close' | 'detail' | null>(null)
   const [progress, setProgress] = useState('')
   const [failed, setFailed] = useState(false)
-  const today = toDateOnly(new Date())
+  const today = toDateOnly(new Date(), display.timeZone)
   const rows = filterMyProcesses(
     processes,
     userId,
@@ -61,7 +67,19 @@ export function MyProcesses({ processes, projects, userId, locale }: Props) {
   const projectName = (item?: Project) => item?.names[locale] || item?.names.ja
   const parsed = /^\d{1,3}$/.test(progress.trim()) ? Number(progress) : NaN
   const valid = parsed >= 0 && parsed <= 100
-  const canEdit = selected?.permissions?.editableFields.includes('progress')
+  const metadata = useQuery({
+    queryKey: ['process-metadata', selected?.projectId],
+    queryFn: () => api.getProcessMetadata(selected!.projectId),
+    enabled: Boolean(selected),
+  })
+  const permission = selected?.permissions
+  const canEdit =
+    (permission?.canEdit ?? metadata.data?.canEdit ?? false) &&
+    (
+      permission?.editableFields ??
+      metadata.data?.editableFields ??
+      []
+    ).includes('progress')
   const dirty = Boolean(snapshot) && progress !== snapshot?.baseline
   const close = () => {
     setSnapshot(null)
@@ -94,6 +112,8 @@ export function MyProcesses({ processes, projects, userId, locale }: Props) {
       setFailed(true)
     }
   }
+  if (mine.isPending) return <EmptyState title={t('loading')} />
+  if (mine.isError) return <ErrorState onRetry={() => void mine.refetch()} />
   return (
     <>
       <Toolbar role="group" aria-label={t('filterLabel')}>

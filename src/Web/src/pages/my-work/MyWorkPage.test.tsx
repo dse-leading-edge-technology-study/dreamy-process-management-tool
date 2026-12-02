@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiProvider } from '../../shared/api'
 import { createStubApi } from '../../shared/api/stub'
 import MyWorkPage from './MyWorkPage'
@@ -257,5 +257,83 @@ describe('my work tabs and access', () => {
     await userEvent.click(screen.getByRole('button', { name: '保存' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('保存できません')
     expect((await api.get('processes', target.id)).progress).toBe(10)
+  })
+  it('queries only my processes server-side, following every page', async () => {
+    const api = createStubApi({
+      databaseName: crypto.randomUUID(),
+      scenario: { projectIds: ['project-1'] },
+    })
+    const list = vi.spyOn(api, 'list')
+    setup(api)
+    await screen.findByRole('columnheader', { name: '予定完了日' })
+    const session = await api.getSession()
+    const calls = list.mock.calls.filter(
+      ([resource]) => resource === 'processes',
+    )
+    expect(calls.length).toBeGreaterThan(0)
+    for (const [, filters] of calls)
+      expect(filters).toMatchObject({ assigneeId: session.user!.id })
+  })
+  it('keeps other tabs usable and retries when only the process request fails', async () => {
+    const api = createStubApi({
+      databaseName: crypto.randomUUID(),
+      scenario: { projectIds: ['project-1'] },
+    })
+    const list = api.list.bind(api)
+    let broken = true
+    vi.spyOn(api, 'list').mockImplementation(((
+      resource: never,
+      ...rest: never[]
+    ) =>
+      broken && (resource as string) === 'processes'
+        ? Promise.reject(new Error('boom'))
+        : (list as (...a: unknown[]) => unknown)(resource, ...rest)) as never)
+    setup(api)
+    await screen.findByRole('heading', { name: 'データを取得できませんでした' })
+    await userEvent.click(screen.getByRole('tab', { name: '担当案件' }))
+    const project = await api.get('projects', 'project-1')
+    expect(
+      await screen.findByRole('button', { name: project.names.ja }),
+    ).toBeVisible()
+    await userEvent.click(screen.getByRole('tab', { name: '担当工程' }))
+    broken = false
+    await userEvent.click(screen.getByRole('button', { name: '再試行' }))
+    expect(
+      await screen.findByRole('columnheader', { name: '予定完了日' }),
+    ).toBeVisible()
+  })
+  it('falls back to project metadata permissions when process permissions are omitted', async () => {
+    const api = createStubApi({
+      databaseName: crypto.randomUUID(),
+      scenario: { projectIds: ['project-1'] },
+    })
+    const list = api.list.bind(api)
+    vi.spyOn(api, 'list').mockImplementation((async (
+      resource: never,
+      ...rest: never[]
+    ) => {
+      const page = await (
+        list as (...a: unknown[]) => Promise<{ items: object[] }>
+      )(resource, ...rest)
+      return (resource as string) === 'processes'
+        ? {
+            ...page,
+            items: page.items.map((item) => ({
+              ...item,
+              permissions: undefined,
+            })),
+          }
+        : page
+    }) as never)
+    vi.spyOn(api, 'getProcessMetadata').mockResolvedValue({
+      canEdit: false,
+      editableFields: [],
+    } as never)
+    setup(api)
+    const rows = await screen.findAllByRole('row')
+    await userEvent.click(within(rows[1]).getByRole('button'))
+    const save = await screen.findByRole('button', { name: '保存' })
+    await waitFor(() => expect(save).toBeDisabled())
+    expect(screen.getByLabelText('進捗率（%）')).toBeDisabled()
   })
 })

@@ -1,22 +1,24 @@
 import type { Activity, DateOnly, Process } from '../../shared/api/types'
+import { addDays, toUTCDate } from '../../shared/lib/dateOnly'
 
 export type ProcessFilter = 'all' | 'today' | 'week' | 'overdue'
 export type ProcessWarning = 'overdue' | 'blocked'
 
-export function toDateOnly(date: Date): DateOnly {
-  const month = String(date.getMonth() + 1).padStart(2, '0')
-  const day = String(date.getDate()).padStart(2, '0')
-  return `${date.getFullYear()}-${month}-${day}`
+export function toDateOnly(date: Date, timeZone: string): DateOnly {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date)
+  const part = (type: string) => parts.find((p) => p.type === type)!.value
+  return `${part('year')}-${part('month')}-${part('day')}`
 }
 
 function weekRange(today: DateOnly): [DateOnly, DateOnly] {
-  const date = new Date(`${today}T00:00:00`)
-  const offset = (date.getDay() + 6) % 7
-  const start = new Date(date)
-  start.setDate(date.getDate() - offset)
-  const end = new Date(start)
-  end.setDate(start.getDate() + 6)
-  return [toDateOnly(start), toDateOnly(end)]
+  const offset = (toUTCDate(today).getUTCDay() + 6) % 7
+  const start = addDays(today, -offset)
+  return [start, addDays(start, 6)]
 }
 
 export function processWarnings(

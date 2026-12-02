@@ -9,7 +9,6 @@ import {
   type Project,
 } from '../../shared/api'
 import { useTranslation } from '../../shared/i18n'
-import { useProcessOptions } from '../../features/processes/queries'
 import { useDisplayPreferences } from '../../shared/hooks'
 import {
   Button,
@@ -36,7 +35,6 @@ export default function MyWorkPage() {
     sort: 'updatedAt',
     direction: 'desc',
   })
-  const processes = useProcessOptions('processes')
   const [tab, setTab] = useState<'processes' | 'assigned' | Activity['kind']>(
     'processes',
   )
@@ -90,13 +88,11 @@ export default function MyWorkPage() {
     session.isPending ||
     projects.isPending ||
     activities.isPending ||
-    processes.isPending ||
     preferences.isPending
   const error =
     session.isError ||
     projects.isError ||
     activities.isError ||
-    processes.isError ||
     preferences.isError
   return (
     <>
@@ -167,13 +163,11 @@ export default function MyWorkPage() {
               void session.refetch()
               void projects.refetch()
               void activities.refetch()
-              void processes.refetch()
               void preferences.refetch()
             }}
           />
         ) : tab === 'processes' ? (
           <MyProcesses
-            processes={processes.data?.items ?? []}
             projects={authorized}
             userId={user?.id ?? ''}
             locale={locale}

@@ -5,6 +5,7 @@ import {
   filterActivities,
   filterMyProcesses,
   processWarnings,
+  toDateOnly,
 } from './model'
 
 const activities = [
@@ -123,5 +124,10 @@ describe('my processes', () => {
       ),
     ).toEqual(['blocked'])
     expect(processWarnings(rows[4], '2026-12-02')).toEqual([])
+  })
+  it('computes the calendar day in the preferred time zone', () => {
+    const instant = new Date('2026-12-01T16:00:00Z')
+    expect(toDateOnly(instant, 'Asia/Tokyo')).toBe('2026-12-02')
+    expect(toDateOnly(instant, 'America/Los_Angeles')).toBe('2026-12-01')
   })
 })
