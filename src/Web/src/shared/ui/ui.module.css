@@ -249,6 +249,30 @@ textarea.input {
   gap: 10px;
   padding: 12px 0;
 }
+.moreMenuTrigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 32px;
+  min-height: 32px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: inherit;
+  cursor: pointer;
+}
+.moreMenuPanel {
+  position: fixed;
+  z-index: 50;
+  display: grid;
+  gap: 6px;
+  max-width: calc(100vw - 16px);
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  white-space: nowrap;
+}
 .pageHeader {
   position: sticky;
   /* Stick to the scroll container's edge so content does not show through its padding. */

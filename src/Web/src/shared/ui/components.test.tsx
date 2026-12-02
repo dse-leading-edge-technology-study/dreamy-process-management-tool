@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import {
@@ -12,6 +18,7 @@ import {
   ErrorState,
   Field,
   IconButton,
+  MoreMenu,
   PageHeader,
   SelectField,
   StatusBadge,
@@ -363,5 +370,89 @@ describe('controlled foundation components', () => {
     )
     expect(screen.getByRole('alert')).toHaveTextContent('Unavailable')
     expect(screen.getByRole('button', { name: 'Restore' })).toBeVisible()
+  })
+})
+
+describe('MoreMenu', () => {
+  it('renders outside overflow containers, flips above and clamps inside the viewport', async () => {
+    const user = userEvent.setup()
+    const box = (values: Partial<DOMRect>) =>
+      ({
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
+        width: 0,
+        height: 0,
+        ...values,
+      }) as DOMRect
+    const spy = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockImplementation(function (this: HTMLElement) {
+        if (this.hasAttribute('aria-expanded'))
+          return box({
+            top: 740,
+            bottom: 772,
+            left: 1000,
+            right: 1030,
+            width: 30,
+            height: 32,
+          })
+        if (this.getAttribute('role') === 'group')
+          return box({ width: 120, height: 60 })
+        return box({})
+      })
+    window.innerHeight = 780
+    window.innerWidth = 1024
+    render(
+      <div style={{ overflow: 'auto' }} data-testid="scroller">
+        <MoreMenu>
+          <Button>Delete</Button>
+        </MoreMenu>
+      </div>,
+    )
+    await user.click(screen.getByRole('button', { name: 'その他の操作' }))
+    const panel = screen.getByRole('group')
+    expect(screen.getByTestId('scroller')).not.toContainElement(panel)
+    expect(Number.parseFloat(panel.style.top)).toBeLessThan(740)
+    expect(Number.parseFloat(panel.style.left) + 120).toBeLessThanOrEqual(1024)
+    spy.mockRestore()
+  })
+
+  it('focuses a disabled-reason wrapper first and does not advertise a popup role', async () => {
+    const user = userEvent.setup()
+    render(
+      <MoreMenu>
+        <Button disabled disabledReason="No permission">
+          Delete
+        </Button>
+      </MoreMenu>,
+    )
+    const trigger = screen.getByRole('button', { name: 'その他の操作' })
+    expect(trigger).not.toHaveAttribute('aria-haspopup')
+    await user.click(trigger)
+    const wrapper = screen.getByRole('group', { name: 'Delete' })
+    await waitFor(() => expect(wrapper).toHaveFocus())
+    await user.keyboard('{Escape}')
+    await user.keyboard('{Escape}')
+    expect(trigger).toHaveFocus()
+  })
+
+  it('moves focus into the menu, closes on Escape and Tab, and returns focus to the trigger', async () => {
+    const user = userEvent.setup()
+    render(
+      <MoreMenu>
+        <Button>Delete</Button>
+      </MoreMenu>,
+    )
+    const trigger = screen.getByRole('button', { name: 'その他の操作' })
+    await user.click(trigger)
+    expect(screen.getByRole('button', { name: 'Delete' })).toHaveFocus()
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull()
+    expect(trigger).toHaveFocus()
+    await user.click(trigger)
+    await user.keyboard('{Tab}')
+    expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull()
   })
 })

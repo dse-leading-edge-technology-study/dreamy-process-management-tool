@@ -1,4 +1,4 @@
-import { useContext, useRef, useState } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
 import { Circle, Flag, Square } from 'lucide-react'
 import { Controller, useForm } from 'react-hook-form'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -81,6 +81,8 @@ export function ProcessDetail({
     status: 'pending',
   })
   const summary = useRef<HTMLDivElement>(null)
+  const refocusSummary = useRef(false)
+  const confirmMarker = useRef<HTMLSpanElement>(null)
   const extendedChanged = async (saved: Process) => {
     await client.invalidateQueries({ queryKey: ['workspace'] })
     await client.invalidateQueries({
@@ -102,10 +104,30 @@ export function ProcessDetail({
     onSuccess: async (result) => {
       await client.invalidateQueries({ queryKey: ['workspace'] })
       onChanged?.(result)
+      refocusSummary.current = true
       setConfirming(false)
     },
     retry: false,
   })
+  // The opener unmounts when deletedAt flips, so land on the stable summary region once the dialog is gone.
+  useEffect(() => {
+    if (confirming || !refocusSummary.current) return
+    refocusSummary.current = false
+    // Wait until the dialog (and React Aria's own focus restore) is really gone.
+    let frame = 0
+    let tries = 0
+    const settle = () => {
+      // Only the confirm dialog's own content matters; a parent dialog stays open.
+      if (confirmMarker.current?.isConnected && tries++ < 60) {
+        frame = requestAnimationFrame(settle)
+        return
+      }
+      summary.current?.scrollIntoView?.({ block: 'nearest' })
+      summary.current?.focus({ preventScroll: true })
+    }
+    frame = requestAnimationFrame(settle)
+    return () => cancelAnimationFrame(frame)
+  }, [confirming])
   const children =
     related.data?.items.filter(
       (row) => row.parentId === process.id && !row.deletedAt,
@@ -159,16 +181,18 @@ export function ProcessDetail({
       >
         {t('duplicate')}
       </Button>
-      <Button
-        variant={process.deletedAt ? 'secondary' : 'danger'}
-        disabled={!canDelete}
-        disabledReason={t(
-          `common:disabledReasons.${readOnly ? 'readOnly' : 'permission'}`,
-        )}
-        onClick={() => setConfirming(true)}
-      >
-        {t(process.deletedAt ? 'restore' : 'delete')}
-      </Button>
+      {process.deletedAt && (
+        <Button
+          variant="secondary"
+          disabled={!canDelete}
+          disabledReason={t(
+            `common:disabledReasons.${readOnly ? 'readOnly' : 'permission'}`,
+          )}
+          onClick={() => setConfirming(true)}
+        >
+          {t('restore')}
+        </Button>
+      )}
       <Button onClick={onClose}>{t(modal ? 'close' : 'back')}</Button>
     </Toolbar>
   )
@@ -386,6 +410,21 @@ export function ProcessDetail({
         }}
       />
       <ApiFeedback error={change.error ?? metadata.error} />
+      {!process.deletedAt && (
+        <Card title={t('dangerZone')}>
+          <p>{t('recoveryNote')}</p>
+          <Button
+            variant="danger"
+            disabled={!canDelete}
+            disabledReason={t(
+              `common:disabledReasons.${readOnly ? 'readOnly' : 'permission'}`,
+            )}
+            onClick={() => setConfirming(true)}
+          >
+            {t('delete')}
+          </Button>
+        </Card>
+      )}
       <ConfirmDialog
         title={t(process.deletedAt ? 'restoreTitle' : 'deleteTitle')}
         open={confirming}
@@ -395,7 +434,9 @@ export function ProcessDetail({
         danger={!process.deletedAt}
         confirmLabel={t(process.deletedAt ? 'restore' : 'delete')}
       >
+        <span ref={confirmMarker} hidden />
         <p>{t('deleteWarning')}</p>
+        {!process.deletedAt && <p>{t('recoveryNote')}</p>}
         {children.length > 0 && (
           <p>{t('childrenWarning', { count: children.length })}</p>
         )}
