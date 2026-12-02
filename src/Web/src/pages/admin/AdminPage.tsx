@@ -15,6 +15,7 @@ import {
   ConfirmDialog,
   DataTable,
   ErrorState,
+  MoreMenu,
   PageHeader,
   SelectField,
   StatusBadge,
@@ -191,14 +192,16 @@ export default function AdminPage() {
                     {t('restore')}
                   </Button>
                 ) : (
-                  <Button
-                    variant="danger"
-                    disabled={!canEdit}
-                    disabledReason={t('common:disabledReasons.permission')}
-                    onClick={() => setRemoving(master)}
-                  >
-                    {t('delete')}
-                  </Button>
+                  <MoreMenu>
+                    <Button
+                      variant="danger"
+                      disabled={!canEdit}
+                      disabledReason={t('common:disabledReasons.permission')}
+                      onClick={() => setRemoving(master)}
+                    >
+                      {t('delete')}
+                    </Button>
+                  </MoreMenu>
                 ),
             },
           ]}

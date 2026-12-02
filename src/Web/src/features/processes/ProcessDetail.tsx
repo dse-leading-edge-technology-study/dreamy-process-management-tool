@@ -159,16 +159,18 @@ export function ProcessDetail({
       >
         {t('duplicate')}
       </Button>
-      <Button
-        variant={process.deletedAt ? 'secondary' : 'danger'}
-        disabled={!canDelete}
-        disabledReason={t(
-          `common:disabledReasons.${readOnly ? 'readOnly' : 'permission'}`,
-        )}
-        onClick={() => setConfirming(true)}
-      >
-        {t(process.deletedAt ? 'restore' : 'delete')}
-      </Button>
+      {process.deletedAt && (
+        <Button
+          variant="secondary"
+          disabled={!canDelete}
+          disabledReason={t(
+            `common:disabledReasons.${readOnly ? 'readOnly' : 'permission'}`,
+          )}
+          onClick={() => setConfirming(true)}
+        >
+          {t('restore')}
+        </Button>
+      )}
       <Button onClick={onClose}>{t(modal ? 'close' : 'back')}</Button>
     </Toolbar>
   )
@@ -386,6 +388,21 @@ export function ProcessDetail({
         }}
       />
       <ApiFeedback error={change.error ?? metadata.error} />
+      {!process.deletedAt && (
+        <Card title={t('dangerZone')}>
+          <p>{t('recoveryNote')}</p>
+          <Button
+            variant="danger"
+            disabled={!canDelete}
+            disabledReason={t(
+              `common:disabledReasons.${readOnly ? 'readOnly' : 'permission'}`,
+            )}
+            onClick={() => setConfirming(true)}
+          >
+            {t('delete')}
+          </Button>
+        </Card>
+      )}
       <ConfirmDialog
         title={t(process.deletedAt ? 'restoreTitle' : 'deleteTitle')}
         open={confirming}
@@ -396,6 +413,7 @@ export function ProcessDetail({
         confirmLabel={t(process.deletedAt ? 'restore' : 'delete')}
       >
         <p>{t('deleteWarning')}</p>
+        {!process.deletedAt && <p>{t('recoveryNote')}</p>}
         {children.length > 0 && (
           <p>{t('childrenWarning', { count: children.length })}</p>
         )}

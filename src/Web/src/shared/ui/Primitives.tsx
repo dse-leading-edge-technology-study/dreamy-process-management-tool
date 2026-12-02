@@ -1,5 +1,5 @@
 import type { HTMLAttributes, ReactNode } from 'react'
-import { AlertCircle, Inbox } from 'lucide-react'
+import { AlertCircle, Inbox, MoreHorizontal } from 'lucide-react'
 import { useTranslation } from '../i18n'
 import { Button } from './Button'
 import styles from './ui.module.css'
@@ -90,6 +90,25 @@ export function ErrorState({
       {action}
       {onRetry && <Button onClick={onRetry}>{t('retry')}</Button>}
     </div>
+  )
+}
+export function MoreMenu({ children }: { children: ReactNode }) {
+  const { t } = useTranslation('common')
+  return (
+    <details
+      className={styles.moreMenu}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') {
+          event.currentTarget.open = false
+          event.currentTarget.querySelector('summary')?.focus()
+        }
+      }}
+    >
+      <summary aria-label={t('moreActions')} title={t('moreActions')}>
+        <MoreHorizontal size={16} aria-hidden="true" />
+      </summary>
+      <div className={styles.moreMenuPanel}>{children}</div>
+    </details>
   )
 }
 export interface CardProps {

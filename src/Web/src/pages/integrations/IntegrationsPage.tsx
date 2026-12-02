@@ -14,6 +14,7 @@ import {
   ConfirmDialog,
   DataTable,
   ErrorState,
+  MoreMenu,
   PageHeader,
   StatusBadge,
   Toolbar,
@@ -137,12 +138,14 @@ export default function IntegrationsPage() {
                     {t('restore')}
                   </Button>
                 ) : (
-                  <Button
-                    variant="danger"
-                    onClick={() => setRemoving(integration)}
-                  >
-                    {t('delete')}
-                  </Button>
+                  <MoreMenu>
+                    <Button
+                      variant="danger"
+                      onClick={() => setRemoving(integration)}
+                    >
+                      {t('delete')}
+                    </Button>
+                  </MoreMenu>
                 ),
             },
           ]}

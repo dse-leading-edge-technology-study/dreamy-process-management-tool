@@ -18,6 +18,7 @@ export {
   EmptyState,
   ErrorState,
   Card,
+  MoreMenu,
 } from './Primitives'
 export type {
   PageHeaderProps,

@@ -12,6 +12,7 @@ import {
   ErrorState,
   Field,
   IconButton,
+  MoreMenu,
   PageHeader,
   SelectField,
   StatusBadge,
@@ -363,5 +364,23 @@ describe('controlled foundation components', () => {
     )
     expect(screen.getByRole('alert')).toHaveTextContent('Unavailable')
     expect(screen.getByRole('button', { name: 'Restore' })).toBeVisible()
+  })
+})
+
+describe('MoreMenu', () => {
+  it('keeps secondary actions in a collapsed menu and closes on Escape', async () => {
+    const user = userEvent.setup()
+    const { container } = render(
+      <MoreMenu>
+        <Button>Delete</Button>
+      </MoreMenu>,
+    )
+    const details = container.querySelector('details')!
+    const toggle = details.querySelector('summary')!
+    expect(details.open).toBe(false)
+    await user.click(toggle)
+    expect(details.open).toBe(true)
+    await user.keyboard('{Escape}')
+    expect(details.open).toBe(false)
   })
 })
