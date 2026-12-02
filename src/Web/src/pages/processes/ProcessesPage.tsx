@@ -421,14 +421,13 @@ export default function ProcessesPage() {
     setDetailId(undefined)
     setDetailAction(undefined)
     setDirectDetail(false)
-    if (directDetail)
+    if (directDetail || missing)
       requestAnimationFrame(() => {
         const opener = detailOpener.current
-        if (!missing && opener?.isConnected)
+        if (directDetail && !missing && opener?.isConnected)
           opener.focus({ preventScroll: true })
         else fallbackFocus.current?.focus()
       })
-    if (missing) requestAnimationFrame(() => fallbackFocus.current?.focus())
   }
   function scrollPane(pane: 'list' | 'gantt', left: number, top: number) {
     dispatch({ type: 'scroll', pane, left, top })
@@ -472,12 +471,17 @@ export default function ProcessesPage() {
   ) {
     if (!action || !directDetail || id !== detailId)
       setDetailPosition(detailPanelPosition(event))
-    if (!contextId)
+    if (!contextId && (!action || !directDetail || id !== detailId)) {
+      const active = document.activeElement
       detailOpener.current =
-        document.activeElement instanceof HTMLElement
-          ? document.activeElement
-          : null
-    dispatch({ type: 'select', ids: [id] })
+        event?.currentTarget instanceof HTMLButtonElement
+          ? event.currentTarget
+          : active instanceof HTMLElement &&
+              active !== document.body &&
+              !detailPanel.current?.contains(active)
+            ? active
+            : null
+    }
     setDetailAction((previous) =>
       action
         ? { kind: action, revision: (previous?.revision ?? 0) + 1 }
@@ -1490,7 +1494,12 @@ export default function ProcessesPage() {
           style={detailPosition}
           aria-label={t('detail')}
           onKeyDown={(event) => {
-            if (event.key === 'Escape') {
+            if (
+              event.key === 'Escape' &&
+              !event.defaultPrevented &&
+              event.target instanceof Node &&
+              event.currentTarget.contains(event.target)
+            ) {
               event.stopPropagation()
               closeDetail()
             }
