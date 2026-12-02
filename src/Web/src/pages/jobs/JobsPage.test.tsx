@@ -397,6 +397,33 @@ describe('job controls', () => {
     )
   })
   it.each(['新規取込', '出力条件'])(
+    'shows the selected project in the %s dialog when it is on a later project page',
+    async (opener) => {
+      const api = createStubApi({ databaseName: crypto.randomUUID() })
+      clients.push(api)
+      const list = api.list.bind(api)
+      const target = await api.get('projects', 'project-2')
+      vi.spyOn(api, 'list').mockImplementation(
+        async (resource, filters, signal) => {
+          if (resource !== 'projects') return list(resource, filters, signal)
+          const all = await list('projects', undefined, signal)
+          return filters?.cursor
+            ? { ...all, items: [target], nextCursor: null }
+            : {
+                ...all,
+                items: all.items.filter((row) => row.id !== target.id),
+                nextCursor: 'next',
+              }
+        },
+      )
+      renderPage(api, '/jobs?projectId=project-2')
+      const user = userEvent.setup()
+      await user.click(await screen.findByRole('button', { name: opener }))
+      const dialog = await screen.findByRole('dialog')
+      await waitFor(() => expect(dialog).toHaveTextContent(target.names.ja))
+    },
+  )
+  it.each(['新規取込', '出力条件'])(
     'closes the %s dialog when history changes the project',
     async (opener) => {
       const api = createStubApi({ databaseName: crypto.randomUUID() })

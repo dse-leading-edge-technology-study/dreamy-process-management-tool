@@ -1,7 +1,13 @@
 import { useCallback, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useApi, useCollection, useEntity, useSession } from '../../shared/api'
+import {
+  useApi,
+  useCollection,
+  useCollectionPages,
+  useEntity,
+  useSession,
+} from '../../shared/api'
 import type { Job, SearchCondition } from '../../shared/api'
 import { registerNamespace, useTranslation } from '../../shared/i18n'
 import {
@@ -263,7 +269,7 @@ export default function JobsPage() {
     cursor: cursors.at(-1),
     limit: 100,
   })
-  const projects = useCollection('projects', { limit: 1000 }),
+  const projects = useCollectionPages('projects', { limit: 1000 }),
     display = useDisplayPreferences(),
     session = useSession()
   const download = useMutation({
@@ -376,7 +382,7 @@ export default function JobsPage() {
                   }
                   options={[
                     { value: '', label: t('all') },
-                    ...(projects.data?.items.map((project) => ({
+                    ...(projects.data?.map((project) => ({
                       value: project.id,
                       label: project.names[locale] || project.name,
                     })) ?? []),
