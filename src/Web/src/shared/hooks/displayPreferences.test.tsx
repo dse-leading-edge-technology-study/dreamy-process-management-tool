@@ -25,6 +25,7 @@ function OtherPage() {
           unitDisplay: 'long',
         })}
       </output>
+      <output aria-label="Density">{display.density}</output>
       <button
         onClick={() =>
           save.mutate({
@@ -76,6 +77,7 @@ describe('cross-page saved display preferences', () => {
         </ApiProvider>
       </AppProviders>,
     )
+    expect(await screen.findByLabelText('Density')).toHaveTextContent('compact')
     expect(await screen.findByText('2026-11-03 08:30')).toBeVisible()
     expect(screen.getByText('2026-11-02')).toBeVisible()
     expect(screen.getByLabelText('Amount')).toHaveTextContent('キロメートル')

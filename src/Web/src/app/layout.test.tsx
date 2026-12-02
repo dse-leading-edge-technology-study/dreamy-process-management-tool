@@ -8,7 +8,8 @@ import { AppProviders } from './AppProviders'
 import { i18n } from '../shared/i18n'
 import { SelectField } from '../shared/ui'
 
-const { user, projectState, refetch } = vi.hoisted(() => ({
+const { state, user, projectState, refetch } = vi.hoisted(() => ({
+  state: { density: 'compact' as 'compact' | 'standard' },
   projectState: { failed: false },
   refetch: vi.fn(),
   user: {
@@ -18,6 +19,8 @@ const { user, projectState, refetch } = vi.hoisted(() => ({
   },
 }))
 beforeEach(() => {
+  state.density = 'compact'
+  document.documentElement.removeAttribute('data-density')
   projectState.failed = false
   refetch.mockClear()
   user.name = 'Workspace user'
@@ -28,7 +31,9 @@ vi.mock('../shared/api', () => ({
   useSession: () => ({
     data: { authenticated: true, user },
   }),
-  usePreferences: () => ({ data: { theme: 'light', locale: 'ja' } }),
+  usePreferences: () => ({
+    data: { theme: 'light', locale: 'ja', density: state.density },
+  }),
   useEntity: (_resource: string, id: string) => ({
     isError: projectState.failed,
     refetch,
@@ -51,6 +56,24 @@ vi.mock('../shared/api', () => ({
   }),
 }))
 describe('workspace shell', () => {
+  it('applies the saved display density to the document root', () => {
+    render(
+      <AppProviders>
+        <MemoryRouter>
+          <Routes>
+            <Route path="/" element={<AppLayout />}>
+              <Route index element={<h1>Projects</h1>} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </AppProviders>,
+    )
+    expect(document.documentElement).toHaveAttribute(
+      'data-density',
+      'compact',
+    )
+  })
+
   it('localizes widget accessibility strings and document language together', async () => {
     render(
       <AppProviders>
