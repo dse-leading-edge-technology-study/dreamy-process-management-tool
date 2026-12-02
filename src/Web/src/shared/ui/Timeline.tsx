@@ -17,6 +17,7 @@ import {
   type DateFormat,
 } from '../lib/dateOnly'
 import { getLocale, useTranslation } from '../i18n'
+import { Button } from './Button'
 import styles from './timeline.module.css'
 
 export type TimelineScale = 'day' | 'week' | 'month'
@@ -27,6 +28,7 @@ export interface TimelineRow {
   end: DateOnly | null
   status?: string
   disabled?: boolean
+  disabledReason?: string
   color?: string
   group?: boolean
   progress?: number
@@ -390,14 +392,15 @@ export function Timeline({
                   <div className={styles.labelText}>
                     {row.group ? (
                       <strong title={row.label}>{row.label}</strong>
-                    ) : (
+                    ) : onRowClick ? (
                       <button
                         onClick={() => onRowClick?.(row)}
-                        disabled={!onRowClick}
                         title={row.label}
                       >
                         {row.label}
                       </button>
+                    ) : (
+                      <span title={row.label}>{row.label}</span>
                     )}
                     {preview && (
                       <span className={styles.gestureDates} role="status">
@@ -444,10 +447,14 @@ export function Timeline({
                         />
                       )}
                       {onResize && (
-                        <button
+                        <Button
+                          unstyled
                           className={styles.handle}
                           aria-label={`${t('resize')}: ${row.label} (${displayDate(rowStart)})`}
                           disabled={row.disabled}
+                          disabledReason={
+                            row.disabledReason ?? t('disabledReasons.protected')
+                          }
                           onPointerDown={(event) =>
                             gesture(event, row, 'start')
                           }
@@ -512,10 +519,14 @@ export function Timeline({
                         {row.label}
                       </button>
                       {onResize && (
-                        <button
+                        <Button
+                          unstyled
                           className={styles.handle}
                           aria-label={`${t('resize')}: ${row.label} (${displayDate(rowEnd)})`}
                           disabled={row.disabled}
+                          disabledReason={
+                            row.disabledReason ?? t('disabledReasons.protected')
+                          }
                           onPointerDown={(event) => gesture(event, row, 'end')}
                           onKeyDown={(event) => {
                             if (

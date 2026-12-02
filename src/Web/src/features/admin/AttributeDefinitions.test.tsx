@@ -85,7 +85,7 @@ it('edits common attribute identity, constraints, localized options, and order w
     target: { value: 'false' },
   })
   fireEvent.click(screen.getByRole('button', { name: 'Add attribute' }))
-  const second = screen.getAllByRole('group')[1]
+  const second = screen.getByRole('group', { name: 'Attribute ID 2' })
   fireEvent.change(within(second).getByLabelText(/Attribute ID/), {
     target: { value: 'kind' },
   })
@@ -129,7 +129,7 @@ it('edits common attribute identity, constraints, localized options, and order w
     excelImportable: true,
     excelExportable: false,
   })
-  const first = screen.getAllByRole('group')[0]
+  const first = screen.getByRole('group', { name: '種類 1' })
   fireEvent.click(within(first).getByRole('button', { name: 'Move down' }))
   fireEvent.click(
     screen.getAllByRole('button', { name: 'Remove attribute' }).at(-1)!,

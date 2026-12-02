@@ -234,6 +234,7 @@ export default function SummaryPage() {
             </Button>
             <Button
               disabled={exportFile.isPending}
+              disabledReason={t('common:disabledReasons.pending')}
               pending={
                 exportFile.isPending && exportFile.variables?.format === 'pdf'
               }
@@ -248,6 +249,7 @@ export default function SummaryPage() {
             </Button>
             <Button
               disabled={exportFile.isPending}
+              disabledReason={t('common:disabledReasons.pending')}
               pending={
                 exportFile.isPending && exportFile.variables?.format === 'xlsx'
               }
@@ -437,6 +439,7 @@ export default function SummaryPage() {
           <>
             <Button
               disabled={savePreferences.isPending}
+              disabledReason={t('common:disabledReasons.pending')}
               onClick={() => setConfiguration(null)}
             >
               {t('cancel')}
@@ -445,6 +448,7 @@ export default function SummaryPage() {
               variant="primary"
               pending={savePreferences.isPending}
               disabled={!configurationDirty}
+              disabledReason={t('common:disabledReasons.unchanged')}
               onClick={async () => {
                 if (!configuration) return
                 try {

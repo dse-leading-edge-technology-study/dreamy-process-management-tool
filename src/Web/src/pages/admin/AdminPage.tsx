@@ -99,6 +99,9 @@ export default function AdminPage() {
             <Button
               variant="primary"
               disabled={!selected || !canCreate}
+              disabledReason={t(
+                `common:disabledReasons.${!selected ? 'master' : 'permission'}`,
+              )}
               onClick={() => setEditing(null)}
             >
               {t('create')}
@@ -181,6 +184,7 @@ export default function AdminPage() {
                 master.deletedAt ? (
                   <Button
                     disabled={!canEdit}
+                    disabledReason={t('common:disabledReasons.permission')}
                     pending={restore.isPending}
                     onClick={() => restore.mutate(master)}
                   >
@@ -190,6 +194,7 @@ export default function AdminPage() {
                   <Button
                     variant="danger"
                     disabled={!canEdit}
+                    disabledReason={t('common:disabledReasons.permission')}
                     onClick={() => setRemoving(master)}
                   >
                     {t('delete')}

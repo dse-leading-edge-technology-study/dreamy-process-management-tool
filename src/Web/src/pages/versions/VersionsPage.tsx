@@ -153,6 +153,8 @@ function VersionsWorkspace({ projectId }: { projectId: string }) {
   }
   const value = (entry: unknown) =>
     formatValue(entry, t('unset'), display.language, display.preferences)
+  const tagsLabel = (tags: string[]) =>
+    tags.map((tag) => (tag === 'initial' ? t('initialTag') : tag)).join(', ')
   const frozen =
     compare.isPending || exportResult.isPending || receiptDownload.isPending
   return (
@@ -188,6 +190,9 @@ function VersionsWorkspace({ projectId }: { projectId: string }) {
             variant="primary"
             pending={compare.isPending}
             disabled={!leftId || !rightId || leftId === rightId || frozen}
+            disabledReason={t(
+              `common:disabledReasons.${frozen ? 'pending' : 'compare'}`,
+            )}
             onClick={() => compare.mutate({ left: leftId, right: rightId })}
           >
             {t('compare')}
@@ -195,6 +200,9 @@ function VersionsWorkspace({ projectId }: { projectId: string }) {
           <Button
             pending={exportResult.isPending}
             disabled={!validComparison || frozen || Boolean(exportResult.error)}
+            disabledReason={t(
+              `common:disabledReasons.${frozen ? 'pending' : exportResult.error ? 'receipt' : 'export'}`,
+            )}
             onClick={() => {
               const operationId = crypto.randomUUID()
               setExportOperationId(operationId)
@@ -250,7 +258,7 @@ function VersionsWorkspace({ projectId }: { projectId: string }) {
               {
                 key: 'tags',
                 label: t('tags'),
-                render: (row) => row.tags.join(', '),
+                render: (row) => tagsLabel(row.tags),
               },
               {
                 key: 'approvedBy',
@@ -281,6 +289,7 @@ function VersionsWorkspace({ projectId }: { projectId: string }) {
                         !row.policy?.canRename &&
                         !row.policy?.canTag
                       }
+                      disabledReason={t('common:disabledReasons.permission')}
                       onClick={() => setMetadataId(row.id)}
                     >
                       {t('editMetadata')}
@@ -288,6 +297,7 @@ function VersionsWorkspace({ projectId }: { projectId: string }) {
                     <Button
                       size="compact"
                       disabled={!row.policy?.canSetBaseline}
+                      disabledReason={t('common:disabledReasons.permission')}
                       onClick={() => setFinalizeId(row.id)}
                     >
                       {t('finalize')}
@@ -295,6 +305,7 @@ function VersionsWorkspace({ projectId }: { projectId: string }) {
                     <Button
                       size="compact"
                       disabled={!row.policy?.canRestore}
+                      disabledReason={t('common:disabledReasons.restore')}
                       onClick={() => setRestoreId(row.id)}
                     >
                       {t('restore')}
@@ -410,7 +421,7 @@ function VersionsWorkspace({ projectId }: { projectId: string }) {
               <dt>{t('description')}</dt>
               <dd>{selectedVersion.data.description}</dd>
               <dt>{t('tags')}</dt>
-              <dd>{selectedVersion.data.tags.join(', ')}</dd>
+              <dd>{tagsLabel(selectedVersion.data.tags)}</dd>
               <dt>{t('approval')}</dt>
               <dd>
                 <VersionApproval version={selectedVersion.data} />

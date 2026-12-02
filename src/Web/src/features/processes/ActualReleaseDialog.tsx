@@ -118,6 +118,9 @@ export function ActualReleaseDialog({
           <Button
             variant="primary"
             disabled={!fresh || busy}
+            disabledReason={t(
+              `common:disabledReasons.${busy ? 'pending' : 'preview'}`,
+            )}
             pending={submit.isPending}
             onClick={() => {
               if (fresh && !busy) submit.mutate()
@@ -181,6 +184,7 @@ export function ActualReleaseDialog({
           type="submit"
           pending={prepare.isPending}
           disabled={!canPrepare}
+          disabledReason={t('common:disabledReasons.actual')}
         >
           {t('preview')}
         </Button>

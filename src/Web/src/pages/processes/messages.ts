@@ -125,7 +125,7 @@ export const processes = {
     warning: '警告',
     fixed: '日程固定',
     actualProtected: '実績保護',
-    reload: '再取得',
+    reload: '最新の情報に更新',
     more: '次の工程を取得',
     columnOrder: '列順',
     moveLeft: '{{name}}を左へ',

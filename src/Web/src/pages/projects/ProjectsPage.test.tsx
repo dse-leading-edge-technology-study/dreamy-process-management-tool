@@ -53,6 +53,19 @@ function setup(
   return { api, list, query }
 }
 describe('project list controls', () => {
+  it('explains empty selection and opens the normal Gantt for one selected project', async () => {
+    const { api } = setup()
+    const project = await api.get('projects', 'project-1')
+    await screen.findByRole('link', { name: project.names.ja })
+    const gantt = screen.getByRole('button', { name: '選択案件のガント' })
+    expect(gantt).toHaveAccessibleDescription('案件を選択してください。')
+    await userEvent.click(
+      screen.getByRole('checkbox', { name: `${project.names.ja}を選択` }),
+    )
+    expect(gantt).toBeEnabled()
+    await userEvent.click(gantt)
+    expect(await screen.findByText('/projects/project-1/gantt')).toBeVisible()
+  })
   it('explains which screen will open when a navigation target is pending', async () => {
     setup('/projects?target=wbs')
     expect(

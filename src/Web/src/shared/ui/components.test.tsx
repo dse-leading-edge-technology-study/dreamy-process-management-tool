@@ -20,6 +20,48 @@ import {
 } from './index'
 
 describe('controlled foundation components', () => {
+  it('explains unavailable actions on keyboard focus and hover without activating them', async () => {
+    const click = vi.fn()
+    const user = userEvent.setup()
+    const { rerender } = render(
+      <Button disabled disabledReason="Select a process first" onClick={click}>
+        Edit process
+      </Button>,
+    )
+    const button = screen.getByRole('button', { name: 'Edit process' })
+    expect(button).toBeDisabled()
+    expect(button).toHaveAccessibleDescription('Select a process first')
+    await user.tab()
+    expect(screen.getByRole('tooltip')).toHaveTextContent(
+      'Select a process first',
+    )
+    await user.keyboard('{Enter} ')
+    expect(click).not.toHaveBeenCalled()
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+    await user.hover(button.parentElement!)
+    expect(screen.getByRole('tooltip')).toBeVisible()
+    await user.unhover(button.parentElement!)
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+    rerender(
+      <Button disabledReason="Select a process first" onClick={click}>
+        Edit process
+      </Button>,
+    )
+    expect(
+      screen.getByRole('button', { name: 'Edit process' }),
+    ).not.toHaveAccessibleDescription()
+    await user.click(screen.getByRole('button', { name: 'Edit process' }))
+    expect(click).toHaveBeenCalledOnce()
+  })
+  it('explains pending actions even when no selection reason is provided', async () => {
+    render(<Button pending>Save</Button>)
+    const button = screen.getByRole('button', { name: 'Save' })
+    expect(button).toBeDisabled()
+    expect(button).toHaveAccessibleDescription(
+      '処理中です。完了するまでお待ちください。',
+    )
+  })
   it('supports native selects and labelled text/checkbox values', async () => {
     const select = vi.fn(),
       text = vi.fn(),

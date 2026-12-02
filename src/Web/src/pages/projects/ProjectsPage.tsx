@@ -128,6 +128,9 @@ export default function ProjectsPage() {
         <Button
           size="sm"
           disabled={!metadata.data?.canEdit || opening}
+          disabledReason={t(
+            `common:disabledReasons.${opening ? 'pending' : metadata.data ? 'permission' : 'loading'}`,
+          )}
           aria-label={t('editProject', {
             name: project.names[locale] || project.names.ja,
           })}
@@ -177,7 +180,9 @@ export default function ProjectsPage() {
       const authorized = await Promise.all(
         selectedIds.map((id) => api.get('projects', id)),
       )
-      if (authorized.length >= 2)
+      if (authorized.length === 1)
+        navigate(`/projects/${encodeURIComponent(authorized[0].id)}/gantt`)
+      else if (authorized.length >= 2)
         navigate(
           `/cross-projects/gantt?projects=${authorized.map((project) => encodeURIComponent(project.id)).join(',')}`,
         )
@@ -197,6 +202,9 @@ export default function ProjectsPage() {
             <Link to="/my-work">{t('myWork')}</Link>
             <Button
               disabled={!metadata.data?.canCreate}
+              disabledReason={t(
+                `common:disabledReasons.${metadata.data ? 'permission' : 'loading'}`,
+              )}
               onClick={() => setEditor({})}
             >
               {t('addProject')}
@@ -204,7 +212,8 @@ export default function ProjectsPage() {
             <Button
               variant="primary"
               pending={opening}
-              disabled={selectedIds.length < 2}
+              disabled={selectedIds.length === 0}
+              disabledReason={t('common:disabledReasons.project')}
               onClick={() => void openCross()}
             >
               {t('crossGantt')}

@@ -484,6 +484,7 @@ export function SearchDrawer({
         ))}
         <Button
           disabled={settings.expandedIds.length > 0}
+          disabledReason={t('common:disabledReasons.hierarchy')}
           onClick={() =>
             setExtraSorts((sorts) => [
               ...sorts,
@@ -529,6 +530,7 @@ export function SearchDrawer({
         <Toolbar>
           <Button
             disabled={!preferences.data}
+            disabledReason={t('common:disabledReasons.loading')}
             pending={save.isPending}
             onClick={() => void saveView()}
           >

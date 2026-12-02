@@ -336,7 +336,7 @@ describe('job controls', () => {
       expect.anything(),
     )
     await user.click(screen.getByRole('button', { name: '条件を解除' }))
-    await user.click(screen.getByRole('button', { name: '状態を更新' }))
+    await user.click(screen.getByRole('button', { name: '最新の情報に更新' }))
     expect(screen.getByLabelText('検索')).toHaveValue('')
   })
   it('shows field-and-row errors from actual workbook content and allows getting the blank template', async () => {

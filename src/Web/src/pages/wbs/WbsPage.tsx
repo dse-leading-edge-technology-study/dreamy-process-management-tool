@@ -110,6 +110,9 @@ export default function WbsPage() {
           <Button
             variant="primary"
             disabled={!metadata.data || !canEdit}
+            disabledReason={t(
+              `common:disabledReasons.${!canEdit ? 'permission' : 'loading'}`,
+            )}
             onClick={() => setEditor({ task: null, evidence: false })}
           >
             {t('add')}
@@ -135,12 +138,18 @@ export default function WbsPage() {
           />
           <Button
             disabled={!selected || !canEdit}
+            disabledReason={t(
+              `common:disabledReasons.${!selected ? 'task' : 'permission'}`,
+            )}
             onClick={() => setEditor({ task: selected!, evidence: false })}
           >
             {t('edit')}
           </Button>
           <Button
             disabled={!selected || !canEdit}
+            disabledReason={t(
+              `common:disabledReasons.${!selected ? 'task' : 'permission'}`,
+            )}
             onClick={() => setEditor({ task: selected!, evidence: true })}
           >
             {t('evidence')}
@@ -148,6 +157,9 @@ export default function WbsPage() {
           <Button onClick={() => setHierarchy(true)}>{t('hierarchy')}</Button>
           <Button
             disabled={!selected || !canEdit}
+            disabledReason={t(
+              `common:disabledReasons.${!selected ? 'task' : 'permission'}`,
+            )}
             onClick={() =>
               navigate(
                 `/projects/${id}/processes/new?wbsId=${encodeURIComponent(selected!.id)}`,
@@ -156,7 +168,11 @@ export default function WbsPage() {
           >
             {t('convert')}
           </Button>
-          <Button disabled={!selected} onClick={() => setRelated(true)}>
+          <Button
+            disabled={!selected}
+            disabledReason={t('common:disabledReasons.task')}
+            onClick={() => setRelated(true)}
+          >
             {t('related')}
           </Button>
         </Toolbar>

@@ -208,7 +208,11 @@ function ProjectForm({
       onClose={requestClose}
       footer={
         <>
-          <Button disabled={save.isPending} onClick={requestClose}>
+          <Button
+            disabled={save.isPending}
+            disabledReason={common('disabledReasons.pending')}
+            onClick={requestClose}
+          >
             {common('cancel')}
           </Button>
           <Button
@@ -217,6 +221,9 @@ function ProjectForm({
             variant="primary"
             pending={save.isPending}
             disabled={!dirty || !permitted}
+            disabledReason={common(
+              `disabledReasons.${!permitted ? 'permission' : 'unchanged'}`,
+            )}
           >
             {t('save')}
           </Button>

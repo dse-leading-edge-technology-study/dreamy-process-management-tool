@@ -385,13 +385,20 @@ export function ProcessEditor({
       onClose={mutation.isPending ? () => {} : onClose}
       footer={
         <>
-          <Button onClick={cancel} disabled={mutation.isPending}>
+          <Button
+            onClick={cancel}
+            disabled={mutation.isPending}
+            disabledReason={t('common:disabledReasons.pending')}
+          >
             {t('cancel')}
           </Button>
           <Button
             variant="primary"
             pending={mutation.isPending}
             disabled={!canEdit || metadata.isPending}
+            disabledReason={t(
+              `common:disabledReasons.${metadata.isPending ? 'loading' : 'permission'}`,
+            )}
             onClick={() => void submit()}
           >
             {t('save')}
@@ -565,6 +572,7 @@ export function ProcessEditor({
           />
           <Button
             disabled={fieldDisabled('barColor')}
+            disabledReason={t('common:disabledReasons.permission')}
             onClick={() => setValue('barColor', '', { shouldDirty: true })}
           >
             {t('defaultColor', { ns: 'processes' })}

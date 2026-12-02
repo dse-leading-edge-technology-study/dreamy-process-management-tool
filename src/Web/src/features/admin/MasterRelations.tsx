@@ -18,15 +18,18 @@ export function TemplateChildrenEditor({
   templates,
   sourceFields,
   disabled,
+  disabledReason,
   onChange,
 }: {
   children: TemplateChild[]
   templates: Master[]
   sourceFields: NamedField[]
   disabled: boolean
+  disabledReason?: string
   onChange: (rows: TemplateChild[]) => void
 }) {
   const { t, i18n } = useTranslation('admin')
+  const unavailable = disabledReason ?? t('common:disabledReasons.permission')
   const locale = i18n.resolvedLanguage === 'en' ? 'en' : 'ja'
   const fields = (items: NamedField[]) =>
     items.map((field) => ({
@@ -47,6 +50,8 @@ export function TemplateChildrenEditor({
       <fieldset disabled={disabled}>
         <legend>{t('childRelationships')}</legend>
         <Button
+          disabled={disabled}
+          disabledReason={unavailable}
           onClick={() =>
             onChange([
               ...children,
@@ -143,17 +148,28 @@ export function TemplateChildrenEditor({
                 }
               />
               <Toolbar>
-                <Button disabled={index === 0} onClick={() => move(index, -1)}>
+                <Button
+                  disabled={disabled || index === 0}
+                  disabledReason={
+                    disabled ? unavailable : t('common:disabledReasons.first')
+                  }
+                  onClick={() => move(index, -1)}
+                >
                   {t('moveRelationshipUp', { index: index + 1 })}
                 </Button>
                 <Button
-                  disabled={index === children.length - 1}
+                  disabled={disabled || index === children.length - 1}
+                  disabledReason={
+                    disabled ? unavailable : t('common:disabledReasons.last')
+                  }
                   onClick={() => move(index, 1)}
                 >
                   {t('moveRelationshipDown', { index: index + 1 })}
                 </Button>
                 <Button
                   variant="danger"
+                  disabled={disabled}
+                  disabledReason={unavailable}
                   onClick={() =>
                     onChange(children.filter((item) => item.id !== row.id))
                   }
@@ -174,15 +190,18 @@ export function ResourceRelationsEditor({
   resources,
   users,
   disabled,
+  disabledReason,
   onChange,
 }: {
   relations: MasterResourceRelation[]
   resources: NamedResource[]
   users: { id: string; name: string }[]
   disabled: boolean
+  disabledReason?: string
   onChange: (rows: MasterResourceRelation[]) => void
 }) {
   const { t, i18n } = useTranslation('admin')
+  const unavailable = disabledReason ?? t('common:disabledReasons.permission')
   const locale = i18n.resolvedLanguage === 'en' ? 'en' : 'ja'
   const update = (id: string, patch: Partial<MasterResourceRelation>) =>
     onChange(
@@ -193,6 +212,8 @@ export function ResourceRelationsEditor({
       <fieldset disabled={disabled}>
         <legend>{t('resourceRelationships')}</legend>
         <Button
+          disabled={disabled}
+          disabledReason={unavailable}
           onClick={() =>
             onChange([
               ...relations,
@@ -253,6 +274,8 @@ export function ResourceRelationsEditor({
             />
             <Button
               variant="danger"
+              disabled={disabled}
+              disabledReason={unavailable}
               onClick={() =>
                 onChange(relations.filter((item) => item.id !== row.id))
               }

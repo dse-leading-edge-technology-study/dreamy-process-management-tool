@@ -143,16 +143,28 @@ export function ProcessDetail({
       <Button
         variant="primary"
         disabled={!canEdit}
+        disabledReason={t(
+          `common:disabledReasons.${readOnly ? 'readOnly' : process.deletedAt ? 'deleted' : 'permission'}`,
+        )}
         onClick={() => setEditing(true)}
       >
         {t('edit')}
       </Button>
-      <Button disabled={!canEdit} onClick={() => setDuplicating(true)}>
+      <Button
+        disabled={!canEdit}
+        disabledReason={t(
+          `common:disabledReasons.${readOnly ? 'readOnly' : process.deletedAt ? 'deleted' : 'permission'}`,
+        )}
+        onClick={() => setDuplicating(true)}
+      >
         {t('duplicate')}
       </Button>
       <Button
         variant={process.deletedAt ? 'secondary' : 'danger'}
         disabled={!canDelete}
+        disabledReason={t(
+          `common:disabledReasons.${readOnly ? 'readOnly' : 'permission'}`,
+        )}
         onClick={() => setConfirming(true)}
       >
         {t(process.deletedAt ? 'restore' : 'delete')}
@@ -315,6 +327,9 @@ export function ProcessDetail({
             !metadata.data?.actualRelease?.canRequest ||
             Boolean(process.deletedAt)
           }
+          disabledReason={t(
+            `common:disabledReasons.${readOnly ? 'readOnly' : process.deletedAt ? 'deleted' : 'permission'}`,
+          )}
           onClick={() => setReleasing(true)}
         >
           {t('actualRelease')}
@@ -495,7 +510,11 @@ function DuplicateDialog({
       onClose={mutation.isPending ? () => {} : onClose}
       footer={
         <>
-          <Button disabled={mutation.isPending} onClick={cancel}>
+          <Button
+            disabled={mutation.isPending}
+            disabledReason={t('common:disabledReasons.pending')}
+            onClick={cancel}
+          >
             {t('cancel')}
           </Button>
           <Button

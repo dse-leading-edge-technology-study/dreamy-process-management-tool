@@ -1,7 +1,7 @@
 export const namespace = 'generation'
 export const ja = {
   title: '工程生成',
-  template: '公開テンプレート版',
+  template: '利用するテンプレート版',
   order: '受注番号',
   production: '生産番号',
   factory: '工場',

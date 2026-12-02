@@ -11,6 +11,44 @@ import { createStubApi } from '../../shared/api/stub'
 
 registerNamespace(messages.namespace, messages)
 describe('GenerationPage', () => {
+  it('explains how to make generation available when no templates are available', async () => {
+    const api = createStubApi({ databaseName: crypto.randomUUID() })
+    vi.spyOn(api, 'list').mockResolvedValue({
+      items: [],
+      nextCursor: null,
+      total: 0,
+      calculatedAt: new Date().toISOString(),
+    })
+    try {
+      render(
+        <MemoryRouter initialEntries={['/projects/project-1/generation']}>
+          <QueryClientProvider
+            client={
+              new QueryClient({ defaultOptions: { queries: { retry: false } } })
+            }
+          >
+            <ApiProvider api={api}>
+              <Routes>
+                <Route
+                  path="/projects/:id/generation"
+                  element={<GenerationPage />}
+                />
+              </Routes>
+            </ApiProvider>
+          </QueryClientProvider>
+        </MemoryRouter>,
+      )
+      const trial = await screen.findByRole('button', {
+        name: '試算・差分表示',
+      })
+      expect(trial).toBeDisabled()
+      expect(trial).toHaveAccessibleDescription(
+        '利用できるテンプレートがありません。管理画面でテンプレートを利用可能にしてください。',
+      )
+    } finally {
+      await api.dispose()
+    }
+  })
   it('allows blank base date and overwrite policy when effective server rules do not require them', async () => {
     const trialGeneration = vi.fn().mockResolvedValue({
       id: 'preview',
@@ -68,7 +106,7 @@ describe('GenerationPage', () => {
       </MemoryRouter>,
     )
     fireEvent.change(
-      await screen.findByRole('combobox', { name: /公開テンプレート版/ }),
+      await screen.findByRole('combobox', { name: /利用するテンプレート版/ }),
       { target: { value: 'template' } },
     )
     fireEvent.change(screen.getByLabelText('基準日'), { target: { value: '' } })
@@ -170,7 +208,7 @@ describe('GenerationPage', () => {
       await screen.findByRole('button', { name: '生成・再生成を適用' }),
     ).toBeDisabled()
     fireEvent.change(
-      screen.getByRole('combobox', { name: /公開テンプレート版/ }),
+      screen.getByRole('combobox', { name: /利用するテンプレート版/ }),
       { target: { value: 'template' } },
     )
     fireEvent.change(
@@ -231,7 +269,7 @@ describe('GenerationPage', () => {
     try {
       const before = await api.list('processes', { projectId: 'project-1' })
       fireEvent.change(
-        await screen.findByRole('combobox', { name: /公開テンプレート版/ }),
+        await screen.findByRole('combobox', { name: /利用するテンプレート版/ }),
         { target: { value: 'template-standard' } },
       )
       expect(screen.getByRole('spinbutton', { name: /台数/ })).toHaveValue(1)

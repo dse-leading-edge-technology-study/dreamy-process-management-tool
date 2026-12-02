@@ -13,14 +13,17 @@ export function AttributeDefinitions({
   definitions,
   onChange,
   disabled,
+  disabledReason,
   title,
 }: {
   definitions: FieldDefinition[]
   onChange: (value: FieldDefinition[]) => void
   disabled: boolean
+  disabledReason?: string
   title?: string
 }) {
   const { t } = useTranslation('admin')
+  const unavailable = disabledReason ?? t('common:disabledReasons.permission')
   const update = (index: number, patch: Partial<FieldDefinition>) =>
     onChange(
       definitions.map((field, position) =>
@@ -38,6 +41,7 @@ export function AttributeDefinitions({
       actions={
         <Button
           disabled={disabled}
+          disabledReason={unavailable}
           onClick={() =>
             onChange([
               ...definitions,
@@ -65,18 +69,25 @@ export function AttributeDefinitions({
           <Toolbar>
             <Button
               disabled={disabled || index === 0}
+              disabledReason={
+                disabled ? unavailable : t('common:disabledReasons.first')
+              }
               onClick={() => move(index, -1)}
             >
               {t('moveUp')}
             </Button>
             <Button
               disabled={disabled || index === definitions.length - 1}
+              disabledReason={
+                disabled ? unavailable : t('common:disabledReasons.last')
+              }
               onClick={() => move(index, 1)}
             >
               {t('moveDown')}
             </Button>
             <Button
               disabled={disabled}
+              disabledReason={unavailable}
               variant="danger"
               onClick={() =>
                 onChange(

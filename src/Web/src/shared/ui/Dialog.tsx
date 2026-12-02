@@ -214,7 +214,12 @@ export function ConfirmDialog({
             </header>
             <div className={styles.dialogBody}>{children}</div>
             <footer className={styles.dialogFooter}>
-              <Button autoFocus disabled={pending} onClick={onClose}>
+              <Button
+                autoFocus
+                disabled={pending}
+                disabledReason={t('disabledReasons.pending')}
+                onClick={onClose}
+              >
                 {cancelLabel ?? t('cancel')}
               </Button>
               <Button

@@ -107,6 +107,9 @@ function JobDetails({ id, onClose }: { id: string; onClose: () => void }) {
               job.data.scanStatus !== 'clean' ||
               !!job.data.externalUrl
             }
+            disabledReason={t(
+              `common:disabledReasons.${job.data.externalUrl ? 'externalFile' : job.data.status !== 'completed' ? 'completed' : job.data.scanStatus !== 'clean' ? 'cleanFile' : 'noFile'}`,
+            )}
             onClick={() => download.mutate()}
           >
             {t('download')}
@@ -249,12 +252,14 @@ export default function JobsPage() {
             <Button
               variant="primary"
               disabled={session.data?.user?.roles.includes('guest')}
+              disabledReason={t('common:disabledReasons.permission')}
               onClick={() => setImportOpen(true)}
             >
               {t('newImport')}
             </Button>
             <Button
               disabled={session.data?.user?.roles.includes('guest')}
+              disabledReason={t('common:disabledReasons.permission')}
               onClick={() => setExportOpen(true)}
             >
               {t('exportConditions')}
@@ -461,6 +466,9 @@ export default function JobsPage() {
                         !job.content ||
                         job.scanStatus !== 'clean'
                       }
+                      disabledReason={t(
+                        `common:disabledReasons.${job.status !== 'completed' ? 'completed' : job.scanStatus !== 'clean' ? 'cleanFile' : 'noFile'}`,
+                      )}
                       pending={
                         download.isPending && download.variables?.id === job.id
                       }
@@ -478,12 +486,14 @@ export default function JobsPage() {
       <Toolbar>
         <Button
           disabled={!cursors.length}
+          disabledReason={t('common:disabledReasons.previous')}
           onClick={() => setCursors((current) => current.slice(0, -1))}
         >
           {t('previous')}
         </Button>
         <Button
           disabled={!jobs.data?.nextCursor}
+          disabledReason={t('common:disabledReasons.next')}
           onClick={() =>
             setCursors((current) => [...current, jobs.data!.nextCursor!])
           }

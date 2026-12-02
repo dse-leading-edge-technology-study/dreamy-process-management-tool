@@ -7,14 +7,17 @@ export function CalendarSettings({
   onWeekdays,
   onHolidays,
   disabled,
+  disabledReason,
 }: {
   weekdays: number[]
   holidays: string[]
   onWeekdays: (value: number[]) => void
   onHolidays: (value: string[]) => void
   disabled: boolean
+  disabledReason?: string
 }) {
   const { t } = useTranslation('admin')
+  const unavailable = disabledReason ?? t('common:disabledReasons.permission')
   return (
     <Card title={t('calendar')}>
       <fieldset disabled={disabled}>
@@ -38,7 +41,11 @@ export function CalendarSettings({
       </fieldset>
       <fieldset disabled={disabled}>
         <legend>{t('holidays')}</legend>
-        <Button onClick={() => onHolidays([...holidays, ''])}>
+        <Button
+          disabled={disabled}
+          disabledReason={unavailable}
+          onClick={() => onHolidays([...holidays, ''])}
+        >
           {t('addHoliday')}
         </Button>
         {holidays.map((holiday, index) => (
@@ -58,6 +65,8 @@ export function CalendarSettings({
             />
             <Button
               variant="danger"
+              disabled={disabled}
+              disabledReason={unavailable}
               onClick={() =>
                 onHolidays(holidays.filter((_, position) => position !== index))
               }

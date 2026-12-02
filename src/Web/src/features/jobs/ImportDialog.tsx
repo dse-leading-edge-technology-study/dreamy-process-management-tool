@@ -109,6 +109,7 @@ export function ImportDialog({
         <>
           <Button
             disabled={upload.isPending}
+            disabledReason={t('common:disabledReasons.pending')}
             onClick={() => {
               if (file || name) setConfirming(true)
               else onClose()
@@ -122,6 +123,7 @@ export function ImportDialog({
             variant="primary"
             pending={upload.isPending}
             disabled={upload.isError && !!operationId}
+            disabledReason={t('common:disabledReasons.receipt')}
           >
             {t('validate')}
           </Button>
@@ -219,6 +221,10 @@ export function ImportDialog({
           <Toolbar>
             <Button
               pending={template.isPending}
+              disabled={upload.isPending || (upload.isError && !!operationId)}
+              disabledReason={t(
+                `common:disabledReasons.${upload.isPending ? 'pending' : 'receipt'}`,
+              )}
               onClick={() => template.mutate()}
             >
               {t('templateDownload')}

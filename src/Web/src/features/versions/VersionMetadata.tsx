@@ -142,6 +142,7 @@ export function VersionMetadata({
         <>
           <Button
             disabled={pending}
+            disabledReason={t('common:disabledReasons.pending')}
             onClick={() => {
               void Promise.all([
                 version.refetch(),
@@ -166,6 +167,9 @@ export function VersionMetadata({
             disabled={
               !item || !dirty || Boolean(error) || (finalize && !project.data)
             }
+            disabledReason={t(
+              `common:disabledReasons.${!item || (finalize && !project.data) ? 'loading' : error ? 'receipt' : 'unchanged'}`,
+            )}
             onClick={onSave}
           >
             {t('save')}
@@ -218,6 +222,7 @@ export function VersionMetadata({
             onChange={setTags}
             disabled={!item.policy?.canTag || pending}
           />
+          {item.tags.includes('initial') && <p>{t('initialTagHint')}</p>}
           <TextAreaField
             label={t('description')}
             value={description ?? (finalize ? '' : item.description)}

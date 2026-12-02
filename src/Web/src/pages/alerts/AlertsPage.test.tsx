@@ -14,6 +14,60 @@ afterEach(async () => {
   for (const api of clients.splice(0)) await api.dispose()
 })
 describe('alerts controls', () => {
+  it('offers deleted target processes from subsequent authorized pages', async () => {
+    const api = createStubApi({ databaseName: crypto.randomUUID() })
+    clients.push(api)
+    const processes = await api.list('processes')
+    const target = {
+      ...processes.items[1],
+      deletedAt: '2026-01-01T00:00:00.000Z',
+    }
+    const original = api.list.bind(api)
+    const list = vi
+      .spyOn(api, 'list')
+      .mockImplementation((resource, query, signal) =>
+        resource === 'processes'
+          ? Promise.resolve({
+              ...processes,
+              items: [query?.cursor ? target : processes.items[0]],
+              nextCursor: query?.cursor ? null : 'next-process-page',
+            })
+          : original(resource, query, signal),
+      )
+    render(
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <ApiProvider api={api}>
+          <MemoryRouter>
+            <AlertsPage />
+          </MemoryRouter>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    await screen.findByRole('option', {
+      name: `${target.code} — ${target.names.ja}`,
+    })
+    expect(list).toHaveBeenCalledWith(
+      'processes',
+      expect.objectContaining({ includeDeleted: true }),
+      expect.anything(),
+    )
+    const user = userEvent.setup()
+    await user.selectOptions(screen.getByLabelText('対象工程'), target.id)
+    await user.click(screen.getByRole('button', { name: '絞り込む' }))
+    expect(list).toHaveBeenCalledWith(
+      'alerts',
+      expect.objectContaining({
+        conditions: expect.arrayContaining([
+          { field: 'processId', operator: 'eq', value: target.id },
+        ]),
+      }),
+      expect.anything(),
+    )
+  })
   it('offers configured warning families from authorized master metadata', async () => {
     const api = createStubApi({ databaseName: crypto.randomUUID() })
     clients.push(api)
@@ -131,7 +185,11 @@ describe('alerts controls', () => {
     await user.type(screen.getByLabelText('検索'), 'progress')
     await user.type(screen.getByLabelText('判定条件'), 'deadline')
     await user.type(screen.getByLabelText('宛先'), 'user')
-    await user.type(screen.getByLabelText('対象工程 ID'), '001')
+    const process = (await api.list('processes')).items[0]
+    await screen.findByRole('option', {
+      name: `${process.code} — ${process.names.ja}`,
+    })
+    await user.selectOptions(screen.getByLabelText('対象工程'), process.id)
     await user.type(screen.getByLabelText('発生日時（開始日）'), '2026-11-01')
     await user.type(screen.getByLabelText('発生日時（終了日）'), '2026-11-30')
     await user.click(screen.getByRole('button', { name: /対応状態/ }))
@@ -143,7 +201,13 @@ describe('alerts controls', () => {
     await user.click(screen.getByRole('button', { name: '絞り込む' }))
     expect(list).toHaveBeenCalledWith(
       'alerts',
-      expect.objectContaining({ status: 'in-progress', search: 'progress' }),
+      expect.objectContaining({
+        status: 'in-progress',
+        search: 'progress',
+        conditions: expect.arrayContaining([
+          { field: 'processId', operator: 'eq', value: process.id },
+        ]),
+      }),
       expect.anything(),
     )
     await user.click(screen.getByRole('button', { name: '条件を解除' }))

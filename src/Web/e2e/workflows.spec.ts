@@ -28,6 +28,87 @@ function deliveryRow(page: Page) {
   })
 }
 
+test('unavailable actions explain prerequisites and selected projects open the appropriate Gantt', async ({
+  page,
+}, info) => {
+  const shot = capture(page, info)
+  await page.goto('/projects')
+  const gantt = page.getByRole('button', {
+    name: '選択案件のガント',
+    exact: true,
+  })
+  await expect(gantt).toBeDisabled()
+  await expect(gantt).toHaveAccessibleDescription('案件を選択してください。')
+  const explanation = page.getByRole('group', {
+    name: '選択案件のガント',
+    exact: true,
+  })
+  await explanation.focus()
+  await expect(page.getByRole('tooltip')).toHaveText('案件を選択してください。')
+  await shot('keyboard-disabled-reason')
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('tooltip')).toHaveCount(0)
+  await explanation.hover()
+  await expect(page.getByRole('tooltip')).toBeVisible()
+  await page
+    .getByRole('checkbox', { name: '東工場 生産ライン更新を選択', exact: true })
+    .check()
+  await gantt.click()
+  await expect(page).toHaveURL(/\/projects\/project-1\/gantt$/)
+  await expect(
+    page.getByRole('button', { name: '工程詳細', exact: true }),
+  ).toBeVisible()
+  await shot('single-project-gantt')
+
+  await page.goto('/projects')
+  await page
+    .getByRole('checkbox', { name: '東工場 生産ライン更新を選択', exact: true })
+    .check()
+  await page
+    .getByRole('checkbox', { name: '物流ライン構築を選択', exact: true })
+    .check()
+  await gantt.click()
+  await expect(page).toHaveURL(
+    /\/cross-projects\/gantt\?projects=project-1,project-2$/,
+  )
+  await expect(
+    page.getByRole('button', { name: '工程詳細', exact: true }),
+  ).toBeVisible()
+  await shot('cross-project-gantt')
+
+  for (const [route, action] of [
+    ['processes', '工程詳細'],
+    ['wbs', 'タスクを編集'],
+    ['generation', '試算・差分表示'],
+    ['versions', '比較する'],
+  ]) {
+    await page.goto(`/projects/project-1/${route}`)
+    await expect(
+      page.getByRole('button', { name: action, exact: true }),
+    ).toBeDisabled()
+    const missing = await page
+      .locator('button:disabled')
+      .evaluateAll((buttons) =>
+        buttons
+          .filter(
+            (button) =>
+              !(button.getAttribute('aria-describedby') ?? '')
+                .split(/\s+/)
+                .some((id) => document.getElementById(id)?.textContent?.trim()),
+          )
+          .map(
+            (button) => button.getAttribute('aria-label') || button.textContent,
+          ),
+      )
+    expect(missing, `${route}: disabled actions without explanations`).toEqual(
+      [],
+    )
+    await page.getByRole('group', { name: action, exact: true }).focus()
+    await expect(page.getByRole('tooltip')).toBeVisible()
+    await shot(`${route}-disabled-reason`)
+  }
+})
+
 test('a schedule proposal changes canonical dates only after approval and survives reload', async ({
   page,
 }, info) => {
@@ -265,7 +346,9 @@ test('process attachments preserve their content across a reload', async ({
   await shot('attachment-registered')
   await page.reload()
   await expect(row).toBeVisible()
-  await page.getByRole('button', { name: '状態を更新', exact: true }).click()
+  await page
+    .getByRole('button', { name: '最新の情報に更新', exact: true })
+    .click()
   await expect(
     row.getByRole('button', { name: 'ダウンロード', exact: true }),
   ).toBeEnabled()
