@@ -284,6 +284,7 @@ function ProjectCapacity({ id }: { id: string }) {
               </ul>
               <Timeline
                 rows={timelineRows}
+                rowHeight={display.rowHeight}
                 regionLabel={t('title')}
                 start={startDate}
                 end={endDate}
@@ -291,6 +292,7 @@ function ProjectCapacity({ id }: { id: string }) {
                 locale={display.locale}
                 dateFormat={display.dateFormat}
                 weekStartsOn={weekStartsOn}
+                density={display.density}
                 allowIsoWeekLabels={weekStartsOn === 1}
                 labelColumns={[{ id: 'resource', label: t('resource') }]}
                 renderRowLabel={(row) => (

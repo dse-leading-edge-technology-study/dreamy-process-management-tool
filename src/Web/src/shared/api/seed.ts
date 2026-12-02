@@ -24,6 +24,7 @@ export const defaultPreferences: Preferences = {
   dateFormat: 'yyyy-MM-dd',
   timeFormat: 'HH:mm',
   numberFormat: 'ja',
+  density: 'compact',
   weekStartsOn: 1,
   columns: {},
   summaryMetrics: ['progress', 'planned-effort', 'alerts'],

@@ -15,8 +15,11 @@ export interface AxisPeriod {
   endIndex: number
 }
 
-export function timelineHeaderHeight(scale: 'day' | 'week' | 'month') {
-  return scale === 'month' ? 56 : 84
+export function timelineHeaderHeight(
+  scale: 'day' | 'week' | 'month',
+  tierHeight = 28,
+) {
+  return scale === 'month' ? tierHeight * 2 : tierHeight * 3
 }
 
 // Approximates the rendered width of a 0.78rem label with 4px padding on each side.

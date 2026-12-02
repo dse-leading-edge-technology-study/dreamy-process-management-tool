@@ -295,14 +295,14 @@ describe('integrated process workspace', () => {
       ).style.getPropertyValue('--timeline-header-height')
     expect(await headerHeight()).toBe('')
     await userEvent.click(screen.getByRole('button', { name: 'Side by side' }))
-    await waitFor(async () => expect(await headerHeight()).toBe('84px'))
+    await waitFor(async () => expect(await headerHeight()).toBe('60px'))
     await userEvent.click(
       screen.getByLabelText('Scale', { selector: 'button' }),
     )
     await userEvent.click(screen.getByRole('option', { name: 'Month' }))
-    expect(await headerHeight()).toBe('56px')
+    expect(await headerHeight()).toBe('40px')
     await userEvent.click(screen.getByRole('button', { name: 'Stacked' }))
-    expect(await headerHeight()).toBe('56px')
+    expect(await headerHeight()).toBe('40px')
   })
 
   it('does not apply draft search on close; applies it only through Apply', async () => {

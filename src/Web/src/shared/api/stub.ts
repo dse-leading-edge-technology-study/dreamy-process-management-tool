@@ -4214,6 +4214,7 @@ class PersistentWorkspaceApi implements StubApi {
           input.dateFormat,
         ) ||
         !['ja', 'en'].includes(input.numberFormat) ||
+        !['compact', 'standard'].includes(input.density) ||
         ![0, 1].includes(input.weekStartsOn)
       )
         throw problem(422, 'invalid-preferences')

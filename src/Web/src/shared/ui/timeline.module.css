@@ -18,13 +18,13 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: var(--density-timeline-corner-gap, 8px);
   width: var(--label-width, 240px);
   flex-shrink: 0;
   position: sticky;
   left: 0;
   z-index: 6;
-  padding: 6px 12px;
+  padding: var(--density-timeline-corner-padding, 6px 12px);
   border-right: 1px solid var(--border);
   background: var(--surface-subtle);
   font-weight: 650;
@@ -35,11 +35,11 @@
 .axisTier {
   position: absolute;
   width: 100%;
-  height: 28px;
+  height: var(--axis-tier-height, 28px);
 }
 .axisPeriod {
   position: absolute;
-  height: 28px;
+  height: var(--axis-tier-height, 28px);
   display: flex;
   border-right: 1px solid var(--border);
   border-bottom: 1px solid var(--border);
@@ -72,8 +72,8 @@
 }
 .axisDay {
   position: absolute;
-  top: 56px;
-  height: 28px;
+  top: var(--axis-day-top, 56px);
+  height: var(--axis-tier-height, 28px);
   border-right: 1px solid var(--border);
   padding: 0 2px;
   display: flex;

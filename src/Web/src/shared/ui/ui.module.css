@@ -3,8 +3,8 @@
   justify-content: center;
   align-items: center;
   gap: 8px;
-  min-height: 36px;
-  padding: 6px 14px;
+  min-height: var(--density-button-height, 32px);
+  padding: var(--density-button-padding, 4px 10px);
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--surface);
@@ -94,7 +94,7 @@
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 6px;
+  gap: var(--density-field-gap, 4px);
   min-width: 0;
 }
 .field > label {
@@ -104,8 +104,8 @@
 .input,
 .selectButton {
   width: 100%;
-  min-height: 38px;
-  padding: 7px 10px;
+  min-height: var(--density-input-height, 32px);
+  padding: var(--density-input-padding, 5px 8px);
   background: var(--surface);
   color: var(--text);
   border: 1px solid var(--control-border);
@@ -169,7 +169,7 @@ textarea.input {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  min-height: 32px;
+  min-height: var(--density-checkbox-height, 30px);
 }
 .overlay {
   position: fixed;
@@ -178,7 +178,7 @@ textarea.input {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 24px;
+  padding: var(--density-dialog-overlay-padding, 16px);
   z-index: 80;
   backdrop-filter: blur(3px);
 }
@@ -202,17 +202,17 @@ textarea.input {
   justify-content: space-between;
   align-items: center;
   gap: 16px;
-  padding: 16px 20px;
+  padding: var(--density-dialog-header-padding, 12px 16px);
   border-bottom: 1px solid var(--border);
 }
 .dialogHeader h2 {
   font-size: 1.2rem;
 }
 .dialogBody {
-  padding: 20px;
+  padding: var(--density-dialog-body-padding, 16px);
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--density-dialog-body-gap, 12px);
   overflow: auto;
 }
 .dialogFooter {
@@ -220,7 +220,7 @@ textarea.input {
   justify-content: flex-end;
   flex-wrap: wrap;
   gap: 8px;
-  padding: 14px 20px;
+  padding: var(--density-dialog-footer-padding, 10px 16px);
   border-top: 1px solid var(--border);
   background: var(--surface-subtle);
   position: sticky;
@@ -246,8 +246,8 @@ textarea.input {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
-  padding: 12px 0;
+  gap: var(--density-toolbar-gap, 6px);
+  padding: var(--density-toolbar-padding, 8px 0);
 }
 .moreMenuTrigger {
   display: inline-flex;
@@ -278,7 +278,8 @@ textarea.input {
   /* Stick to the scroll container's edge so content does not show through its padding. */
   top: calc(-1 * var(--main-pad, 0px));
   margin-top: calc(-1 * var(--main-pad, 0px));
-  padding: calc(4px + var(--main-pad, 0px)) 0 16px;
+  padding: calc(var(--density-page-header-top, 4px) + var(--main-pad, 0px)) 0
+    var(--density-page-header-bottom, 8px);
   z-index: 20;
   background: var(--bg);
 }
@@ -304,14 +305,14 @@ textarea.input {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--surface);
-  padding: 18px;
+  padding: var(--density-card-padding, 12px);
   min-width: 0;
 }
 .cardHeader {
   display: flex;
   justify-content: space-between;
   gap: 16px;
-  margin-bottom: 16px;
+  margin-bottom: var(--density-card-header-gap, 12px);
 }
 .badge {
   display: inline-flex;
@@ -383,14 +384,14 @@ textarea.input {
   white-space: nowrap;
 }
 .tableFill .table th {
-  padding: 8px 12px;
+  padding: var(--density-table-fill-header-padding, 6px 10px);
 }
 .tableFill .table td {
-  padding: 3px 12px;
+  padding: var(--density-table-fill-cell-padding, 3px 10px);
   white-space: nowrap;
 }
 .tableFill .table tr {
-  height: auto;
+  height: var(--row-height, var(--density-table-row-height, 40px));
 }
 .table {
   width: 100%;
@@ -410,7 +411,7 @@ textarea.input {
   font-weight: 650;
   white-space: nowrap;
   border-bottom: 1px solid var(--border);
-  padding: 10px 12px;
+  padding: var(--density-table-header-padding, 6px 10px);
 }
 .table[data-sticky='true'] th {
   position: sticky;
@@ -418,7 +419,7 @@ textarea.input {
   z-index: 2;
 }
 .table td {
-  padding: 9px 12px;
+  padding: var(--density-table-cell-padding, 4px 10px);
   border-bottom: 1px solid var(--border);
   vertical-align: middle;
 }
@@ -431,7 +432,7 @@ textarea.input {
   list-style: none;
 }
 .table tr {
-  height: var(--row-height, 40px);
+  height: var(--row-height, var(--density-table-row-height, 40px));
 }
 .table tr:last-child td {
   border-bottom: 0;

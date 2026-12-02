@@ -869,7 +869,7 @@ export default function ProcessesPage() {
       onSelectionChange={(ids) =>
         dispatch({ type: 'select', ids: ids.map(String) })
       }
-      rowHeight={40}
+      rowHeight={display.rowHeight}
       scrollLeft={state.scroll.list.left}
       scrollTop={state.scroll.list.top}
       onScrollChange={({ scrollLeft, scrollTop }) =>
@@ -893,11 +893,14 @@ export default function ProcessesPage() {
       <PageHeader
         title={t('title')}
         subtitle={
-          cross
-            ? permittedProjects
-                .map((project) => project.names[locale] || project.names.ja)
-                .join(' / ')
-            : project.data && (project.data.names[locale] || project.data.name)
+          display.density === 'standard'
+            ? cross
+              ? permittedProjects
+                  .map((project) => project.names[locale] || project.names.ja)
+                  .join(' / ')
+              : project.data &&
+                (project.data.names[locale] || project.data.name)
+            : undefined
         }
         actions={
           <>
@@ -938,6 +941,7 @@ export default function ProcessesPage() {
           {state.mode !== 'list' && (
             <>
               <SelectField
+                className={styles.scaleField}
                 label={t('grain')}
                 value={scale}
                 onChange={(value) => setScale(value as TimelineScale)}
@@ -1217,7 +1221,7 @@ export default function ProcessesPage() {
             style={
               state.mode === 'horizontal' || state.mode === 'vertical'
                 ? ({
-                    '--timeline-header-height': `${timelineHeaderHeight(scale)}px`,
+                    '--timeline-header-height': `${timelineHeaderHeight(scale, display.density === 'compact' ? 20 : 28)}px`,
                   } as CSSProperties)
                 : undefined
             }
@@ -1368,6 +1372,9 @@ export default function ProcessesPage() {
                   locale={display.locale}
                   dateFormat={display.dateFormat}
                   weekStartsOn={display.weekStartsOn}
+                  rowHeight={display.rowHeight}
+                  density={display.density}
+                  height={display.density === 'compact' ? 520 : 480}
                   rows={timelineRows}
                   start={state.startDate}
                   end={state.endDate}

@@ -8,13 +8,34 @@ const DEFAULT_LANES = {
   keyPlan: { y: 4, height: 5 },
   actual: { y: 29, height: 3 },
   baseline: { y: 32, height: 5 },
-  draft: { y: 34, height: 4 },
+  draft: { y: 37, height: 3 },
 }
 const MILESTONE_ROW_LANES = {
   keyPlan: { y: 0, height: 3 },
   actual: { y: 21, height: 2 },
   baseline: { y: 23, height: 3 },
   draft: { y: 26, height: 3 },
+}
+
+function getLanes(rowHeight: number, hasMilestones: boolean) {
+  const lanes = hasMilestones ? MILESTONE_ROW_LANES : DEFAULT_LANES
+  const stackStart = hasMilestones ? 21 : 29
+  const stackHeight = hasMilestones ? 8 : 11
+  const availableHeight = hasMilestones
+    ? Math.max(0, rowHeight - 11 - stackStart)
+    : Math.max(0, rowHeight - stackStart)
+  const scale = Math.min(1, availableHeight / stackHeight)
+  const scaleLane = (lane: { y: number; height: number }) => ({
+    y: stackStart + (lane.y - stackStart) * scale,
+    height: lane.height * scale,
+  })
+
+  return {
+    keyPlan: lanes.keyPlan,
+    actual: scaleLane(lanes.actual),
+    baseline: scaleLane(lanes.baseline),
+    draft: scaleLane(lanes.draft),
+  }
 }
 
 export function ScheduleOverlay({
@@ -85,8 +106,8 @@ export function ScheduleOverlay({
         const y = rowIndex * rowHeight
         // Milestone rows move the bar up and reserve the bottom for labels.
         const lanes = milestoneRowIds?.has(process.id)
-          ? MILESTONE_ROW_LANES
-          : DEFAULT_LANES
+          ? getLanes(rowHeight, true)
+          : getLanes(rowHeight, false)
         const baselineRow = baseline?.snapshot.processes.find(
           (row) => row.id === process.id,
         )

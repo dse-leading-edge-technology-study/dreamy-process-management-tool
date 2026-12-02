@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
-import type { Process, Version } from '../../shared/api'
+import type { Change, Process, Version } from '../../shared/api'
 import { seedData } from '../../shared/api/seed'
 import { addDays, daysBetween } from '../../shared/lib/dateOnly'
 import { Timeline } from '../../shared/ui'
@@ -317,6 +317,112 @@ describe('schedule dependency arrows', () => {
 })
 
 describe('schedule overlay lanes', () => {
+  it.each([
+    { density: 'standard' as const, rowHeight: 40 },
+    { density: 'compact' as const, rowHeight: 36 },
+  ])(
+    'keeps comparison lanes and milestones inside non-overlapping $density rows',
+    ({ density, rowHeight }) => {
+      const [first, second] = seedData().processes.slice(1, 3)
+      const processes: Process[] = [first, second].map((process) => ({
+        ...process,
+        startDate: '2026-11-03',
+        endDate: '2026-11-08',
+        actualStartDate: '2026-11-03',
+        actualEndDate: '2026-11-06',
+        dependencies: [],
+        keyPlans: [
+          {
+            id: `key-${process.id}`,
+            names: { ja: '主な日程', en: 'Key' },
+            source: 'generated',
+            processId: process.id,
+            versionId: null,
+            startDate: '2026-11-03',
+            endDate: '2026-11-05',
+          },
+        ],
+      }))
+      const baseline = { snapshot: { processes } } as unknown as Version
+      const draft = {
+        id: 'draft',
+        diffs: [
+          {
+            entityId: second.id,
+            after: {
+              startDate: '2026-11-04',
+              endDate: '2026-11-09',
+            },
+          },
+        ],
+      } as Change
+      const { container } = render(
+        <Timeline
+          rows={processes.map((process) => ({
+            id: process.id,
+            label: process.name,
+            start: process.startDate,
+            end: process.endDate,
+          }))}
+          start="2026-11-01"
+          end="2026-11-30"
+          rowHeight={rowHeight}
+          density={density}
+          milestones={[
+            {
+              id: 'milestone',
+              rowId: first.id,
+              date: '2026-11-05',
+              label: 'Review',
+            },
+          ]}
+          renderOverlay={(context) => (
+            <ScheduleOverlay
+              {...context}
+              processes={processes}
+              baseline={baseline}
+              drafts={[draft]}
+              today="2026-11-30"
+              showDependencies={false}
+              showKeyPlans
+            />
+          )}
+        />,
+      )
+
+      const rowLanes = (rowIndex: number) =>
+        Array.from(container.querySelectorAll('svg rect'), (rect) => {
+          const top = Number(rect.getAttribute('y')) - rowIndex * rowHeight
+          return {
+            top,
+            bottom: top + Number(rect.getAttribute('height')),
+          }
+        }).filter((lane) => lane.top >= 0 && lane.top < rowHeight)
+
+      for (const rowIndex of [0, 1]) {
+        const lanes = rowLanes(rowIndex)
+        expect(lanes.length).toBeGreaterThanOrEqual(3)
+        for (const lane of lanes) {
+          expect(lane.top).toBeGreaterThanOrEqual(0)
+          expect(lane.bottom).toBeLessThanOrEqual(rowHeight + 1e-6)
+        }
+        for (let i = 0; i < lanes.length; i++)
+          for (let j = i + 1; j < lanes.length; j++)
+            expect(Math.max(lanes[i].top, lanes[j].top)).toBeGreaterThanOrEqual(
+              Math.min(lanes[i].bottom, lanes[j].bottom) - 1e-6,
+            )
+      }
+
+      const milestone =
+        container.querySelector<HTMLElement>('[title="Review"]')!
+      const milestoneTop = Number.parseFloat(milestone.style.top)
+      expect(milestoneTop).toBeGreaterThanOrEqual(rowLanes(0)[0].bottom)
+      expect(milestoneTop + 11).toBeLessThanOrEqual(rowHeight + 1e-6)
+      for (const lane of rowLanes(0).filter((lane) => lane.top >= 20))
+        expect(lane.bottom).toBeLessThanOrEqual(milestoneTop)
+    },
+  )
+
   it('keeps comparison and key plan strips clear of bars and milestones in milestone rows', () => {
     const [first, second] = seedData().processes.slice(1, 3)
     const keyPlan = (processId: string) => ({

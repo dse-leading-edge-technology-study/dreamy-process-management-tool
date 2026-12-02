@@ -50,5 +50,7 @@ describe('calendar axis periods', () => {
     expect(timelineHeaderHeight('month')).toBe(56)
     expect(timelineHeaderHeight('week')).toBe(84)
     expect(timelineHeaderHeight('day')).toBe(84)
+    expect(timelineHeaderHeight('week', 20)).toBe(60)
+    expect(timelineHeaderHeight('month', 20)).toBe(40)
   })
 })
