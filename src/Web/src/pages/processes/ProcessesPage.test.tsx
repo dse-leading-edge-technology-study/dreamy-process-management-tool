@@ -228,6 +228,36 @@ describe('integrated process workspace', () => {
     ).toBe(false)
   })
 
+  it('checks one child per parent and never enumerates a mixed batch', async () => {
+    const parent = await api.get('processes', 'process-1-1')
+    const leaf = await api.get('processes', 'process-1-2')
+    await api.update('processes', leaf.id, { version: leaf.version, parentId: null })
+    const listProcesses = api.list.bind(api)
+    const resultSizes: number[] = []
+    const listSpy = vi.spyOn(api, 'list').mockImplementation(async (resource, filters, signal) => {
+      const page = await listProcesses(resource, filters, signal)
+      if (resource === 'processes' && isHierarchyLookup(filters))
+        resultSizes.push(page.items.length)
+      return resource === 'processes' && filters?.limit === 60
+        ? { ...page, items: page.items.filter((item) => [parent.id, leaf.id].includes(item.id)) }
+        : page
+    })
+    setup()
+    const list = within(await screen.findByRole('region', { name: 'Process list' }))
+    await waitFor(() => expect(list.getByRole('button', { name: parent.code })).toHaveAttribute('data-parent', 'true'))
+    await waitFor(() => expect(listSpy.mock.calls.filter(([resource, filters]) =>
+      resource === 'processes' && isHierarchyLookup(filters),
+    )).toHaveLength(2))
+    const lookups = listSpy.mock.calls
+      .filter(([resource, filters]) => resource === 'processes' && isHierarchyLookup(filters))
+      .map(([, filters]) => filters)
+    expect(lookups.map((filters) => filters?.limit)).toEqual([1, 1])
+    expect(lookups[1]?.conditions?.map((condition) => condition.value)).toEqual([leaf.id])
+    expect(lookups.every((filters) => !filters?.cursor)).toBe(true)
+    expect(resultSizes).toEqual([1, 0])
+    expect(list.getByRole('button', { name: leaf.code })).toHaveAttribute('data-parent', 'false')
+  })
+
   it('reuses the first hierarchy batch when more result rows load', async () => {
     const last = await api.get('processes', 'process-1-5')
     const listProcesses = api.list.bind(api)
