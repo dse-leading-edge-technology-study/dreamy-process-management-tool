@@ -214,7 +214,11 @@ describe('integrated process workspace', () => {
         resource === 'processes' && isHierarchyLookup(filters),
     )?.[1]
     expect(batch?.conditions).toHaveLength(4)
-    expect(batch?.conditions?.some((condition) => condition.value === knownParent.id)).toBe(false)
+    expect(
+      batch?.conditions?.some(
+        (condition) => condition.value === knownParent.id,
+      ),
+    ).toBe(false)
     expect(batch?.conjunction).toBe('or')
     expect(
       listSpy.mock.calls.some(

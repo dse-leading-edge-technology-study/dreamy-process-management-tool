@@ -375,9 +375,7 @@ export default function ProcessesPage() {
             .filter((row) => !knownParents.has(row.id))
             .map((row) => row.id)
           for (let i = 0; i < candidates.length; i += hierarchyBatchSize) {
-            batches.push(
-              candidates.slice(i, i + hierarchyBatchSize),
-            )
+            batches.push(candidates.slice(i, i + hierarchyBatchSize))
           }
           return batches
         })
