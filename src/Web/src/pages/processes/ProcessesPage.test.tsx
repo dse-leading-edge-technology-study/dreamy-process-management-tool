@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   render,
   screen,
@@ -72,11 +72,25 @@ describe('integrated process workspace', () => {
   it('keeps a parent bold when its children do not match the search', async () => {
     const parent = await api.get('processes', 'process-1-1')
     const child = await api.get('processes', 'process-1-2')
+    const listProcesses = api.list.bind(api)
+    const listSpy = vi
+      .spyOn(api, 'list')
+      .mockImplementation((resource, filters, signal) =>
+        listProcesses(
+          resource,
+          resource === 'processes' && filters?.limit === 200
+            ? { ...filters, limit: 1 }
+            : filters,
+          signal,
+        ),
+      )
     setup(`/projects/project-1/processes?q=${encodeURIComponent(parent.name)}`)
     const list = within(
       await screen.findByRole('region', { name: 'Process list' }),
     )
-    expect(list.queryByRole('button', { name: child.code })).not.toBeInTheDocument()
+    expect(
+      list.queryByRole('button', { name: child.code }),
+    ).not.toBeInTheDocument()
     for (const label of [parent.code, parent.name]) {
       await waitFor(() =>
         expect(list.getByRole('button', { name: label })).toHaveAttribute(
@@ -85,6 +99,12 @@ describe('integrated process workspace', () => {
         ),
       )
     }
+    expect(
+      listSpy.mock.calls.some(
+        ([resource, filters]) =>
+          resource === 'processes' && filters?.limit === 200 && filters.cursor,
+      ),
+    ).toBe(true)
   })
 
   it('leaves navigation to versions, generation and jobs to the shell', async () => {
