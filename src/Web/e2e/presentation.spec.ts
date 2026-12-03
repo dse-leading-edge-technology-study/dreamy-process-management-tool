@@ -153,18 +153,15 @@ test('file inputs use the standard control height in each density', async ({
 }, info) => {
   const shot = recorder(page, info)
   const tokens = await readFile('src/shared/styles/tokens.css', 'utf8')
-  const global = (await readFile('src/shared/styles/global.css', 'utf8')).replace(
-    /^@import[^\n]*\n/,
-    '',
-  )
+  const global = (
+    await readFile('src/shared/styles/global.css', 'utf8')
+  ).replace(/^@import[^\n]*\n/, '')
   for (const feature of ['documents', 'jobs']) {
     const styles = await readFile(
       `src/features/${feature}/${feature}.module.css`,
       'utf8',
     )
-    await page.setContent(
-      '<label class="file">File<input type="file"></label>',
-    )
+    await page.setContent('<label class="file">File<input type="file"></label>')
     await page.addStyleTag({ content: `${tokens}\n${global}\n${styles}` })
     for (const density of ['compact', 'standard']) {
       await page.locator('html').evaluate((element, value) => {
@@ -179,7 +176,10 @@ test('file inputs use the standard control height in each density', async ({
         ),
       }))
       expect(dimensions.height, `${feature} ${density}`).toBe(32)
-      expect(dimensions.buttonHeight, `${feature} ${density}`).toBeLessThanOrEqual(30)
+      expect(
+        dimensions.buttonHeight,
+        `${feature} ${density}`,
+      ).toBeLessThanOrEqual(30)
     }
   }
 })
