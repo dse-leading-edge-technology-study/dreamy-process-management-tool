@@ -368,22 +368,22 @@ export default function ProcessesPage() {
       ? []
       : (collection.data?.pages ?? []).flatMap((page) => {
           const batches: string[][] = []
-          for (let i = 0; i < page.items.length; i += hierarchyBatchSize) {
+          const knownParents = new Set(
+            page.items.map((row) => row.parentId).filter((id) => id !== null),
+          )
+          const candidates = page.items
+            .filter((row) => !knownParents.has(row.id))
+            .map((row) => row.id)
+          for (let i = 0; i < candidates.length; i += hierarchyBatchSize) {
             batches.push(
-              page.items.slice(i, i + hierarchyBatchSize).map((row) => row.id),
+              candidates.slice(i, i + hierarchyBatchSize),
             )
           }
           return batches
         })
   const hierarchyQueries = useQueries({
     queries: hierarchyBatches.map((ids) => ({
-      queryKey: [
-        'workspace',
-        'processes',
-        'parent-batch',
-        projectIds,
-        ids,
-      ],
+      queryKey: ['workspace', 'processes', 'parent-batch', projectIds, ids],
       queryFn: async ({ signal }: { signal: AbortSignal }) => {
         const found = new Set<string>()
         const scope = cross ? { projectIds } : { projectId: primaryProject }
