@@ -22,7 +22,8 @@
   font-size: var(--font-sm);
 }
 .file input {
-  padding: 10px;
+  height: var(--control-standard);
+  padding: 3px 8px;
   border: 1px solid var(--border);
   border-radius: 6px;
   color: var(--text);
@@ -31,7 +32,9 @@
   max-width: 100%;
 }
 .file input::file-selector-button {
-  padding: 6px 12px;
+  box-sizing: border-box;
+  height: var(--control-compact);
+  padding: 0 12px;
   border: 1px solid var(--border);
   border-radius: 4px;
   margin-inline-end: 8px;
