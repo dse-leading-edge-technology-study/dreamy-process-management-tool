@@ -91,6 +91,7 @@ import styles from '../../features/processes/processes.module.css'
 const detailPanelInset = 24
 const detailPanelWidth = 520
 const detailPanelTop = 130
+const hierarchyBatchSize = 20
 
 function detailPanelPosition(event?: MouseEvent<HTMLElement>): CSSProperties {
   const position: CSSProperties = {
@@ -362,29 +363,53 @@ export default function ProcessesPage() {
       .map((process) => process.parentId)
       .filter((parentId): parentId is string => parentId !== null),
   )
-  const hierarchyRows =
+  const hierarchyBatches =
     state.mode === 'gantt'
       ? []
-      : visible.filter((row) => !parentIds.has(row.id))
+      : (collection.data?.pages ?? []).flatMap((page) => {
+          const batches: string[][] = []
+          for (let i = 0; i < page.items.length; i += hierarchyBatchSize) {
+            batches.push(
+              page.items.slice(i, i + hierarchyBatchSize).map((row) => row.id),
+            )
+          }
+          return batches
+        })
   const hierarchyQueries = useQueries({
-    queries: hierarchyRows.map((row) => ({
+    queries: hierarchyBatches.map((ids) => ({
       queryKey: [
         'workspace',
         'processes',
-        'has-children',
-        row.projectId,
-        row.id,
+        'parent-batch',
+        projectIds,
+        ids,
       ],
-      queryFn: ({ signal }: { signal: AbortSignal }) =>
-        api.list(
-          'processes',
-          { projectId: row.projectId, parentId: row.id, limit: 1 },
-          signal,
-        ),
+      queryFn: async ({ signal }: { signal: AbortSignal }) => {
+        const found = new Set<string>()
+        const scope = cross ? { projectIds } : { projectId: primaryProject }
+        const conditions = ids.map((id) => ({
+          field: 'parentId',
+          operator: 'eq' as const,
+          value: id,
+        }))
+        let cursor: string | undefined
+        do {
+          const page = await api.list(
+            'processes',
+            { ...scope, conditions, conjunction: 'or', limit: 200, cursor },
+            signal,
+          )
+          for (const child of page.items) {
+            if (child.parentId) found.add(child.parentId)
+          }
+          cursor = page.nextCursor ?? undefined
+        } while (cursor && found.size < ids.length)
+        return [...found]
+      },
     })),
   })
-  hierarchyQueries.forEach((query, index) => {
-    if (query.data?.items.length) parentIds.add(hierarchyRows[index].id)
+  hierarchyQueries.forEach((query) => {
+    query.data?.forEach((id) => parentIds.add(id))
   })
   const hierarchyError = hierarchyQueries.find((query) => query.error)?.error
   const selected = rows.filter((row) => state.selectedIds.includes(row.id))
