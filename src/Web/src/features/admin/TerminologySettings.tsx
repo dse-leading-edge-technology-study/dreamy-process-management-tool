@@ -46,6 +46,7 @@ export function TerminologySettings({ canEdit }: { canEdit: boolean }) {
   const terminology = useTerminology()
   const save = useSaveTerminology()
   const [draft, setDraft] = useState<Draft | null>(null)
+  const [conflict, setConflict] = useState<Terminology | null>(null)
   const [submitted, setSubmitted] = useState(false)
   const [saved, setSaved] = useState(false)
   if (terminology.isPending) return <p role="status">{t('loading')}</p>
@@ -59,21 +60,21 @@ export function TerminologySettings({ canEdit }: { canEdit: boolean }) {
   const value = draft ?? draftOf(terminology.data)
   const invalid = t('terminology.invalid', { count: terminologyLimit })
   const failure =
-    save.error instanceof ApiError && save.error.problem.status === 412
-      ? 'terminology.conflict'
-      : save.error instanceof ApiError && save.error.problem.status === 422
-        ? 'terminology.invalid'
-        : 'terminology.error'
+    save.error instanceof ApiError && save.error.problem.status === 422
+      ? 'terminology.invalid'
+      : 'terminology.error'
   function submit(event: FormEvent) {
     event.preventDefault()
     setSubmitted(true)
     setSaved(false)
+    setConflict(null)
     if (!canEdit || !fields.every((field) => valid(value[field]))) return
+    const input = value
     save.mutate(
       {
-        version: value.version,
-        ja: { project: value.ja.trim() },
-        en: { project: value.en.trim(), projects: value.enPlural.trim() },
+        version: input.version,
+        ja: { project: input.ja.trim() },
+        en: { project: input.en.trim(), projects: input.enPlural.trim() },
       },
       {
         onSuccess: (next) => {
@@ -81,6 +82,16 @@ export function TerminologySettings({ canEdit }: { canEdit: boolean }) {
           setDraft(null)
           setSubmitted(false)
           setSaved(true)
+        },
+        // Keep the administrator's input but move it onto the latest version,
+        // so saving again deliberately replaces the term shown in the notice.
+        onError: async (error) => {
+          if (!(error instanceof ApiError && error.problem.status === 412))
+            return
+          const latest = (await terminology.refetch()).data
+          if (!latest) return
+          setDraft({ ...input, version: latest.version })
+          setConflict(latest)
         },
       },
     )
@@ -124,8 +135,17 @@ export function TerminologySettings({ canEdit }: { canEdit: boolean }) {
           </Button>
         </div>
         {saved && <p role="status">{t('terminology.saved')}</p>}
-        {save.isError && (
-          <ErrorState title={t(failure, { count: terminologyLimit })} />
+        {conflict ? (
+          <ErrorState
+            title={t('terminology.conflict', {
+              ja: conflict.ja.project,
+              en: conflict.en.project,
+            })}
+          />
+        ) : (
+          save.isError && (
+            <ErrorState title={t(failure, { count: terminologyLimit })} />
+          )
         )}
       </form>
     </Card>

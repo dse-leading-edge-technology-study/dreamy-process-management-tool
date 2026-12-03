@@ -11,7 +11,7 @@ import { QueryClient } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { AppLayout } from '../../app/AppLayout'
 import { AppProviders } from '../../app/AppProviders'
-import { ApiProvider, type WorkspaceApi } from '../../shared/api'
+import { ApiError, ApiProvider, type WorkspaceApi } from '../../shared/api'
 import {
   applyTerminology,
   defaultTerminology,
@@ -31,6 +31,14 @@ afterEach(async () => {
 function setup(canEdit: boolean) {
   let current = structuredClone(defaultTerminology)
   const saveTerminology = vi.fn(async (input: typeof current) => {
+    if (input.version !== current.version)
+      throw new ApiError({
+        status: 412,
+        code: 'version-conflict',
+        title: 'Conflict',
+        type: 'conflict',
+        correlationId: 'test',
+      })
     current = { ...input, version: input.version + 1 }
     return current
   })
@@ -128,6 +136,29 @@ describe('company terminology settings', () => {
         expect.objectContaining({ version: 0 }),
       ),
     )
+  })
+  it('keeps the input after a conflict and saves it over the latest term on retry', async () => {
+    const { saveTerminology, update } = setup(true)
+    fireEvent.change(await screen.findByLabelText(/^呼び方（日本語）/), {
+      target: { value: '工事' },
+    })
+    update({
+      version: 1,
+      ja: { project: '業務' },
+      en: { project: 'Job', projects: 'Jobs' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    expect(await screen.findByText(/「業務」/)).toBeTruthy()
+    expect(
+      (screen.getByLabelText(/^呼び方（日本語）/) as HTMLInputElement).value,
+    ).toBe('工事')
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() =>
+      expect(saveTerminology).toHaveBeenLastCalledWith(
+        expect.objectContaining({ version: 1, ja: { project: '工事' } }),
+      ),
+    )
+    expect(await screen.findByText('呼び方を保存しました。')).toBeTruthy()
   })
   it('rejects terms that cannot be inserted into messages', async () => {
     const { saveTerminology } = setup(true)

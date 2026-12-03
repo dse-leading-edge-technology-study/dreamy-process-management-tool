@@ -13,7 +13,7 @@ export const ja = {
     saved: '呼び方を保存しました。',
     invalid: '{{count}}文字以内で、波かっこ（{ }）を含めずに入力してください。',
     conflict:
-      'ほかの管理者が呼び方を変更しました。再読み込みしてから保存してください。',
+      'ほかの管理者が呼び方を「{{ja}}」「{{en}}」に変更しました。入力した呼び方で置き換える場合は、もう一度保存してください。',
     error: '呼び方を保存できませんでした。',
     loadError: '呼び方を取得できませんでした。',
     retry: '再読み込み',
@@ -292,7 +292,7 @@ export const en = {
     saved: 'Terminology saved.',
     invalid: 'Use {{count}} characters or fewer, without curly braces ({ }).',
     conflict:
-      'Another administrator changed the terminology. Reload before saving.',
+      'Another administrator changed the terminology to "{{ja}}" and "{{en}}". Save again to replace it with your entry.',
     error: 'Unable to save the terminology.',
     loadError: 'Unable to load the terminology.',
     retry: 'Reload',
