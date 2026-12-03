@@ -34,9 +34,17 @@ describe('typography and control sizing', () => {
   it('uses standard and compact heights for controls in both densities', () => {
     expect(tokens).toContain('--control-standard: 32px')
     expect(tokens).toContain('--control-compact: 24px')
-    expect(controls).toMatch(/\.button\s*\{[^}]*min-height:\s*var\(--control-standard\)/s)
-    expect(controls).toMatch(/\.button\[data-size='sm'\]\s*\{[^}]*min-height:\s*var\(--control-compact\)/s)
-    expect(controls).toMatch(/\.input,\s*\.selectButton\s*\{[^}]*min-height:\s*var\(--control-standard\)/s)
-    expect(processes).toMatch(/\.pane table td button\s*\{[^}]*height:\s*var\(--control-compact\)/s)
+    expect(controls).toMatch(
+      /\.button\s*\{[^}]*min-height:\s*var\(--control-standard\)/s,
+    )
+    expect(controls).toMatch(
+      /\.button\[data-size='sm'\]\s*\{[^}]*min-height:\s*var\(--control-compact\)/s,
+    )
+    expect(controls).toMatch(
+      /\.input,\s*\.selectButton\s*\{[^}]*min-height:\s*var\(--control-standard\)/s,
+    )
+    expect(processes).toMatch(
+      /\.pane table td button\s*\{[^}]*height:\s*var\(--control-compact\)/s,
+    )
   })
 })

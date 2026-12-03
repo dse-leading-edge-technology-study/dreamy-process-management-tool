@@ -567,7 +567,11 @@ export default function ProcessesPage() {
       label: t('code'),
       width: 110,
       render: (row) => (
-        <Button variant="ghost" data-parent={rows.some((child) => child.parentId === row.id)} onClick={() => toggleRow(row.id)}>
+        <Button
+          variant="ghost"
+          data-parent={rows.some((child) => child.parentId === row.id)}
+          onClick={() => toggleRow(row.id)}
+        >
           {row.code}
         </Button>
       ),

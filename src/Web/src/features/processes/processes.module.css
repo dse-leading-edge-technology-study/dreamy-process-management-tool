@@ -32,8 +32,6 @@
   cursor: pointer;
   border: 1px solid var(--color-border, var(--border));
   border-radius: 6px;
-  display: flex;
-  align-items: center;
   min-height: var(--control-standard);
   padding: 4px 12px;
 }
@@ -147,7 +145,7 @@
 .pane table td button {
   min-height: var(--control-compact);
   height: var(--control-compact);
-  padding-block: 2px;
+  padding-block: 0;
   vertical-align: middle;
 }
 .pane table td button[data-parent] {
