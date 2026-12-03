@@ -1,4 +1,4 @@
-import { mkdir } from 'node:fs/promises'
+import { mkdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
 
@@ -146,4 +146,40 @@ test('system theme follows media changes while an explicit theme does not', asyn
   await page.reload()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
   await shot('explicit-light')
+})
+
+test('file inputs use the standard control height in each density', async ({
+  page,
+}, info) => {
+  const shot = recorder(page, info)
+  const tokens = await readFile('src/shared/styles/tokens.css', 'utf8')
+  const global = (await readFile('src/shared/styles/global.css', 'utf8')).replace(
+    /^@import[^\n]*\n/,
+    '',
+  )
+  for (const feature of ['documents', 'jobs']) {
+    const styles = await readFile(
+      `src/features/${feature}/${feature}.module.css`,
+      'utf8',
+    )
+    await page.setContent(
+      '<label class="file">File<input type="file"></label>',
+    )
+    await page.addStyleTag({ content: `${tokens}\n${global}\n${styles}` })
+    for (const density of ['compact', 'standard']) {
+      await page.locator('html').evaluate((element, value) => {
+        element.setAttribute('data-density', value)
+      }, density)
+      const input = page.locator('input[type=file]')
+      await shot(`${feature}-${density}-file`)
+      const dimensions = await input.evaluate((element) => ({
+        height: element.getBoundingClientRect().height,
+        buttonHeight: parseFloat(
+          getComputedStyle(element, '::file-selector-button').height,
+        ),
+      }))
+      expect(dimensions.height, `${feature} ${density}`).toBe(32)
+      expect(dimensions.buttonHeight, `${feature} ${density}`).toBeLessThanOrEqual(30)
+    }
+  }
 })
