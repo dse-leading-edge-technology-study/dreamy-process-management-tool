@@ -18,12 +18,13 @@
   display: grid;
   gap: 6px;
   color: var(--text);
-  font-size: 0.875rem;
+  font-size: var(--font-sm);
 }
 .file input {
   border: 1px solid var(--border);
   border-radius: 6px;
-  padding: 8px;
+  height: var(--control-standard);
+  padding: 3px 8px;
   max-width: 100%;
   background: var(--surface);
   color: var(--text);
@@ -31,7 +32,9 @@
 .file input::file-selector-button {
   border: 1px solid var(--border);
   border-radius: 4px;
-  padding: 6px 12px;
+  box-sizing: border-box;
+  height: var(--control-compact);
+  padding: 0 12px;
   margin-inline-end: 10px;
   background: var(--bg);
   color: var(--text);
@@ -58,5 +61,5 @@
 }
 .note {
   color: var(--muted);
-  font-size: 0.875rem;
+  font-size: var(--font-sm);
 }

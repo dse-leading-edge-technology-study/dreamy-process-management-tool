@@ -17,7 +17,7 @@ import {
   useParams,
   useSearchParams,
 } from 'react-router-dom'
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
+import { useInfiniteQuery, useQueries, useQuery } from '@tanstack/react-query'
 import {
   ChevronDown,
   ChevronRight,
@@ -49,6 +49,7 @@ import {
   DataTable,
   Dialog,
   EmptyState,
+  ErrorState,
   Field,
   PageHeader,
   SelectField,
@@ -90,6 +91,7 @@ import styles from '../../features/processes/processes.module.css'
 const detailPanelInset = 24
 const detailPanelWidth = 520
 const detailPanelTop = 130
+const hierarchyBatchSize = 20
 
 function detailPanelPosition(event?: MouseEvent<HTMLElement>): CSSProperties {
   const position: CSSProperties = {
@@ -382,6 +384,62 @@ export default function ProcessesPage() {
     [rows, state.expandedIds],
   )
   const visible = state.expandedIds.length ? tree : rows
+  const parentIds = new Set(
+    rows
+      .map((process) => process.parentId)
+      .filter((parentId): parentId is string => parentId !== null),
+  )
+  const hierarchyBatches =
+    state.mode === 'gantt'
+      ? []
+      : (collection.data?.pages ?? []).flatMap((page) => {
+          const batches: string[][] = []
+          const knownParents = new Set(
+            page.items.map((row) => row.parentId).filter((id) => id !== null),
+          )
+          const candidates = page.items
+            .filter((row) => !knownParents.has(row.id))
+            .map((row) => row.id)
+          for (let i = 0; i < candidates.length; i += hierarchyBatchSize) {
+            batches.push(candidates.slice(i, i + hierarchyBatchSize))
+          }
+          return batches
+        })
+  const hierarchyQueries = useQueries({
+    queries: hierarchyBatches.map((ids) => ({
+      queryKey: ['workspace', 'processes', 'parent-batch', projectIds, ids],
+      queryFn: async ({ signal }: { signal: AbortSignal }) => {
+        const found = new Set<string>()
+        const remaining = new Set(ids)
+        const scope = cross ? { projectIds } : { projectId: primaryProject }
+        while (remaining.size) {
+          const conditions = [...remaining].map((id) => ({
+            field: 'parentId',
+            operator: 'eq' as const,
+            value: id,
+          }))
+          const page = await api.list(
+            'processes',
+            { ...scope, conditions, conjunction: 'or', limit: 1 },
+            signal,
+          )
+          if (page.items.length > 1 || (!page.items.length && page.nextCursor))
+            throw new Error('Invalid parent hierarchy response')
+          if (!page.items.length) break
+          const parentId = page.items[0].parentId
+          if (!parentId || !remaining.delete(parentId)) {
+            throw new Error('Invalid parent hierarchy response')
+          }
+          found.add(parentId)
+        }
+        return [...found]
+      },
+    })),
+  })
+  hierarchyQueries.forEach((query) => {
+    query.data?.forEach((id) => parentIds.add(id))
+  })
+  const hierarchyError = hierarchyQueries.find((query) => query.error)?.error
   const selected = rows.filter((row) => state.selectedIds.includes(row.id))
   const selectedProcess = selected[0]
   const canEdit = !cross && Boolean(metadata.data?.canEdit)
@@ -593,7 +651,11 @@ export default function ProcessesPage() {
       label: t('code'),
       width: 110,
       render: (row) => (
-        <Button variant="ghost" onClick={() => toggleRow(row.id)}>
+        <Button
+          variant="ghost"
+          data-parent={parentIds.has(row.id)}
+          onClick={() => toggleRow(row.id)}
+        >
           {row.code}
         </Button>
       ),
@@ -650,6 +712,7 @@ export default function ProcessesPage() {
             </span>
             <Button
               variant="ghost"
+              data-parent={parentIds.has(row.id)}
               onClick={(event) => openDirectDetail(row.id, undefined, event)}
               onDoubleClick={() => {
                 if (canEdit && row.permissions?.canEdit)
@@ -1234,6 +1297,19 @@ export default function ProcessesPage() {
         )}
         {!validateDates(state.startDate, state.endDate) && (
           <p role="alert">{t('invalidDate')}</p>
+        )}
+        {hierarchyQueries.some((query) => query.isPending) && (
+          <p role="status">{t('loading')}</p>
+        )}
+        {hierarchyError && (
+          <ErrorState
+            title={t('hierarchyLoadError')}
+            onRetry={() => {
+              hierarchyQueries
+                .filter((query) => query.isError)
+                .forEach((query) => void query.refetch())
+            }}
+          />
         )}
       </div>
       {collection.error ? (
