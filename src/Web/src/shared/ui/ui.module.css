@@ -467,6 +467,9 @@ textarea.input {
   min-height: 24px;
   padding: var(--density-table-header-padding, 6px 10px);
 }
+.sortButton:focus-visible {
+  outline-offset: -3px;
+}
 .tableFill .sortButton {
   padding: var(--density-table-fill-header-padding, 6px 10px);
 }
