@@ -465,6 +465,45 @@ describe('configured WBS and generation behavior', () => {
       api.savePreferences({ ...saved, timeFormat: 'invalid' as 'HH:mm' }),
     ).rejects.toMatchObject({ problem: { status: 422 } })
   })
+  it('stores one company terminology that only administrators can change', async () => {
+    const api = client()
+    const initial = await api.getTerminology()
+    expect(initial).toMatchObject({
+      ja: { project: '案件' },
+      en: { project: 'Project', projects: 'Projects' },
+    })
+    expect(
+      (await api.getProjectMetadata('project-1')).fields.find(
+        (field) => field.id === 'code',
+      )?.names,
+    ).toEqual({ ja: '案件番号', en: 'Project number' })
+    const saved = await api.saveTerminology({
+      ...initial,
+      ja: { project: ' 工事 ' },
+      en: { project: 'Construction', projects: 'Constructions' },
+    })
+    expect(saved).toMatchObject({
+      version: initial.version + 1,
+      ja: { project: '工事' },
+    })
+    expect(
+      (await api.getProjectMetadata('project-1')).fields.find(
+        (field) => field.id === 'name',
+      )?.names,
+    ).toEqual({ ja: '工事名', en: 'Construction name' })
+    await expect(api.saveTerminology(initial)).rejects.toMatchObject({
+      problem: { status: 412 },
+    })
+    for (const ja of ['', '{{x}}', 'あ'.repeat(21)])
+      await expect(
+        api.saveTerminology({ ...saved, ja: { project: ja } }),
+      ).rejects.toMatchObject({ problem: { status: 422 } })
+    api.setScenario({ roles: ['employee'] })
+    expect((await api.getTerminology()).ja.project).toBe('工事')
+    await expect(api.saveTerminology(saved)).rejects.toMatchObject({
+      problem: { status: 403 },
+    })
+  })
   it('exposes effective generation rules and requires overwrite choice only on regeneration', async () => {
     const api = client()
     expect(

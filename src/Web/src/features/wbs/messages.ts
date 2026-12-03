@@ -52,7 +52,7 @@ export const ja = {
   convert: '詳細工程化',
   related: '関連工程',
   search: 'タスクを検索',
-  scale: '粒度',
+  scale: '表示単位',
   day: '日',
   week: '週',
   month: '月',

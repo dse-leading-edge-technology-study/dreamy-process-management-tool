@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createHttpApi } from './http'
 import { createWorkspaceApi, getConfiguredApi } from './factory'
-import { defaultPreferences } from './seed'
+import { defaultPreferences, defaultTerminology } from './seed'
 
 describe('HTTP API boundary', () => {
   it('rejects invalid API mode and never falls back on 501', async () => {
@@ -313,6 +313,12 @@ describe('HTTP API boundary', () => {
       [() => api.getCapacity('p'), '/projects/p/capacity', 'GET'],
       [() => api.getPreferences(), '/me/preferences', 'GET'],
       [() => api.savePreferences(defaultPreferences), '/me/preferences', 'PUT'],
+      [() => api.getTerminology(), '/terminology', 'GET'],
+      [
+        () => api.saveTerminology(defaultTerminology),
+        '/admin/terminology',
+        'PUT',
+      ],
       [() => api.getSession(), '/me/session', 'GET'],
     ]
     for (const [invoke, path, method] of cases) {

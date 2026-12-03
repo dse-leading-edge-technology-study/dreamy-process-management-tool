@@ -3,7 +3,7 @@ export const ja = {
   title: '資源負荷',
   resource: '資源',
   all: 'すべての資源',
-  scale: '粒度',
+  scale: '表示単位',
   day: '日',
   week: '週',
   month: '月',

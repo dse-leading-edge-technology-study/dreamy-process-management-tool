@@ -1,0 +1,108 @@
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { QueryClient } from '@tanstack/react-query'
+import { MemoryRouter } from 'react-router-dom'
+import { AppLayout } from '../../app/AppLayout'
+import { AppProviders } from '../../app/AppProviders'
+import { ApiProvider, type WorkspaceApi } from '../../shared/api'
+import {
+  applyTerminology,
+  defaultTerminology,
+  i18n,
+  registerNamespace,
+} from '../../shared/i18n'
+import * as messages from './messages'
+import { TerminologySettings } from './TerminologySettings'
+
+registerNamespace(messages.namespace, messages)
+afterEach(async () => {
+  cleanup()
+  applyTerminology(defaultTerminology)
+  await i18n.changeLanguage('ja')
+})
+
+function setup(canEdit: boolean) {
+  let current = structuredClone(defaultTerminology)
+  const saveTerminology = vi.fn(async (input: typeof current) => {
+    current = { ...input, version: input.version + 1 }
+    return current
+  })
+  const api = {
+    getTerminology: vi.fn(async () => current),
+    saveTerminology,
+    getPreferences: vi.fn(async () => ({ locale: 'ja', density: 'compact' })),
+    getSession: vi.fn(async () => ({
+      authenticated: true,
+      user: { id: 'u', roles: canEdit ? ['admin'] : [], projectIds: [] },
+    })),
+  } as unknown as WorkspaceApi
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  })
+  render(
+    <AppProviders queryClient={client}>
+      <ApiProvider api={api}>
+        <MemoryRouter>
+          <AppLayout />
+          <TerminologySettings canEdit={canEdit} />
+        </MemoryRouter>
+      </ApiProvider>
+    </AppProviders>,
+  )
+  return { saveTerminology }
+}
+
+describe('company terminology settings', () => {
+  it('lets an administrator rename the work unit for every screen', async () => {
+    const { saveTerminology } = setup(true)
+    expect(
+      await screen.findByRole('link', { name: '案件一覧' }),
+    ).toBeInTheDocument()
+    const japanese = await screen.findByLabelText(/^呼び方（日本語）/)
+    expect(japanese).toHaveValue('案件')
+    expect(screen.getByText(/入力例：案件・プロジェクト・工事/)).toBeVisible()
+    fireEvent.change(japanese, { target: { value: '工事' } })
+    fireEvent.change(screen.getByLabelText(/^呼び方（英語・単数）/), {
+      target: { value: 'Construction' },
+    })
+    fireEvent.change(screen.getByLabelText(/^呼び方（英語・複数）/), {
+      target: { value: 'Constructions' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() =>
+      expect(saveTerminology).toHaveBeenCalledWith({
+        version: 0,
+        ja: { project: '工事' },
+        en: { project: 'Construction', projects: 'Constructions' },
+      }),
+    )
+    expect(
+      await screen.findByRole('link', { name: '工事一覧' }),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent(
+      '呼び方を保存しました。',
+    )
+  })
+  it('rejects terms that cannot be inserted into messages', async () => {
+    const { saveTerminology } = setup(true)
+    fireEvent.change(await screen.findByLabelText(/^呼び方（日本語）/), {
+      target: { value: '{{x}}' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    expect(
+      await screen.findByText(/波かっこ（\{ \}）を含めずに入力してください/),
+    ).toBeVisible()
+    expect(saveTerminology).not.toHaveBeenCalled()
+  })
+  it('shows the term read-only to users who are not administrators', async () => {
+    setup(false)
+    expect(await screen.findByLabelText(/^呼び方（日本語）/)).toBeDisabled()
+    expect(screen.getByRole('button', { name: '保存' })).toBeDisabled()
+  })
+})

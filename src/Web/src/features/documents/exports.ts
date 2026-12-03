@@ -7,6 +7,7 @@ import type {
   Project,
   Wbs,
 } from '../../shared/api/types'
+import { projectTerms } from '../../shared/i18n/terminology'
 
 export interface ExportOptions {
   locale: Locale
@@ -67,7 +68,6 @@ const labels: Record<string, [string, string]> = {
   id: ['固定 ID', 'Stable ID'],
   version: ['更新版', 'Revision'],
   action: ['操作', 'Action'],
-  projectId: ['案件 ID', 'Project ID'],
   code: ['工程番号', 'Process code'],
   name: ['名称', 'Name'],
   description: ['説明', 'Description'],
@@ -98,7 +98,6 @@ const labels: Record<string, [string, string]> = {
   before: ['変更前', 'Before'],
   after: ['変更後', 'After'],
   value: ['値', 'Value'],
-  project: ['案件', 'Project'],
   period: ['期間', 'Period'],
   completed: ['完了工程', 'Completed processes'],
   incomplete: ['未完了工程', 'Incomplete processes'],
@@ -113,6 +112,9 @@ const labels: Record<string, [string, string]> = {
   baseline: ['基準版', 'Baseline'],
 }
 function label(field: string, locale: Locale) {
+  const terms = projectTerms(locale)
+  if (field === 'project') return terms.Project
+  if (field === 'projectId') return `${terms.Project} ID`
   return labels[field]?.[locale === 'ja' ? 0 : 1] ?? field
 }
 function scalar(value: unknown): FileValue {

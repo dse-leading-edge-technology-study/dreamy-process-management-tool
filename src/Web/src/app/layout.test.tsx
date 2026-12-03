@@ -34,6 +34,7 @@ vi.mock('../shared/api', () => ({
   usePreferences: () => ({
     data: { theme: 'light', locale: 'ja', density: state.density },
   }),
+  useTerminology: () => ({ data: undefined }),
   useEntity: (_resource: string, id: string) => ({
     isError: projectState.failed,
     refetch,
@@ -68,10 +69,7 @@ describe('workspace shell', () => {
         </MemoryRouter>
       </AppProviders>,
     )
-    expect(document.documentElement).toHaveAttribute(
-      'data-density',
-      'compact',
-    )
+    expect(document.documentElement).toHaveAttribute('data-density', 'compact')
   })
 
   it('localizes widget accessibility strings and document language together', async () => {

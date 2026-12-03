@@ -171,14 +171,14 @@ describe('CapacityPage', () => {
         expect(
           screen.queryByRole('button', { name: /設計班.*150%/ }),
         ).not.toBeInTheDocument()
-        await user.click(screen.getByRole('button', { name: /粒度/ }))
+        await user.click(screen.getByRole('button', { name: /表示単位/ }))
         await user.click(await screen.findByRole('option', { name: '週' }))
         expect(
           screen.getByRole('button', {
             name: /設計.*2026-11-26.*2026-11-28.*50%/,
           }),
         ).toBeVisible()
-        await user.click(screen.getByRole('button', { name: /粒度/ }))
+        await user.click(screen.getByRole('button', { name: /表示単位/ }))
         await user.click(await screen.findByRole('option', { name: '月' }))
         expect(
           screen.getByRole('button', {

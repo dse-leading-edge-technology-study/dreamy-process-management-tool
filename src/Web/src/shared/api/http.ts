@@ -22,6 +22,7 @@ import type {
   ProcessMetadata,
   ProjectSummary,
   Session,
+  Terminology,
   SubmitChangeInput,
   UpdateInput,
   WbsMetadata,
@@ -479,6 +480,16 @@ export function createHttpApi(options: HttpOptions = {}): WorkspaceApi {
     savePreferences: (input) =>
       request<Preferences>(
         '/me/preferences',
+        'PUT',
+        input,
+        undefined,
+        input.version,
+      ),
+    getTerminology: (signal) =>
+      request<Terminology>('/terminology', 'GET', undefined, signal),
+    saveTerminology: (input) =>
+      request<Terminology>(
+        '/admin/terminology',
         'PUT',
         input,
         undefined,

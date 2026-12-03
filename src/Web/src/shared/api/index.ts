@@ -12,6 +12,8 @@ export {
   useDelete,
   usePreferences,
   useSavePreferences,
+  useTerminology,
+  useSaveTerminology,
   useSession,
   useSignIn,
   useSignOut,

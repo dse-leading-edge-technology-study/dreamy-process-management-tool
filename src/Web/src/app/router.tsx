@@ -14,14 +14,14 @@ registerNamespace('routing', {
   ja: {
     notFound: 'ページが見つかりません',
     unavailable: 'ページを開けませんでした',
-    projects: 'プロジェクト一覧へ',
+    projects: '{{project}}一覧へ',
     retry: '再読み込み',
     loading: '読み込み中',
   },
   en: {
     notFound: 'Page not found',
     unavailable: 'Unable to open this page',
-    projects: 'Go to projects',
+    projects: 'Go to {{projects}}',
     retry: 'Reload',
     loading: 'Loading',
   },

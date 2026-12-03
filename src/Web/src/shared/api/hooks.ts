@@ -6,6 +6,7 @@ import type {
   Preferences,
   ResourceMap,
   ResourceName,
+  Terminology,
   UpdateInput,
   WorkspaceApi,
 } from './types'
@@ -119,6 +120,29 @@ export function useSavePreferences() {
     mutationFn: (input: Preferences) => api.savePreferences(input),
     onSuccess: (preferences) =>
       client.setQueryData(['preferences'], preferences),
+    retry: false,
+  })
+}
+export function useTerminology() {
+  const api = useApi()
+  return useQuery({
+    queryKey: ['terminology'],
+    queryFn: ({ signal }) => api.getTerminology(signal),
+    staleTime: Infinity,
+  })
+}
+export function useSaveTerminology() {
+  const api = useApi(),
+    client = useQueryClient()
+  return useMutation({
+    mutationFn: (input: Terminology) => api.saveTerminology(input),
+    onSuccess: (terminology) => {
+      client.setQueryData(['terminology'], terminology)
+      // Server-provided labels such as field names follow the term as well.
+      void client.invalidateQueries({
+        predicate: (query) => query.queryKey[0] !== 'terminology',
+      })
+    },
     retry: false,
   })
 }
