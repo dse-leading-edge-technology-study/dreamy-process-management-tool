@@ -83,14 +83,17 @@ export function TerminologySettings({ canEdit }: { canEdit: boolean }) {
           setSubmitted(false)
           setSaved(true)
         },
-        // Keep the administrator's input but move it onto the latest version,
-        // so saving again deliberately replaces the term shown in the notice.
+        // Keep the administrator's latest input but move it onto the newest
+        // version, so saving again deliberately replaces the term in the notice.
         onError: async (error) => {
           if (!(error instanceof ApiError && error.problem.status === 412))
             return
           const latest = (await terminology.refetch()).data
           if (!latest) return
-          setDraft({ ...input, version: latest.version })
+          setDraft((current) => ({
+            ...(current ?? input),
+            version: latest.version,
+          }))
           setConflict(latest)
         },
       },

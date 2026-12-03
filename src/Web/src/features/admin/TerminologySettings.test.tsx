@@ -65,6 +65,7 @@ function setup(canEdit: boolean) {
     </AppProviders>,
   )
   return {
+    api,
     saveTerminology,
     client,
     update: (next: typeof current) => (current = next),
@@ -159,6 +160,31 @@ describe('company terminology settings', () => {
       ),
     )
     expect(await screen.findByText('呼び方を保存しました。')).toBeTruthy()
+  })
+  it('keeps edits made while the latest term is loaded after a conflict', async () => {
+    const { api, update } = setup(true)
+    const input = await screen.findByLabelText(/^呼び方（日本語）/)
+    fireEvent.change(input, { target: { value: '工事' } })
+    const latest = {
+      version: 1,
+      ja: { project: '業務' },
+      en: { project: 'Job', projects: 'Jobs' },
+    }
+    update(latest)
+    let release = () => {}
+    vi.mocked(api.getTerminology).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve(latest)
+        }),
+    )
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() => expect(api.getTerminology).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(input).toBeEnabled())
+    fireEvent.change(input, { target: { value: '工事案件' } })
+    release()
+    expect(await screen.findByText(/「業務」/)).toBeTruthy()
+    expect((input as HTMLInputElement).value).toBe('工事案件')
   })
   it('rejects terms that cannot be inserted into messages', async () => {
     const { saveTerminology } = setup(true)
