@@ -49,6 +49,7 @@ import {
   DataTable,
   Dialog,
   EmptyState,
+  ErrorState,
   Field,
   PageHeader,
   SelectField,
@@ -1235,14 +1236,16 @@ export default function ProcessesPage() {
         {hierarchyQueries.some((query) => query.isPending) && (
           <p role="status">{t('loading')}</p>
         )}
-        <ApiFeedback
-          error={hierarchyError}
-          onRetry={() => {
-            hierarchyQueries
-              .filter((query) => query.isError)
-              .forEach((query) => void query.refetch())
-          }}
-        />
+        {hierarchyError && (
+          <ErrorState
+            title={t('hierarchyLoadError')}
+            onRetry={() => {
+              hierarchyQueries
+                .filter((query) => query.isError)
+                .forEach((query) => void query.refetch())
+            }}
+          />
+        )}
       </div>
       {collection.error ? (
         <ApiFeedback
