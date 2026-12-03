@@ -72,18 +72,6 @@ describe('integrated process workspace', () => {
   it('keeps a parent bold when its children do not match the search', async () => {
     const parent = await api.get('processes', 'process-1-1')
     const child = await api.get('processes', 'process-1-2')
-    const listProcesses = api.list.bind(api)
-    const listSpy = vi
-      .spyOn(api, 'list')
-      .mockImplementation((resource, filters, signal) =>
-        listProcesses(
-          resource,
-          resource === 'processes' && filters?.limit === 200
-            ? { ...filters, limit: 1 }
-            : filters,
-          signal,
-        ),
-      )
     setup(`/projects/project-1/processes?q=${encodeURIComponent(parent.name)}`)
     const list = within(
       await screen.findByRole('region', { name: 'Process list' }),
@@ -99,12 +87,46 @@ describe('integrated process workspace', () => {
         ),
       )
     }
-    expect(
-      listSpy.mock.calls.some(
-        ([resource, filters]) =>
-          resource === 'processes' && filters?.limit === 200 && filters.cursor,
-      ),
-    ).toBe(true)
+  })
+
+  it('renders search results before the parent hierarchy lookup finishes', async () => {
+    const parent = await api.get('processes', 'process-1-1')
+    const listProcesses = api.list.bind(api)
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const listSpy = vi.spyOn(api, 'list').mockImplementation(async (resource, filters, signal) => {
+      if (resource === 'processes' && (filters?.limit === 200 || filters?.parentId))
+        await gate
+      return listProcesses(resource, filters, signal)
+    })
+    try {
+      setup(`/projects/project-1/processes?q=${encodeURIComponent(parent.name)}`)
+      const list = within(await screen.findByRole('region', { name: 'Process list' }))
+      expect(await list.findByRole('button', { name: parent.code })).toBeVisible()
+      release()
+      await waitFor(() =>
+        expect(list.getByRole('button', { name: parent.code })).toHaveAttribute('data-parent', 'true'),
+      )
+      expect(listSpy.mock.calls.some(([resource, filters]) =>
+        resource === 'processes' && filters?.parentId === parent.id && filters.limit === 1,
+      )).toBe(true)
+    } finally {
+      release()
+    }
+  })
+
+  it('does not request parent hierarchy for Gantt-only mode', async () => {
+    const listSpy = vi.spyOn(api, 'list')
+    setup('/projects/project-1/gantt')
+    await screen.findByLabelText('Display start')
+    await waitFor(() => expect(listSpy.mock.calls.some(([resource, filters]) =>
+      resource === 'processes' && filters?.limit === 60,
+    )).toBe(true))
+    expect(listSpy.mock.calls.some(([resource, filters]) =>
+      resource === 'processes' && (filters?.limit === 200 || filters?.parentId),
+    )).toBe(false)
   })
 
   it('leaves navigation to versions, generation and jobs to the shell', async () => {
