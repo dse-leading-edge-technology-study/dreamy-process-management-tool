@@ -16,7 +16,7 @@
   gap: var(--density-control-stack-gap, 8px);
 }
 .projectWorkspace .controls {
-  position: static;
+  position: relative;
 }
 .scaleField {
   flex-direction: var(--density-scale-selector-direction, column);
