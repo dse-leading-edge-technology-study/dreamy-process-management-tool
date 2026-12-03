@@ -2,6 +2,34 @@ import { expect, test, type Page } from '@playwright/test'
 
 const routes = ['/alerts', '/jobs']
 
+test('keeps the keyboard focus outline inside the sortable header', async ({
+  page,
+}) => {
+  await page.goto('/alerts')
+  const button = page.locator('main thead th button').first()
+  await expect(button).toBeVisible()
+  for (
+    let i = 0;
+    i < 100 && !(await button.evaluate((el) => el === document.activeElement));
+    i++
+  ) {
+    await page.keyboard.press('Tab')
+  }
+  await expect(button).toBeFocused()
+  expect(await button.evaluate((el) => el.matches(':focus-visible'))).toBe(true)
+  const outline = await button.evaluate((el) => {
+    const style = getComputedStyle(el)
+    return {
+      style: style.outlineStyle,
+      width: parseFloat(style.outlineWidth),
+      offset: parseFloat(style.outlineOffset),
+    }
+  })
+  expect(outline.style).not.toBe('none')
+  expect(outline.width).toBeGreaterThan(0)
+  expect(outline.offset).toBeLessThanOrEqual(-outline.width)
+})
+
 for (const coarse of [false, true]) {
   test.describe(`sortable header targets (${coarse ? 'coarse' : 'fine'} pointer)`, () => {
     test.use({ hasTouch: coarse })
