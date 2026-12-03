@@ -42,6 +42,24 @@ function setup(path = '/projects/project-1/processes') {
 }
 
 describe('integrated process workspace', () => {
+  it('distinguishes parent process labels from leaf task labels', async () => {
+    const parent = await api.get('processes', 'process-1-1')
+    const leaf = await api.get('processes', 'process-1-2')
+    setup()
+    for (const label of [parent.code, parent.name]) {
+      expect(await screen.findByRole('button', { name: label })).toHaveAttribute(
+        'data-parent',
+        'true',
+      )
+    }
+    for (const label of [leaf.code, leaf.name]) {
+      expect(await screen.findByRole('button', { name: label })).toHaveAttribute(
+        'data-parent',
+        'false',
+      )
+    }
+  })
+
   it('leaves navigation to versions, generation and jobs to the shell', async () => {
     setup('/projects/project-1/gantt')
     await screen.findByLabelText('Display start')
