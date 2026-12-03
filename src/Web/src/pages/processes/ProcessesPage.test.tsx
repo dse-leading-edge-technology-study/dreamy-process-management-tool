@@ -42,6 +42,36 @@ function setup(path = '/projects/project-1/processes') {
 }
 
 describe('integrated process workspace', () => {
+  it.each(['/projects/project-1/processes', '/projects/project-1/gantt'])(
+    'closes the view menu with Escape and returns focus on %s',
+    async (path) => {
+      setup(path)
+      const user = userEvent.setup()
+      const summary = await screen.findByText('View', { selector: 'summary' })
+      const menu = summary.parentElement!
+      await user.click(summary)
+      expect(menu).toHaveAttribute('open')
+      screen.getByRole('button', { name: 'Side by side' }).focus()
+      await user.keyboard('{Escape}')
+      expect(menu).not.toHaveAttribute('open')
+      expect(summary).toHaveFocus()
+    },
+  )
+
+  it('closes the view menu on outside click and when choosing a display mode', async () => {
+    setup()
+    const user = userEvent.setup()
+    const summary = await screen.findByText('View', { selector: 'summary' })
+    const menu = summary.parentElement!
+    await user.click(summary)
+    await user.click(document.body)
+    expect(menu).not.toHaveAttribute('open')
+    await user.click(summary)
+    await user.click(screen.getByRole('button', { name: 'Side by side' }))
+    expect(menu).not.toHaveAttribute('open')
+    expect(screen.getByRole('region', { name: 'Process list' })).toBeVisible()
+  })
+
   it('leaves navigation to versions, generation and jobs to the shell', async () => {
     setup('/projects/project-1/gantt')
     await screen.findByLabelText('Display start')
