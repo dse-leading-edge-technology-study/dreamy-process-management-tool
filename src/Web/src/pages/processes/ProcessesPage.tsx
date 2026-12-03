@@ -368,7 +368,13 @@ export default function ProcessesPage() {
       : visible.filter((row) => !parentIds.has(row.id))
   const hierarchyQueries = useQueries({
     queries: hierarchyRows.map((row) => ({
-      queryKey: ['workspace', 'processes', 'has-children', row.projectId, row.id],
+      queryKey: [
+        'workspace',
+        'processes',
+        'has-children',
+        row.projectId,
+        row.id,
+      ],
       queryFn: ({ signal }: { signal: AbortSignal }) =>
         api.list(
           'processes',

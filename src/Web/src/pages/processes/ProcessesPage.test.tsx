@@ -96,22 +96,41 @@ describe('integrated process workspace', () => {
     const gate = new Promise<void>((resolve) => {
       release = resolve
     })
-    const listSpy = vi.spyOn(api, 'list').mockImplementation(async (resource, filters, signal) => {
-      if (resource === 'processes' && (filters?.limit === 200 || filters?.parentId))
-        await gate
-      return listProcesses(resource, filters, signal)
-    })
+    const listSpy = vi
+      .spyOn(api, 'list')
+      .mockImplementation(async (resource, filters, signal) => {
+        if (
+          resource === 'processes' &&
+          (filters?.limit === 200 || filters?.parentId)
+        )
+          await gate
+        return listProcesses(resource, filters, signal)
+      })
     try {
-      setup(`/projects/project-1/processes?q=${encodeURIComponent(parent.name)}`)
-      const list = within(await screen.findByRole('region', { name: 'Process list' }))
-      expect(await list.findByRole('button', { name: parent.code })).toBeVisible()
+      setup(
+        `/projects/project-1/processes?q=${encodeURIComponent(parent.name)}`,
+      )
+      const list = within(
+        await screen.findByRole('region', { name: 'Process list' }),
+      )
+      expect(
+        await list.findByRole('button', { name: parent.code }),
+      ).toBeVisible()
       release()
       await waitFor(() =>
-        expect(list.getByRole('button', { name: parent.code })).toHaveAttribute('data-parent', 'true'),
+        expect(list.getByRole('button', { name: parent.code })).toHaveAttribute(
+          'data-parent',
+          'true',
+        ),
       )
-      expect(listSpy.mock.calls.some(([resource, filters]) =>
-        resource === 'processes' && filters?.parentId === parent.id && filters.limit === 1,
-      )).toBe(true)
+      expect(
+        listSpy.mock.calls.some(
+          ([resource, filters]) =>
+            resource === 'processes' &&
+            filters?.parentId === parent.id &&
+            filters.limit === 1,
+        ),
+      ).toBe(true)
     } finally {
       release()
     }
@@ -121,12 +140,21 @@ describe('integrated process workspace', () => {
     const listSpy = vi.spyOn(api, 'list')
     setup('/projects/project-1/gantt')
     await screen.findByLabelText('Display start')
-    await waitFor(() => expect(listSpy.mock.calls.some(([resource, filters]) =>
-      resource === 'processes' && filters?.limit === 60,
-    )).toBe(true))
-    expect(listSpy.mock.calls.some(([resource, filters]) =>
-      resource === 'processes' && (filters?.limit === 200 || filters?.parentId),
-    )).toBe(false)
+    await waitFor(() =>
+      expect(
+        listSpy.mock.calls.some(
+          ([resource, filters]) =>
+            resource === 'processes' && filters?.limit === 60,
+        ),
+      ).toBe(true),
+    )
+    expect(
+      listSpy.mock.calls.some(
+        ([resource, filters]) =>
+          resource === 'processes' &&
+          (filters?.limit === 200 || filters?.parentId),
+      ),
+    ).toBe(false)
   })
 
   it('keeps results visible and allows retry when a parent lookup fails', async () => {
@@ -141,12 +169,17 @@ describe('integrated process workspace', () => {
       return listProcesses(resource, filters, signal)
     })
     setup(`/projects/project-1/processes?q=${encodeURIComponent(parent.name)}`)
-    expect(await screen.findByText('Unable to determine parent processes')).toBeVisible()
+    expect(
+      await screen.findByText('Unable to determine parent processes'),
+    ).toBeVisible()
     const list = within(screen.getByRole('region', { name: 'Process list' }))
     expect(list.getByRole('button', { name: parent.code })).toBeVisible()
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
     await waitFor(() =>
-      expect(list.getByRole('button', { name: parent.code })).toHaveAttribute('data-parent', 'true'),
+      expect(list.getByRole('button', { name: parent.code })).toHaveAttribute(
+        'data-parent',
+        'true',
+      ),
     )
   })
 
