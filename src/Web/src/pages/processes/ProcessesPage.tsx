@@ -272,6 +272,20 @@ export default function ProcessesPage() {
     'resources',
     cross ? { projectIds } : { projectId: primaryProject },
   )
+  const hierarchy = useProcessOptions(
+    'processes',
+    cross ? { projectIds } : { projectId: primaryProject },
+    projectIds.length > 0,
+  )
+  const parentIds = useMemo(
+    () =>
+      new Set(
+        (hierarchy.data?.items ?? [])
+          .map((process) => process.parentId)
+          .filter((parentId): parentId is string => parentId !== null),
+      ),
+    [hierarchy.data],
+  )
   const project = useEntity('projects', cross ? undefined : primaryProject)
   const metadata = useQuery({
     queryKey: ['process-metadata', primaryProject],
@@ -569,7 +583,7 @@ export default function ProcessesPage() {
       render: (row) => (
         <Button
           variant="ghost"
-          data-parent={rows.some((child) => child.parentId === row.id)}
+          data-parent={parentIds.has(row.id)}
           onClick={() => toggleRow(row.id)}
         >
           {row.code}
@@ -628,7 +642,7 @@ export default function ProcessesPage() {
             </span>
             <Button
               variant="ghost"
-              data-parent={hasChildren}
+              data-parent={parentIds.has(row.id)}
               onClick={(event) => openDirectDetail(row.id, undefined, event)}
               onDoubleClick={() => {
                 if (canEdit && row.permissions?.canEdit)
@@ -1214,7 +1228,12 @@ export default function ProcessesPage() {
           error={collection.error}
           onRetry={() => void collection.refetch()}
         />
-      ) : collection.isPending ? (
+      ) : hierarchy.error ? (
+        <ApiFeedback
+          error={hierarchy.error}
+          onRetry={() => void hierarchy.refetch()}
+        />
+      ) : collection.isPending || hierarchy.isPending ? (
         <p role="status">{t('loading')}</p>
       ) : rows.length === 0 ? (
         <EmptyState title={t('empty')} />
