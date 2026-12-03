@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
 import { ApiProvider, type WorkspaceApi } from '../../shared/api'
 import { registerNamespace } from '../../shared/i18n'
+import formLayout from '../../shared/ui/form-layout.module.css'
 import * as messages from '../../features/generation/messages'
 import GenerationPage from './GenerationPage'
 import { createStubApi } from '../../shared/api/stub'
@@ -120,6 +121,65 @@ describe('GenerationPage', () => {
       expect(trialGeneration).toHaveBeenCalledWith(
         expect.objectContaining({ startDate: undefined, policy: undefined }),
       ),
+    )
+  })
+  it('places cancellation with the generation form actions', async () => {
+    const api = {
+      get: vi.fn().mockResolvedValue({
+        id: 'project',
+        version: 1,
+        startDate: '2026-11-26',
+        attributes: {},
+      }),
+      list: vi.fn().mockResolvedValue({
+        items: [
+          {
+            id: 'template',
+            version: 2,
+            kind: 'template',
+            status: 'published',
+            name: 'Template',
+            names: { ja: 'テンプレート', en: 'Template' },
+            inputDefinitions: [],
+            values: {},
+            policyOptions: ['preserve-manual'],
+          },
+        ],
+      }),
+      getGenerationRules: vi.fn().mockResolvedValue({
+        baseDateRequired: false,
+        overwritePolicyRequired: false,
+      }),
+      trialGeneration: vi.fn(),
+    } as unknown as WorkspaceApi
+    render(
+      <MemoryRouter initialEntries={['/projects/project/generation']}>
+        <QueryClientProvider
+          client={
+            new QueryClient({ defaultOptions: { queries: { retry: false } } })
+          }
+        >
+          <ApiProvider api={api}>
+            <Routes>
+              <Route
+                path="/projects/:id/generation"
+                element={<GenerationPage />}
+              />
+            </Routes>
+          </ApiProvider>
+        </QueryClientProvider>
+      </MemoryRouter>,
+    )
+
+    const template = await screen.findByRole('combobox', {
+      name: /利用するテンプレート版/,
+    })
+    const form = template.closest('form')
+    const cancel = screen.getByRole('button', { name: '取消' })
+    expect(form).toHaveClass(formLayout.form)
+    expect(form).toContainElement(cancel)
+    expect(cancel.closest(`.${formLayout.actions}`)).toHaveClass(
+      formLayout.actions,
     )
   })
   it('trials without canonical writes, requires policy, and applies the preview', async () => {

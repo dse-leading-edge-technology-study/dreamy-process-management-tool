@@ -30,6 +30,7 @@ import {
   TextAreaField,
   Toolbar,
 } from '../../shared/ui'
+import formLayout from '../../shared/ui/form-layout.module.css'
 import {
   applyRequest,
   previewMatches,
@@ -311,17 +312,10 @@ function GenerationForm({
           : String(value)
   return (
     <div className={styles.page}>
-      <PageHeader
-        title={t('title')}
-        actions={
-          <Button onClick={() => navigate(`/projects/${project.id}/processes`)}>
-            {t('cancel')}
-          </Button>
-        }
-      />
+      <PageHeader title={t('title')} />
       <Card>
         <form
-          className={styles.form}
+          className={formLayout.form}
           onSubmit={form.handleSubmit(() => {
             if (validate()) trial.mutate(input)
           })}
@@ -417,7 +411,12 @@ function GenerationForm({
               />
             )}
           />
-          <Toolbar className={styles.actions}>
+          <Toolbar className={formLayout.actions}>
+            <Button
+              onClick={() => navigate(`/projects/${project.id}/processes`)}
+            >
+              {t('cancel')}
+            </Button>
             <Button
               type="submit"
               variant="primary"

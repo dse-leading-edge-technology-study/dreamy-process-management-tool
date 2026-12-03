@@ -7,6 +7,7 @@ import { ApiProvider } from '../../shared/api'
 import { createStubApi } from '../../shared/api/stub'
 import { ThemeProvider } from '../../shared/hooks/useTheme'
 import { i18n, registerNamespace } from '../../shared/i18n'
+import formLayout from '../../shared/ui/form-layout.module.css'
 import SettingsPage from './SettingsPage'
 import { namespace, ja, en } from './messages'
 
@@ -26,6 +27,36 @@ afterEach(async () => {
   for (const client of clients.splice(0)) await client.dispose()
 })
 describe('settings persistence', () => {
+  it('groups preferences by purpose under visible section headings', async () => {
+    const api = createStubApi({ databaseName: crypto.randomUUID() })
+    clients.push(api)
+    render(
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <ApiProvider api={api}>
+          <ThemeProvider>
+            <SettingsRoute />
+          </ThemeProvider>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+
+    const general = await screen.findByRole('group', { name: '基本設定' })
+    const formats = screen.getByRole('group', { name: '表示形式' })
+    expect(general).toContainElement(screen.getByLabelText('言語'))
+    expect(general).toContainElement(screen.getByLabelText('タイムゾーン'))
+    expect(formats).toContainElement(screen.getByLabelText('日付形式'))
+    expect(formats).toContainElement(screen.getByLabelText('時刻形式'))
+    const save = screen.getByRole('button', { name: '保存' })
+    expect(save.closest('form')).toHaveClass(formLayout.form)
+    expect(save.closest(`.${formLayout.actions}`)).toHaveClass(
+      formLayout.actions,
+    )
+  })
+
   it('defaults to compact density and persists a standard density selection', async () => {
     const api = createStubApi({ databaseName: crypto.randomUUID() })
     clients.push(api)
