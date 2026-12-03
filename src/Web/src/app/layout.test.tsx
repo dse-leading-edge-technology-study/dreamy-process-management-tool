@@ -34,7 +34,6 @@ vi.mock('../shared/api', () => ({
   usePreferences: () => ({
     data: { theme: 'light', locale: 'ja', density: state.density },
   }),
-  useTerminologySync: () => undefined,
   useEntity: (_resource: string, id: string) => ({
     isError: projectState.failed,
     refetch,

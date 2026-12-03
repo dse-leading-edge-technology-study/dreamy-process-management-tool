@@ -19,11 +19,10 @@ import {
   Menu,
   UserRound,
 } from 'lucide-react'
-import { applyTerminology, i18n, useTranslation } from '../shared/i18n'
+import { i18n, useTranslation } from '../shared/i18n'
 import {
   useSession,
   usePreferences,
-  useTerminologySync,
   useEntity,
   useCollectionPages,
 } from '../shared/api'
@@ -182,7 +181,6 @@ export function AppLayout({
   useEffect(() => {
     document.documentElement.dataset.density = preferredDensity
   }, [preferredDensity])
-  useTerminologySync(applyTerminology)
   const accountLabel =
     (userLabel ?? session.data?.user?.name)?.trim() || undefined
   const initials =
