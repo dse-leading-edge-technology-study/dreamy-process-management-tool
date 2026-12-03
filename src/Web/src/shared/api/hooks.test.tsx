@@ -16,6 +16,7 @@ import {
   useSignIn,
   useSignOut,
   useTerminologySync,
+  useSaveTerminology,
 } from './hooks'
 import { defaultTerminology } from '../i18n/terminology'
 import { ApiProvider } from './provider'
@@ -63,6 +64,27 @@ describe('shared query contracts', () => {
     await act(() => client.refetchQueries({ queryKey: ['terminology'] }))
     await waitFor(() => expect(apply).toHaveBeenLastCalledWith(terms))
     expect(invalidate).toHaveBeenCalledTimes(1)
+  })
+  it('keeps a saved company term when an older fetch finishes later', async () => {
+    const { api, client, wrapper } = setup()
+    const saved = {
+      version: 1,
+      ja: { project: '工事' },
+      en: { project: 'Construction', projects: 'Constructions' },
+    }
+    let finishFetch: (terms: typeof defaultTerminology) => void = () => {}
+    vi.spyOn(api, 'getTerminology').mockImplementation(
+      () => new Promise((resolve) => (finishFetch = resolve)),
+    )
+    vi.spyOn(api, 'saveTerminology').mockResolvedValue(saved)
+    const apply = vi.fn()
+    renderHook(() => useTerminologySync(apply), { wrapper })
+    const save = renderHook(() => useSaveTerminology(), { wrapper })
+    await waitFor(() => expect(api.getTerminology).toHaveBeenCalled())
+    await act(() => save.result.current.mutateAsync(defaultTerminology))
+    await act(async () => finishFetch(defaultTerminology))
+    expect(client.getQueryData(['terminology'])).toEqual(saved)
+    await waitFor(() => expect(apply).toHaveBeenLastCalledWith(saved))
   })
   it('fetches the company term again after signing in', async () => {
     const { api, wrapper } = setup()

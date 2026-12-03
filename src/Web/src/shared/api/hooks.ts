@@ -173,9 +173,12 @@ export function useSaveTerminology() {
     client = useQueryClient()
   return useMutation({
     mutationFn: (input: Terminology) => api.saveTerminology(input),
-    // useTerminologySync refreshes the labels that embed the term.
-    onSuccess: (terminology) =>
-      client.setQueryData(['terminology'], terminology),
+    // useTerminologySync refreshes the labels that embed the term. Cancel
+    // in-flight fetches first so an older response cannot replace the save.
+    onSuccess: async (terminology) => {
+      await client.cancelQueries({ queryKey: ['terminology'] })
+      client.setQueryData(['terminology'], terminology)
+    },
     retry: false,
   })
 }
