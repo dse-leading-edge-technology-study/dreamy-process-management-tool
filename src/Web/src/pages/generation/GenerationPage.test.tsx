@@ -122,6 +122,61 @@ describe('GenerationPage', () => {
       ),
     )
   })
+  it('places cancellation with the generation form actions', async () => {
+    const api = {
+      get: vi.fn().mockResolvedValue({
+        id: 'project',
+        version: 1,
+        startDate: '2026-11-26',
+        attributes: {},
+      }),
+      list: vi.fn().mockResolvedValue({
+        items: [
+          {
+            id: 'template',
+            version: 2,
+            kind: 'template',
+            status: 'published',
+            name: 'Template',
+            names: { ja: 'テンプレート', en: 'Template' },
+            inputDefinitions: [],
+            values: {},
+            policyOptions: ['preserve-manual'],
+          },
+        ],
+      }),
+      getGenerationRules: vi.fn().mockResolvedValue({
+        baseDateRequired: false,
+        overwritePolicyRequired: false,
+      }),
+      trialGeneration: vi.fn(),
+    } as unknown as WorkspaceApi
+    render(
+      <MemoryRouter initialEntries={['/projects/project/generation']}>
+        <QueryClientProvider
+          client={
+            new QueryClient({ defaultOptions: { queries: { retry: false } } })
+          }
+        >
+          <ApiProvider api={api}>
+            <Routes>
+              <Route
+                path="/projects/:id/generation"
+                element={<GenerationPage />}
+              />
+            </Routes>
+          </ApiProvider>
+        </QueryClientProvider>
+      </MemoryRouter>,
+    )
+
+    const template = await screen.findByRole('combobox', {
+      name: /利用するテンプレート版/,
+    })
+    expect(template.closest('form')).toContainElement(
+      screen.getByRole('button', { name: '取消' }),
+    )
+  })
   it('trials without canonical writes, requires policy, and applies the preview', async () => {
     const trialGeneration = vi.fn().mockResolvedValue({
       id: 'preview',
