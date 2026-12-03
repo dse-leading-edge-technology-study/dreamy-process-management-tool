@@ -21,7 +21,7 @@
 
 .section legend {
   grid-column: 1 / -1;
-  margin-bottom: -20px;
+  margin-bottom: 20px;
   font-weight: 600;
 }
 
