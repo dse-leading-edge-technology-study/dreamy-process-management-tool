@@ -204,7 +204,11 @@ export default function ProcessesPage() {
   useEffect(() => {
     function dismissOnOutsideClick(event: globalThis.MouseEvent) {
       const menu = viewMenu.current
-      if (menu?.open && event.target instanceof Node && !menu.contains(event.target))
+      if (
+        menu?.open &&
+        event.target instanceof Node &&
+        !menu.contains(event.target)
+      )
         menu.open = false
     }
     function dismissOnEscape(event: KeyboardEvent) {
