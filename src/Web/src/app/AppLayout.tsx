@@ -23,7 +23,7 @@ import { applyTerminology, i18n, useTranslation } from '../shared/i18n'
 import {
   useSession,
   usePreferences,
-  useTerminology,
+  useTerminologySync,
   useEntity,
   useCollectionPages,
 } from '../shared/api'
@@ -182,10 +182,7 @@ export function AppLayout({
   useEffect(() => {
     document.documentElement.dataset.density = preferredDensity
   }, [preferredDensity])
-  const terminology = useTerminology().data
-  useEffect(() => {
-    if (terminology) applyTerminology(terminology)
-  }, [terminology])
+  useTerminologySync(applyTerminology)
   const accountLabel =
     (userLabel ?? session.data?.user?.name)?.trim() || undefined
   const initials =

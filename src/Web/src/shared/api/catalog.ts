@@ -4,6 +4,7 @@ import type {
   MasterDefinition,
   MasterKind,
 } from './types'
+import { defaultTerminology, type Terminology } from '../i18n/terminology'
 
 export const basicRoleDefinitions = [
   {
@@ -122,7 +123,9 @@ function definition(
     ),
   }
 }
-export function masterDefinitions(): MasterDefinition[] {
+export function masterDefinitions(
+  terms: Terminology = defaultTerminology,
+): MasterDefinition[] {
   const definitions: MasterDefinition[] = [
     definition('process-type', '工程種別', 'Process types', [
       number('order', '並び順', 'Order', 0),
@@ -363,7 +366,7 @@ export function masterDefinitions(): MasterDefinition[] {
       text('typeId', '種別', 'Type'),
       text('assigneeId', '担当', 'Assignee'),
       text('responsibleId', '責任者', 'Responsible'),
-      text('projectId', '案件', 'Project'),
+      text('projectId', terms.ja.project, terms.en.project),
       bool('explicitSharing', '明示共有', 'Explicit sharing', true),
     ]),
     definition('master-permissions', 'マスタ権限', 'Master permissions', [
@@ -471,7 +474,11 @@ export function masterDefinitions(): MasterDefinition[] {
     ],
     role: [
       text('userIds', '所属利用者', 'Member users'),
-      text('projectIds', '共有案件', 'Shared projects'),
+      text(
+        'projectIds',
+        `共有${terms.ja.project}`,
+        `Shared ${terms.en.projects.toLowerCase()}`,
+      ),
     ],
     presentation: [
       text('viewId', 'ビューID', 'View ID'),

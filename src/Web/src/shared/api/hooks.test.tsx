@@ -15,7 +15,9 @@ import {
   useSession,
   useSignIn,
   useSignOut,
+  useTerminologySync,
 } from './hooks'
+import { defaultTerminology } from '../i18n/terminology'
 import { ApiProvider } from './provider'
 import { getConfiguredApi } from './factory'
 import type { StubApi } from './stub'
@@ -40,6 +42,28 @@ function setup() {
   return { api, client, wrapper }
 }
 describe('shared query contracts', () => {
+  it('keeps polling the company term and refreshes other labels when it changes elsewhere', async () => {
+    const { api, client, wrapper } = setup()
+    let terms = defaultTerminology
+    vi.spyOn(api, 'getTerminology').mockImplementation(async () => terms)
+    const apply = vi.fn()
+    renderHook(() => useTerminologySync(apply), { wrapper })
+    await waitFor(() => expect(apply).toHaveBeenCalledWith(defaultTerminology))
+    const observer = client.getQueryCache().find({ queryKey: ['terminology'] })!
+      .observers[0]
+    expect(observer.options.refetchInterval).toBeGreaterThan(0)
+    const invalidate = vi.spyOn(client, 'invalidateQueries')
+    await act(() => client.refetchQueries({ queryKey: ['terminology'] }))
+    expect(invalidate).not.toHaveBeenCalled()
+    terms = {
+      version: 1,
+      ja: { project: '工事' },
+      en: { project: 'Construction', projects: 'Constructions' },
+    }
+    await act(() => client.refetchQueries({ queryKey: ['terminology'] }))
+    await waitFor(() => expect(apply).toHaveBeenLastCalledWith(terms))
+    expect(invalidate).toHaveBeenCalledTimes(1)
+  })
   it('refreshes linked collections after mutation and exposes standard results', async () => {
     const { wrapper } = setup()
     const hook = renderHook(

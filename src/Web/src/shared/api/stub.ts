@@ -5265,7 +5265,7 @@ class PersistentWorkspaceApi implements StubApi {
           !master.deletedAt,
       )
       .flatMap((master) => master.exceptions ?? [])[0]
-    return masterDefinitions()
+    return masterDefinitions(await this.terminology())
       .map((definition) => ({
         ...definition,
         capabilities: this.masterCapabilities(definition.kind),

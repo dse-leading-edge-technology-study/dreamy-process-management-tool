@@ -1,4 +1,4 @@
-import { useContext } from 'react'
+import { useContext, useEffect, useRef } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type {
   CreateInput,
@@ -123,26 +123,45 @@ export function useSavePreferences() {
     retry: false,
   })
 }
+const terminologyRefreshMs = 5 * 60_000
+const terminologyQuery = (api: ReturnType<typeof useApi>) => ({
+  queryKey: ['terminology'],
+  queryFn: ({ signal }: { signal: AbortSignal }) => api.getTerminology(signal),
+  staleTime: terminologyRefreshMs,
+})
 export function useTerminology() {
-  const api = useApi()
-  return useQuery({
-    queryKey: ['terminology'],
-    queryFn: ({ signal }) => api.getTerminology(signal),
-    staleTime: Infinity,
+  return useQuery(terminologyQuery(useApi()))
+}
+/**
+ * Keeps the company term current for this tab: polls for changes saved in
+ * other tabs or by other administrators, applies them, and refetches the
+ * server-provided labels (such as field names) that embed the term.
+ */
+export function useTerminologySync(apply: (terminology: Terminology) => void) {
+  const client = useQueryClient()
+  const { data } = useQuery({
+    ...terminologyQuery(useApi()),
+    refetchInterval: terminologyRefreshMs,
   })
+  const applied = useRef<number | undefined>(undefined)
+  useEffect(() => {
+    if (!data) return
+    apply(data)
+    if (applied.current !== undefined && applied.current !== data.version)
+      void client.invalidateQueries({
+        predicate: (query) => query.queryKey[0] !== 'terminology',
+      })
+    applied.current = data.version
+  }, [apply, client, data])
 }
 export function useSaveTerminology() {
   const api = useApi(),
     client = useQueryClient()
   return useMutation({
     mutationFn: (input: Terminology) => api.saveTerminology(input),
-    onSuccess: (terminology) => {
-      client.setQueryData(['terminology'], terminology)
-      // Server-provided labels such as field names follow the term as well.
-      void client.invalidateQueries({
-        predicate: (query) => query.queryKey[0] !== 'terminology',
-      })
-    },
+    // useTerminologySync refreshes the labels that embed the term.
+    onSuccess: (terminology) =>
+      client.setQueryData(['terminology'], terminology),
     retry: false,
   })
 }

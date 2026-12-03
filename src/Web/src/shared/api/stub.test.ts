@@ -4,7 +4,7 @@ import { createStubApi } from './stub'
 import { WorkspaceDatabase } from './database'
 import Dexie from 'dexie'
 import { defaultPreferences, resourceNames, seedData } from './seed'
-import type { AttributeValue, CreateInput } from './types'
+import type { AttributeValue, CreateInput, MasterDefinition } from './types'
 
 const clients: ReturnType<typeof createStubApi>[] = []
 function client(name = crypto.randomUUID()) {
@@ -491,6 +491,20 @@ describe('configured WBS and generation behavior', () => {
         (field) => field.id === 'name',
       )?.names,
     ).toEqual({ ja: '工事名', en: 'Construction name' })
+    const builtInLabel = (definitions: MasterDefinition[], kind: string) =>
+      definitions
+        .find((definition) => definition.kind === kind)
+        ?.fields.find((field) => ['projectId', 'projectIds'].includes(field.id))
+        ?.names
+    const definitions = await api.getMasterDefinitions()
+    expect(builtInLabel(definitions, 'scope')).toEqual({
+      ja: '工事',
+      en: 'Construction',
+    })
+    expect(builtInLabel(definitions, 'role')).toEqual({
+      ja: '共有工事',
+      en: 'Shared constructions',
+    })
     await expect(api.saveTerminology(initial)).rejects.toMatchObject({
       problem: { status: 412 },
     })

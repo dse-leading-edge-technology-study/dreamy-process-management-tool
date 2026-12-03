@@ -13,6 +13,7 @@ export {
   usePreferences,
   useSavePreferences,
   useTerminology,
+  useTerminologySync,
   useSaveTerminology,
   useSession,
   useSignIn,

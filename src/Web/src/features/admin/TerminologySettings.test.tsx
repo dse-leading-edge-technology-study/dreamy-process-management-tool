@@ -89,6 +89,23 @@ describe('company terminology settings', () => {
       '呼び方を保存しました。',
     )
   })
+  it('locks the fields while saving so later typing is not discarded', async () => {
+    const { saveTerminology } = setup(true)
+    let finish!: () => void
+    saveTerminology.mockImplementationOnce(
+      (input) =>
+        new Promise((resolve) => {
+          finish = () => resolve({ ...input, version: input.version + 1 })
+        }),
+    )
+    const japanese = await screen.findByLabelText(/^呼び方（日本語）/)
+    fireEvent.change(japanese, { target: { value: '工事' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() => expect(japanese).toBeDisabled())
+    finish()
+    await waitFor(() => expect(japanese).toBeEnabled())
+    expect(japanese).toHaveValue('工事')
+  })
   it('rejects terms that cannot be inserted into messages', async () => {
     const { saveTerminology } = setup(true)
     fireEvent.change(await screen.findByLabelText(/^呼び方（日本語）/), {

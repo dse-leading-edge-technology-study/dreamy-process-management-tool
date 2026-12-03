@@ -93,7 +93,7 @@ export function TerminologySettings({ canEdit }: { canEdit: boolean }) {
               label={t(`terminology.${field}`)}
               value={value[field]}
               required
-              disabled={!canEdit}
+              disabled={!canEdit || save.isPending}
               maxLength={terminologyLimit * 2}
               error={submitted && !valid(value[field]) ? invalid : undefined}
               onChange={(next) => {
