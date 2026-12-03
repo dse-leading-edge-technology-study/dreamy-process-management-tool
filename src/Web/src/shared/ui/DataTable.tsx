@@ -178,6 +178,7 @@ export function DataTable<T>({
               <th
                 key={item.key}
                 scope="col"
+                className={item.sortable ? styles.sortHeader : undefined}
                 style={{ width: item.width, whiteSpace: item.whiteSpace }}
                 aria-sort={
                   sort?.key === item.key
@@ -202,13 +203,11 @@ export function DataTable<T>({
                     }
                   >
                     {item.label}
-                    <span aria-hidden="true">
-                      {sort?.key === item.key
-                        ? sort.direction === 'ascending'
-                          ? ' ↑'
-                          : ' ↓'
-                        : ' ↕'}
-                    </span>
+                    {sort?.key === item.key && (
+                      <span aria-hidden="true">
+                        {sort.direction === 'ascending' ? ' ▲' : ' ▼'}
+                      </span>
+                    )}
                   </button>
                 ) : (
                   item.label

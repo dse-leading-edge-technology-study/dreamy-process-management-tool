@@ -142,6 +142,52 @@ describe('controlled foundation components', () => {
       within(screen.getAllByRole('row')[1]).getByRole('button', { name: 'A' }),
     ).toBeVisible()
   })
+  it('shows a sort indicator only on the active column and supports keyboard sorting', async () => {
+    const user = userEvent.setup()
+    render(
+      <DataTable
+        rows={[
+          { id: 'b', amount: 2 },
+          { id: 'a', amount: 10 },
+        ]}
+        rowKey={(row) => row.id}
+        columns={[
+          { key: 'id', label: 'ID', sortable: true },
+          { key: 'amount', label: 'Amount', sortable: true },
+          { key: 'other', label: 'Other' },
+        ]}
+      />,
+    )
+    const id = screen.getByRole('button', { name: 'ID' })
+    const amount = screen.getByRole('button', { name: 'Amount' })
+    const idHeader = screen.getByRole('columnheader', { name: 'ID' })
+    const amountHeader = screen.getByRole('columnheader', { name: 'Amount' })
+    expect(id).toHaveTextContent(/^ID$/)
+    expect(amount).toHaveTextContent(/^Amount$/)
+    expect(idHeader).toHaveAttribute('aria-sort', 'none')
+    expect(amountHeader).toHaveAttribute('aria-sort', 'none')
+    expect(
+      screen.getByRole('columnheader', { name: 'Other' }),
+    ).not.toHaveAttribute('aria-sort')
+
+    await user.tab()
+    expect(id).toHaveFocus()
+    await user.keyboard('{Enter}')
+    expect(id).toHaveTextContent('ID ▲')
+    expect(idHeader).toHaveAttribute('aria-sort', 'ascending')
+    expect(screen.getAllByRole('row')[1]).toHaveTextContent('a')
+    await user.keyboard(' ')
+    expect(id).toHaveTextContent('ID ▼')
+    expect(idHeader).toHaveAttribute('aria-sort', 'descending')
+    expect(screen.getAllByRole('row')[1]).toHaveTextContent('b')
+
+    await user.click(amount)
+    expect(id).toHaveTextContent(/^ID$/)
+    expect(idHeader).toHaveAttribute('aria-sort', 'none')
+    expect(amount).toHaveTextContent('Amount ▲')
+    expect(amountHeader).toHaveAttribute('aria-sort', 'ascending')
+    expect(screen.getAllByRole('row')[1]).toHaveTextContent('b')
+  })
   it('deselects all while preserving offscreen selections and renders empty tables', async () => {
     const change = vi.fn()
     const { rerender } = render(
