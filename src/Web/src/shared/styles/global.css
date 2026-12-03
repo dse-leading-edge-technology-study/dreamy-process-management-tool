@@ -41,12 +41,12 @@ p {
   margin: 0;
 }
 h1 {
-  font-size: 1.55rem;
+  font-size: var(--font-xl);
   font-weight: 680;
   letter-spacing: -0.035em;
 }
 h2 {
-  font-size: 1.05rem;
+  font-size: var(--font-lg);
   font-weight: 650;
 }
 :focus-visible,

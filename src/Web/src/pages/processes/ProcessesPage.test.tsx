@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { render, screen, waitFor, cleanup } from '@testing-library/react'
+import { render, screen, waitFor, cleanup, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
@@ -46,14 +46,15 @@ describe('integrated process workspace', () => {
     const parent = await api.get('processes', 'process-1-1')
     const leaf = await api.get('processes', 'process-1-2')
     setup()
+    const list = within(await screen.findByRole('region', { name: 'Process list' }))
     for (const label of [parent.code, parent.name]) {
-      expect(await screen.findByRole('button', { name: label })).toHaveAttribute(
+      expect(await list.findByRole('button', { name: label })).toHaveAttribute(
         'data-parent',
         'true',
       )
     }
     for (const label of [leaf.code, leaf.name]) {
-      expect(await screen.findByRole('button', { name: label })).toHaveAttribute(
+      expect(await list.findByRole('button', { name: label })).toHaveAttribute(
         'data-parent',
         'false',
       )

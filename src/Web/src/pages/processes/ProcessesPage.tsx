@@ -567,7 +567,7 @@ export default function ProcessesPage() {
       label: t('code'),
       width: 110,
       render: (row) => (
-        <Button variant="ghost" onClick={() => toggleRow(row.id)}>
+        <Button variant="ghost" data-parent={rows.some((child) => child.parentId === row.id)} onClick={() => toggleRow(row.id)}>
           {row.code}
         </Button>
       ),
@@ -624,6 +624,7 @@ export default function ProcessesPage() {
             </span>
             <Button
               variant="ghost"
+              data-parent={hasChildren}
               onClick={(event) => openDirectDetail(row.id, undefined, event)}
               onDoubleClick={() => {
                 if (canEdit && row.permissions?.canEdit)

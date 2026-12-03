@@ -44,7 +44,7 @@
   border-right: 1px solid var(--border);
   border-bottom: 1px solid var(--border);
   white-space: nowrap;
-  font-size: 0.78rem;
+  font-size: var(--font-xs);
 }
 .periodLabel {
   position: sticky;
@@ -63,12 +63,12 @@
   white-space: nowrap;
 }
 .corner label {
-  font-size: 0.7rem;
+  font-size: var(--font-xs);
 }
 .corner select {
-  min-height: 24px;
+  min-height: var(--control-compact);
   padding: 0 4px;
-  font-size: 0.75rem;
+  font-size: var(--font-xs);
 }
 .axisDay {
   position: absolute;
@@ -82,7 +82,7 @@
   justify-content: center;
   line-height: 1;
   white-space: nowrap;
-  font-size: 0.78rem;
+  font-size: var(--font-xs);
   color: var(--text);
 }
 .axisDay[data-holiday='true'] {
@@ -118,7 +118,7 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  font-size: 0.85rem;
+  font-size: var(--font-sm);
 }
 .progressFill {
   position: absolute;
@@ -173,7 +173,7 @@
   grid-template-columns: var(--label-columns);
   gap: 8px;
   min-width: 0;
-  font-size: 0.8rem;
+  font-size: var(--font-sm);
   flex: 1;
 }
 .labelColumns > span {
@@ -203,7 +203,7 @@
 }
 .gestureDates {
   color: var(--text);
-  font-size: 0.8rem;
+  font-size: var(--font-sm);
   line-height: 1.15;
   white-space: nowrap;
 }
@@ -271,7 +271,7 @@
   flex: 1;
   min-width: 0;
   text-align: left;
-  font-size: 0.8rem;
+  font-size: var(--font-sm);
   cursor: pointer;
   touch-action: pan-y;
 }
@@ -309,7 +309,7 @@
   position: absolute;
   top: 29px;
   color: var(--warning);
-  font-size: 11px;
+  font-size: var(--font-xs);
   line-height: 11px;
   transform: translateX(-50%);
   text-shadow: 0 1px var(--surface);
