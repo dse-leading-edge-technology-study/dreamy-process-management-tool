@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppLayout } from './AppLayout'
 import { AppProviders } from './AppProviders'
 import { i18n } from '../shared/i18n'
-import { SelectField } from '../shared/ui'
+import { PageHeader, SelectField } from '../shared/ui'
 
 const { state, user, projectState, refetch } = vi.hoisted(() => ({
   state: { density: 'compact' as 'compact' | 'standard' },
@@ -56,6 +56,45 @@ vi.mock('../shared/api', () => ({
   }),
 }))
 describe('workspace shell', () => {
+  it('consolidates project navigation and page actions without repeating the title', () => {
+    render(
+      <AppProviders>
+        <MemoryRouter initialEntries={['/projects/p/wbs']}>
+          <Routes>
+            <Route path="/projects/:id" element={<AppLayout />}>
+              <Route
+                path="wbs"
+                element={
+                  <PageHeader
+                    title="WBS・簡易計画"
+                    subtitle="東工場"
+                    actions={<button>追加</button>}
+                  />
+                }
+              />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </AppProviders>,
+    )
+    const breadcrumb = screen.getByRole('navigation', { name: 'パンくず' })
+    expect(within(breadcrumb).getByRole('link', { name: '案件一覧' })).toHaveAttribute(
+      'href',
+      '/projects',
+    )
+    expect(breadcrumb).not.toHaveTextContent('WBS・簡易計画')
+    const projectNavigation = screen.getByRole('navigation', {
+      name: '案件ナビゲーション',
+    })
+    expect(projectNavigation.parentElement).toContainElement(
+      screen.getByRole('button', { name: '追加' }),
+    )
+    expect(screen.getByRole('heading', { name: 'WBS・簡易計画' })).toHaveClass(
+      /visuallyHidden/,
+    )
+    expect(screen.queryByText('東工場', { selector: 'div' })).not.toBeInTheDocument()
+  })
+
   it('applies the saved display density to the document root', () => {
     render(
       <AppProviders>
