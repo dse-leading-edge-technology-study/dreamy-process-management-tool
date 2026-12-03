@@ -68,10 +68,7 @@ describe('workspace shell', () => {
         </MemoryRouter>
       </AppProviders>,
     )
-    expect(document.documentElement).toHaveAttribute(
-      'data-density',
-      'compact',
-    )
+    expect(document.documentElement).toHaveAttribute('data-density', 'compact')
   })
 
   it('localizes widget accessibility strings and document language together', async () => {

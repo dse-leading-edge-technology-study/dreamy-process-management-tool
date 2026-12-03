@@ -22,6 +22,7 @@ import {
   Toolbar,
 } from '../../shared/ui'
 import { MasterEditor } from '../../features/admin/MasterEditor'
+import { TerminologySettings } from '../../features/admin/TerminologySettings'
 import styles from '../../features/admin/admin.module.css'
 
 export default function AdminPage() {
@@ -213,6 +214,7 @@ export default function AdminPage() {
         <Button onClick={() => setCursor(undefined)}>{t('first')}</Button>
       )}
       {(restore.error || remove.error) && <ErrorState title={t('error')} />}
+      <TerminologySettings canEdit={adminFallback} />
       {editing !== undefined && editorDefinition && (
         <MasterEditor
           key={editing?.id ?? editorDefinition.kind}

@@ -1,5 +1,10 @@
 import i18n, { type Resource } from 'i18next'
 import { initReactI18next } from 'react-i18next'
+import {
+  setTerminology,
+  terminologyFormatter,
+  type Terminology,
+} from './terminology'
 
 const ja = {
   close: '閉じる',
@@ -22,7 +27,7 @@ const ja = {
   timeline: 'ガント',
   timelineLabelWidth: '工程列の幅',
   menu: 'メニュー',
-  projects: '案件一覧',
+  projects: '{{project}}一覧',
   myWork: '自分の作業',
   alerts: '警告センター',
   jobs: '取込・出力',
@@ -43,10 +48,10 @@ const ja = {
   capacity: '資源負荷',
   versions: '版管理',
   navigation: 'メインナビゲーション',
-  projectNavigation: '案件ナビゲーション',
-  projectSelectionNavigation: '案件選択ナビゲーション',
+  projectNavigation: '{{project}}ナビゲーション',
+  projectSelectionNavigation: '{{project}}選択ナビゲーション',
   breadcrumb: 'パンくず',
-  switchProject: '案件を切り替え',
+  switchProject: '{{project}}を切り替え',
   loading: '読み込み中',
   skip: '本文へ移動',
   account: 'アカウント',
@@ -72,14 +77,15 @@ const ja = {
     noContributions: 'この期間に資源を使う工程がありません。',
     externalFile: '外部の文書はリンクから開いてください。',
     noFile: 'ダウンロードできるファイルがありません。',
-    project: '案件を選択してください。',
+    project: '{{project}}を選択してください。',
     process: '工程を選択してください。',
     task: 'タスクを選択してください。',
     permission: 'この操作を行う権限がありません。',
     loading:
       '必要な情報を読み込んでいます。取得に失敗した場合は再試行してください。',
     failed: '必要な情報を取得できませんでした。再試行してください。',
-    readOnly: '横断ガントは閲覧専用です。案件ごとの画面で変更してください。',
+    readOnly:
+      '横断ガントは閲覧専用です。{{project}}ごとの画面で変更してください。',
     signIn: 'サインインしてください。',
     unchanged: '変更内容を入力してください。',
     previous: '先頭のページです。',
@@ -113,13 +119,13 @@ const ja = {
       '保存した内容で試算し、問題を解消してから利用可能にしてください。',
     actual: '実績を解除する権限と最新の工程情報を確認してください。',
     protected: '固定済み・実績登録済み、または変更権限のない工程です。',
-    projectVersion: '関連する案件と版を選択してください。',
+    projectVersion: '関連する{{project}}と版を選択してください。',
     output: '出力条件を確認し、出力可能な項目を選択してください。',
-    file: '案件とファイルを選択してください。',
+    file: '{{project}}とファイルを選択してください。',
     document: '文書の登録内容とファイルを確認してください。',
   },
   datePreview: '仮日程',
-  milestone: '節目',
+  milestone: 'マイルストーン',
   statuses: {
     active: '進行中',
     planned: '予定',
@@ -156,9 +162,9 @@ const en = {
   selectRow: 'Select {{label}}',
   selection: 'Selection',
   timeline: 'Timeline',
-  timelineLabelWidth: 'Task column width',
+  timelineLabelWidth: 'Process column width',
   menu: 'Menu',
-  projects: 'Projects',
+  projects: '{{Projects}}',
   myWork: 'My work',
   alerts: 'Alert center',
   jobs: 'Import / export',
@@ -179,10 +185,10 @@ const en = {
   capacity: 'Resource capacity',
   versions: 'Versions',
   navigation: 'Main navigation',
-  projectNavigation: 'Project navigation',
-  projectSelectionNavigation: 'Project selection navigation',
+  projectNavigation: '{{Project}} navigation',
+  projectSelectionNavigation: '{{Project}} selection navigation',
   breadcrumb: 'Breadcrumb',
-  switchProject: 'Switch project',
+  switchProject: 'Switch {{project}}',
   loading: 'Loading',
   skip: 'Skip to content',
   account: 'Account',
@@ -209,14 +215,14 @@ const en = {
     noContributions: 'No processes use this resource during this period.',
     externalFile: 'Open the external document using its link.',
     noFile: 'There is no file available to download.',
-    project: 'Select a project first.',
+    project: 'Select a {{project}} first.',
     process: 'Select a process first.',
     task: 'Select a task first.',
     permission: 'You do not have permission for this action.',
     loading: 'Loading required information. Retry if loading fails.',
     failed: 'Required information could not be loaded. Please retry.',
     readOnly:
-      'Cross-project Gantt is read-only. Make changes in the project workspace.',
+      'Cross-{{project}} Gantt is read-only. Make changes in the {{project}} workspace.',
     signIn: 'Sign in first.',
     unchanged: 'Make a change first.',
     previous: 'This is the first page.',
@@ -251,9 +257,9 @@ const en = {
       'Check actual-release permissions and load the latest process information.',
     protected:
       'This process is fixed, has actual dates, or you do not have permission to change it.',
-    projectVersion: 'Select the related project and version first.',
+    projectVersion: 'Select the related {{project}} and version first.',
     output: 'Check output conditions and select available output fields.',
-    file: 'Select a project and a file first.',
+    file: 'Select a {{project}} and a file first.',
     document: 'Check the document details and file first.',
   },
   datePreview: 'Proposed',
@@ -293,16 +299,31 @@ Object.values(messageModules).forEach((module) => {
   if (messages.en) resources.en[messages.namespace] = messages.en
 })
 
-void i18n.use(initReactI18next).init({
-  initAsync: false,
-  lng: 'ja',
-  fallbackLng: 'ja',
-  supportedLngs: ['ja', 'en'],
-  defaultNS: 'common',
-  resources,
-  interpolation: { escapeValue: false },
-})
+void i18n
+  .use(initReactI18next)
+  .use(terminologyFormatter)
+  .init({
+    initAsync: false,
+    lng: 'ja',
+    fallbackLng: 'ja',
+    supportedLngs: ['ja', 'en'],
+    defaultNS: 'common',
+    resources,
+    interpolation: { escapeValue: false, alwaysFormat: true },
+    react: { bindI18n: 'languageChanged terminologyChanged' },
+  })
 export { i18n }
+export {
+  defaultTerminology,
+  projectTerms,
+  terminologyLimit,
+  type ProjectTerms,
+  type Terminology,
+} from './terminology'
+export function applyTerminology(terminology: Terminology): void {
+  setTerminology(terminology)
+  i18n.emit('terminologyChanged')
+}
 export { useTranslation, Trans } from 'react-i18next'
 export function getLocale(): string {
   return i18n.resolvedLanguage === 'en' ? 'en-US' : 'ja-JP'

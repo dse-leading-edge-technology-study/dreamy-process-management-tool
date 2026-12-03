@@ -5,6 +5,8 @@ import { beforeEach, expect, test, vi } from 'vitest'
 import App from './App'
 import { AppProviders } from './app/AppProviders'
 import { router } from './app/router'
+import { getConfiguredApi } from './shared/api/factory'
+import { applyTerminology, defaultTerminology } from './shared/i18n'
 
 interface DocumentProps {
   projectId: string
@@ -95,4 +97,27 @@ test('two distinct project selections open the cross-project workspace', async (
     await screen.findByRole('heading', { name: '工程一覧・ガント' }),
   ).toBeTruthy()
   expect(router.state.location.pathname).toBe('/cross-projects/gantt')
+})
+
+test('the root error page uses the saved company term', async () => {
+  const terminology = vi
+    .spyOn(getConfiguredApi(), 'getTerminology')
+    .mockResolvedValue({
+      version: 2,
+      ja: { project: '工事' },
+      en: { project: 'Construction', projects: 'Constructions' },
+    })
+  window.history.replaceState(null, '', '/no-such-page')
+  try {
+    render(
+      <AppProviders>
+        <App />
+      </AppProviders>,
+    )
+    await act(() => router.navigate('/no-such-page'))
+    expect(await screen.findByRole('link', { name: '工事一覧へ' })).toBeTruthy()
+  } finally {
+    terminology.mockRestore()
+    applyTerminology(defaultTerminology)
+  }
 })

@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | 共通 | 草案。権限、入出力規約、状態・例外、移行を共通化 | [共通外部設計](common.md) |
 | 画面 | 草案。第12回レビュー要望 UI-01〜UI-18 を反映 | [工程管理ワークスペース](screens/SCR-001-workspace.md)、[画面イメージ・操作仕様](screens/workspace-visual-guide.md)、[レビュー要望の対応](screens/SCR-001-workspace.md#review-coverage) |
-| 帳票 | 草案。サマリー PDF/Excel、工程一覧、版比較 Excel | [プロジェクト・工程出力](reports/RPT-001-project-output.md) |
+| 帳票 | 草案。サマリー PDF/Excel、工程一覧、版比較 Excel | [案件・工程出力](reports/RPT-001-project-output.md) |
 | API | 草案。React SPA から検索、更新、承認、ジョブを操作 | [工程管理 API](apis/API-001-workspace-api.md) |
 | 外部連携 | 草案。Excel、文書、双方向データ連携 | [データ・ファイル連携](integrations/IF-001-data-exchange.md) |
 | バッチ | 草案。大量出力、再計算、通知、定期連携、スナップショット | [バックグラウンド処理](batches/BAT-001-background-jobs.md) |
@@ -35,7 +35,7 @@ PLC 制御、秒単位の機械実績収集、外部システムの正本置換�
 | ID | 名称 | 定義元 | 状態 | 後継 ID |
 | --- | --- | --- | --- | --- |
 | SCR-001 | 工程管理ワークスペース | [定義](screens/SCR-001-workspace.md#SCR-001) | 有効 | — |
-| RPT-001 | プロジェクト・工程出力 | [定義](reports/RPT-001-project-output.md#RPT-001) | 有効 | — |
+| RPT-001 | 案件・工程出力 | [定義](reports/RPT-001-project-output.md#RPT-001) | 有効 | — |
 | API-001 | 工程管理 API | [定義](apis/API-001-workspace-api.md#API-001) | 有効 | — |
 | IF-001 | データ・ファイル連携 | [定義](integrations/IF-001-data-exchange.md#IF-001) | 有効 | — |
 | BAT-001 | バックグラウンド処理 | [定義](batches/BAT-001-background-jobs.md#BAT-001) | 有効 | — |

@@ -1,6 +1,23 @@
 export const namespace = 'admin'
 export const ja = {
   title: 'マスタ・権限管理',
+  terminology: {
+    title: '呼び方',
+    description:
+      '作業のまとまりの呼び方を会社全体で設定します。画面、出力、識別番号の表記（例：{{project}}番号）に反映されます。',
+    ja: '呼び方（日本語）',
+    en: '呼び方（英語・単数）',
+    enPlural: '呼び方（英語・複数）',
+    examples: '入力例：{{examples}}',
+    save: '保存',
+    saved: '呼び方を保存しました。',
+    invalid: '{{count}}文字以内で、波かっこ（{ }）を含めずに入力してください。',
+    conflict:
+      'ほかの管理者が呼び方を「{{ja}}」「{{en}}」に変更しました。入力した呼び方で置き換える場合は、もう一度保存してください。',
+    error: '呼び方を保存できませんでした。',
+    loadError: '呼び方を取得できませんでした。',
+    retry: '再読み込み',
+  },
   category: '設定種別',
   create: '新規作成',
   edit: '編集',
@@ -89,7 +106,7 @@ export const ja = {
   exceptionReason: '理由必須 {{index}}',
   exceptionScopes: {
     roleIds: '対象ロール',
-    projectIds: '対象案件',
+    projectIds: '対象{{project}}',
     processTypeIds: '対象工程種別',
   },
   removeException: '例外を削除 {{index}}',
@@ -238,12 +255,12 @@ export const ja = {
     dependency: '依存関係違反',
     overload: '負荷超過',
     progress: '進捗未更新',
-    milestone: '節目遅延',
+    milestone: 'マイルストーン遅延',
     screen: '画面通知',
     email: 'メール',
     teams: 'Teams',
     webhook: 'Webhook',
-    project: 'プロジェクト',
+    project: '{{project}}',
     process: '工程',
     'shared-folder': '共有フォルダ',
     sftp: 'SFTP',
@@ -263,6 +280,23 @@ export const ja = {
 }
 export const en = {
   title: 'Master data and permissions',
+  terminology: {
+    title: 'Terminology',
+    description:
+      'Set the company-wide name for a unit of work. It is used on screens, in outputs and in identifier labels (for example, {{Project}} number).',
+    ja: 'Name (Japanese)',
+    en: 'Name (English, singular)',
+    enPlural: 'Name (English, plural)',
+    examples: 'Examples: {{examples}}',
+    save: 'Save',
+    saved: 'Terminology saved.',
+    invalid: 'Use {{count}} characters or fewer, without curly braces ({ }).',
+    conflict:
+      'Another administrator changed the terminology to "{{ja}}" and "{{en}}". Save again to replace it with your entry.',
+    error: 'Unable to save the terminology.',
+    loadError: 'Unable to load the terminology.',
+    retry: 'Reload',
+  },
   category: 'Category',
   create: 'Create',
   edit: 'Edit',
@@ -355,7 +389,7 @@ export const en = {
   exceptionReason: 'Reason required {{index}}',
   exceptionScopes: {
     roleIds: 'Roles',
-    projectIds: 'Projects',
+    projectIds: '{{Projects}}',
     processTypeIds: 'Process types',
   },
   removeException: 'Remove configured exception {{index}}',
@@ -510,7 +544,7 @@ export const en = {
     email: 'Email',
     teams: 'Teams',
     webhook: 'Webhook',
-    project: 'Project',
+    project: '{{Project}}',
     process: 'Process',
     'shared-folder': 'Shared folder',
     sftp: 'SFTP',

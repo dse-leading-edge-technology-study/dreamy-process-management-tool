@@ -1,3 +1,5 @@
+import type { Terminology } from '../i18n/terminology'
+
 export type DateOnly = string
 export type Locale = 'ja' | 'en'
 export type LocalizedName = { ja: string; en: string }
@@ -694,6 +696,7 @@ export interface Session {
   authenticated: boolean
   user: User | null
 }
+export type { Terminology }
 export interface Preferences {
   version: number
   locale: Locale
@@ -1097,6 +1100,8 @@ export interface WorkspaceApi {
     idempotencyKey: string
   }): Promise<Change>
   savePreferences(input: Preferences): Promise<Preferences>
+  getTerminology(signal?: AbortSignal): Promise<Terminology>
+  saveTerminology(input: Terminology): Promise<Terminology>
   getSession(signal?: AbortSignal): Promise<Session>
   signIn(): Promise<Session>
   signOut(): Promise<void>

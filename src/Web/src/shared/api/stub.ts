@@ -47,10 +47,12 @@ import type {
   Version,
   Master,
   Resource,
+  Terminology,
 } from './types'
 import { ApiError, problem } from './errors'
 import { WorkspaceDatabase, touch } from './database'
 import { syntheticUser } from './seed'
+import { defaultTerminology, terminologyLimit } from '../i18n/terminology'
 import { basicRoleDefinitions, masterDefinitions } from './catalog'
 import {
   validateMasterCollections,
@@ -472,6 +474,7 @@ class PersistentWorkspaceApi implements StubApi {
       { code: 'active', names: { ja: '進行中', en: 'Active' } },
       { code: 'completed', names: { ja: '完了', en: 'Completed' } },
     ]
+    const terms = await this.terminology()
     const descriptors: [
       string,
       string,
@@ -480,8 +483,20 @@ class PersistentWorkspaceApi implements StubApi {
       boolean,
     ][] = [
       ['id', 'ID', 'ID', 'text', false],
-      ['code', '案件コード', 'Project code', 'text', true],
-      ['name', '案件名', 'Project name', 'text', true],
+      [
+        'code',
+        `${terms.ja.project}番号`,
+        `${terms.en.project} number`,
+        'text',
+        true,
+      ],
+      [
+        'name',
+        `${terms.ja.project}名`,
+        `${terms.en.project} name`,
+        'text',
+        true,
+      ],
       ['description', '説明', 'Description', 'text', false],
       ['ownerId', '責任者', 'Owner', 'select', true],
       ['department', '部署', 'Department', 'text', false],
@@ -4230,6 +4245,46 @@ class PersistentWorkspaceApi implements StubApi {
       return preferences
     })
   }
+  private async terminology(): Promise<Terminology> {
+    return structuredClone(
+      ((await this.db.metadata.get('terminology'))?.value as
+        Terminology | undefined) ?? defaultTerminology,
+    )
+  }
+  async getTerminology(signal?: AbortSignal): Promise<Terminology> {
+    await this.gate(signal)
+    return this.terminology()
+  }
+  async saveTerminology(input: Terminology) {
+    await this.gate(undefined, true)
+    if (!this.user().roles.includes('admin'))
+      throw problem(403, 'admin-required')
+    return this.write(async () => {
+      const previous = await this.terminology()
+      if (input.version !== previous.version)
+        throw problem(412, 'version-conflict')
+      const term = (value: unknown) => {
+        const text = typeof value === 'string' ? value.trim() : ''
+        if (
+          !text ||
+          [...text].length > terminologyLimit ||
+          /[{}\p{Cc}]/u.test(text)
+        )
+          throw problem(422, 'invalid-terminology')
+        return text
+      }
+      const terminology: Terminology = {
+        version: previous.version + 1,
+        ja: { project: term(input.ja?.project) },
+        en: {
+          project: term(input.en?.project),
+          projects: term(input.en?.projects),
+        },
+      }
+      await this.db.metadata.put({ key: 'terminology', value: terminology })
+      return terminology
+    })
+  }
   async getSession(signal?: AbortSignal): Promise<Session> {
     await this.ready
     signal?.throwIfAborted()
@@ -5210,7 +5265,7 @@ class PersistentWorkspaceApi implements StubApi {
           !master.deletedAt,
       )
       .flatMap((master) => master.exceptions ?? [])[0]
-    return masterDefinitions()
+    return masterDefinitions(await this.terminology())
       .map((definition) => ({
         ...definition,
         capabilities: this.masterCapabilities(definition.kind),

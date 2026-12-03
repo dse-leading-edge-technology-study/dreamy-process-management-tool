@@ -6,6 +6,7 @@ import type {
   User,
 } from './types'
 import { masterDefinitions } from './catalog'
+export { defaultTerminology } from '../i18n/terminology'
 
 export const syntheticUser: User = {
   id: 'user-local',

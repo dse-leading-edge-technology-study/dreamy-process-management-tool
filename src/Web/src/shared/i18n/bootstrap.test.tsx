@@ -4,7 +4,7 @@ import { AppProviders } from '../../app/AppProviders'
 import { i18n, useTranslation } from './index'
 
 const namespaces = [
-  ['projects', 'プロジェクト', 'Projects'],
+  ['projects', '案件一覧', 'Projects'],
   ['summary', 'サマリー', 'Summary'],
   ['myWork', '自分の作業', 'My work'],
   ['settings', '個人設定', 'Settings'],

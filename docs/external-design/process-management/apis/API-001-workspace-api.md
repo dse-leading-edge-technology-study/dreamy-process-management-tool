@@ -22,7 +22,8 @@ SPA 向け HTTP 契約を示す。外部公開アダプタは [連携設計](../
 | --- | --- | --- |
 | 案件・工程・WBS | `GET /projects`, `GET /projects/{p}/summary`, `GET /projects/{p}/wbs`, `POST /projects/{p}/process-search`, `GET/PATCH /projects/{p}/processes/{id}` | 型付きフィルタ、ソート、カーソル、必要列。更新は版トークン必須。工程追加・削除・復元は対象リソースまたはコマンドとして提供。 |
 | 表示設定・地域 | `GET/PUT /me/preferences`, `GET/POST /me/views`, `PATCH /me/views/{id}` | 利用者自身の表示設定・ビュー。所有者やゲスト範囲をリクエストで上書きできない。 |
-| 計画・負荷 | `GET /projects/{p}/gantt`, `GET /projects/{p}/capacity` | 表示期間、粒度、対象・階層、基準版。結果は対象行、関連情報、計算・更新時点、カーソル。 |
+| 呼び方 | `GET /terminology`, `PUT /admin/terminology` | 会社全体の呼び方（`ja.project`、`en.project`、`en.projects`）と `version`。取得は認証済みの全利用者、更新は管理者だけ（それ以外は `403`）。更新は取得した版を `If-Match` に渡し、不一致は `412`。値の検証は FNC-011 の BR-021 に従い、違反は `422`（`invalid-terminology`）。 |
+| 計画・負荷 | `GET /projects/{p}/gantt`, `GET /projects/{p}/capacity` | 表示期間、表示単位、対象・階層、基準版。結果は対象行、関連情報、計算・更新時点、カーソル。 |
 | 候補・承認 | `POST /projects/{p}/change-previews`, `POST /projects/{p}/change-sets`, `POST /change-sets/{id}/decisions` | 操作種別・基準版を指定し、差分・警告・除外を受け取る。確定または申請にプレビュー ID を渡す。承認／差し戻しは理由と対象版を送る。 |
 | 警告・版・管理 | `GET /alerts`, `POST /alerts/{id}/transitions`, `GET /projects/{p}/versions`, `POST /projects/{p}/version-comparisons`, `/admin/...` | 警告一覧と更新、任意 2 版の差分、設定種別ごとの取得・編集・公開申請。 |
 | Excel・文書・連携管理 | `POST /imports`, `POST /exports`, `GET /jobs/{id}`, `POST /jobs/{id}/retries`, `POST /projects/{p}/attachments`, `GET /attachments/{id}/content`, `/admin/integrations/...` | 取込、出力、再処理、添付、連携定義。非同期開始は `202` と状態 URL、ダウンロードは対象を再認可し検査済みだけ返す。 |

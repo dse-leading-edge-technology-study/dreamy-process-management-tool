@@ -1,10 +1,11 @@
 import 'fake-indexeddb/auto'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createStubApi } from './stub'
+import { masterDefinitions } from './catalog'
 import { WorkspaceDatabase } from './database'
 import Dexie from 'dexie'
 import { defaultPreferences, resourceNames, seedData } from './seed'
-import type { AttributeValue, CreateInput } from './types'
+import type { AttributeValue, CreateInput, MasterDefinition } from './types'
 
 const clients: ReturnType<typeof createStubApi>[] = []
 function client(name = crypto.randomUUID()) {
@@ -464,6 +465,69 @@ describe('configured WBS and generation behavior', () => {
     await expect(
       api.savePreferences({ ...saved, timeFormat: 'invalid' as 'HH:mm' }),
     ).rejects.toMatchObject({ problem: { status: 422 } })
+  })
+  it('keeps an acronym term capitalized in built-in master labels', () => {
+    const role = masterDefinitions({
+      version: 1,
+      ja: { project: 'EPIC' },
+      en: { project: 'EPIC', projects: 'EPICs' },
+    }).find((definition) => definition.kind === 'role')
+    expect(
+      role?.fields.find((field) => field.id === 'projectIds')?.names.en,
+    ).toBe('Shared EPICs')
+  })
+  it('stores one company terminology that only administrators can change', async () => {
+    const api = client()
+    const initial = await api.getTerminology()
+    expect(initial).toMatchObject({
+      ja: { project: '案件' },
+      en: { project: 'Project', projects: 'Projects' },
+    })
+    expect(
+      (await api.getProjectMetadata('project-1')).fields.find(
+        (field) => field.id === 'code',
+      )?.names,
+    ).toEqual({ ja: '案件番号', en: 'Project number' })
+    const saved = await api.saveTerminology({
+      ...initial,
+      ja: { project: ' 工事 ' },
+      en: { project: 'Construction', projects: 'Constructions' },
+    })
+    expect(saved).toMatchObject({
+      version: initial.version + 1,
+      ja: { project: '工事' },
+    })
+    expect(
+      (await api.getProjectMetadata('project-1')).fields.find(
+        (field) => field.id === 'name',
+      )?.names,
+    ).toEqual({ ja: '工事名', en: 'Construction name' })
+    const builtInLabel = (definitions: MasterDefinition[], kind: string) =>
+      definitions
+        .find((definition) => definition.kind === kind)
+        ?.fields.find((field) => ['projectId', 'projectIds'].includes(field.id))
+        ?.names
+    const definitions = await api.getMasterDefinitions()
+    expect(builtInLabel(definitions, 'scope')).toEqual({
+      ja: '工事',
+      en: 'Construction',
+    })
+    expect(builtInLabel(definitions, 'role')).toEqual({
+      ja: '共有工事',
+      en: 'Shared constructions',
+    })
+    await expect(api.saveTerminology(initial)).rejects.toMatchObject({
+      problem: { status: 412 },
+    })
+    for (const ja of ['', '{{x}}', 'あ'.repeat(21)])
+      await expect(
+        api.saveTerminology({ ...saved, ja: { project: ja } }),
+      ).rejects.toMatchObject({ problem: { status: 422 } })
+    api.setScenario({ roles: ['employee'] })
+    expect((await api.getTerminology()).ja.project).toBe('工事')
+    await expect(api.saveTerminology(saved)).rejects.toMatchObject({
+      problem: { status: 403 },
+    })
   })
   it('exposes effective generation rules and requires overwrite choice only on regeneration', async () => {
     const api = client()

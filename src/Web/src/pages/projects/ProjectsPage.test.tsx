@@ -87,10 +87,10 @@ describe('project list controls', () => {
     const project = await api.get('projects', 'project-1')
     await screen.findByRole('link', { name: project.names.ja })
     await userEvent.click(
-      await screen.findByRole('button', { name: 'プロジェクトを追加' }),
+      await screen.findByRole('button', { name: '案件を追加' }),
     )
     const name = await screen.findByRole('textbox', { name: '案件名' })
-    expect(screen.getByLabelText('プロジェクト ID')).toHaveAttribute('readonly')
+    expect(screen.getByLabelText('案件 ID')).toHaveAttribute('readonly')
     await userEvent.type(name, '新しい計画')
     await userEvent.type(
       screen.getByRole('textbox', { name: '案件番号' }),
@@ -164,17 +164,13 @@ describe('project list controls', () => {
     setup('/projects', api)
     const project = await api.get('projects', 'project-1')
     await screen.findByRole('link', { name: project.names.ja })
-    expect(
-      screen.getByRole('button', { name: 'プロジェクトを追加' }),
-    ).toBeDisabled()
+    expect(screen.getByRole('button', { name: '案件を追加' })).toBeDisabled()
     expect(
       screen.getByRole('button', {
         name: `${project.names.ja}の基本情報を編集`,
       }),
     ).toBeDisabled()
-    await userEvent.click(
-      screen.getByRole('button', { name: 'プロジェクトを追加' }),
-    )
+    await userEvent.click(screen.getByRole('button', { name: '案件を追加' }))
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
   it('edits documented project basics and preserves related order and production numbers', async () => {
@@ -187,10 +183,10 @@ describe('project list controls', () => {
       }),
     )
     await screen.findByRole('dialog', { name: '基本情報を編集' })
-    expect(
-      await screen.findByRole('textbox', { name: 'プロジェクト ID' }),
-    ).toHaveValue(project.id)
-    expect(screen.getByLabelText('プロジェクト ID')).toHaveAttribute('readonly')
+    expect(await screen.findByRole('textbox', { name: '案件 ID' })).toHaveValue(
+      project.id,
+    )
+    expect(screen.getByLabelText('案件 ID')).toHaveAttribute('readonly')
     await userEvent.clear(screen.getByRole('textbox', { name: '案件名' }))
     await userEvent.type(
       screen.getByRole('textbox', { name: '案件名' }),

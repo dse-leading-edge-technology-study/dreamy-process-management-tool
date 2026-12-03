@@ -1,4 +1,4 @@
-import { useContext } from 'react'
+import { useContext, useEffect, useReducer, useRef } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type {
   CreateInput,
@@ -6,6 +6,7 @@ import type {
   Preferences,
   ResourceMap,
   ResourceName,
+  Terminology,
   UpdateInput,
   WorkspaceApi,
 } from './types'
@@ -119,6 +120,65 @@ export function useSavePreferences() {
     mutationFn: (input: Preferences) => api.savePreferences(input),
     onSuccess: (preferences) =>
       client.setQueryData(['preferences'], preferences),
+    retry: false,
+  })
+}
+const terminologyRefreshMs = 5 * 60_000
+const terminologyQuery = (api: ReturnType<typeof useApi>) => ({
+  queryKey: ['terminology'],
+  queryFn: ({ signal }: { signal: AbortSignal }) => api.getTerminology(signal),
+  staleTime: terminologyRefreshMs,
+})
+export function useTerminology() {
+  return useQuery(terminologyQuery(useApi()))
+}
+/**
+ * Keeps the company term current for this tab: polls for changes saved in
+ * other tabs or by other administrators, applies them, and refetches the
+ * server-provided labels (such as field names) that embed the term.
+ */
+export function useTerminologySync(apply: (terminology: Terminology) => void) {
+  const client = useQueryClient()
+  // Sign-in and sign-out clear the cache, which detaches this long-lived
+  // observer; re-rendering attaches it to a fresh query that fetches again.
+  const [, reattach] = useReducer((count: number) => count + 1, 0)
+  useEffect(
+    () =>
+      client.getQueryCache().subscribe((event) => {
+        if (
+          event.type === 'removed' &&
+          event.query.queryKey[0] === 'terminology'
+        )
+          reattach()
+      }),
+    [client],
+  )
+  const { data } = useQuery({
+    ...terminologyQuery(useApi()),
+    refetchInterval: terminologyRefreshMs,
+  })
+  const applied = useRef<number | undefined>(undefined)
+  useEffect(() => {
+    if (!data) return
+    apply(data)
+    if (applied.current !== undefined && applied.current !== data.version)
+      void client.invalidateQueries({
+        predicate: (query) => query.queryKey[0] !== 'terminology',
+      })
+    applied.current = data.version
+  }, [apply, client, data])
+}
+export function useSaveTerminology() {
+  const api = useApi(),
+    client = useQueryClient()
+  return useMutation({
+    mutationFn: (input: Terminology) => api.saveTerminology(input),
+    // useTerminologySync refreshes the labels that embed the term. Cancel
+    // in-flight fetches first so an older response cannot replace the save.
+    onSuccess: async (terminology) => {
+      await client.cancelQueries({ queryKey: ['terminology'] })
+      client.setQueryData(['terminology'], terminology)
+    },
     retry: false,
   })
 }
