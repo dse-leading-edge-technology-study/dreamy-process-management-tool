@@ -37,7 +37,7 @@ describe('Timeline', () => {
     )
     const overlay = container.querySelector(`.${styles.featureOverlay}`)
     expect(overlay).not.toBeNull()
-    expect(getComputedStyle(overlay!).overflow).toBe('hidden')
+    expect((overlay as HTMLElement).style.overflow).toBe('hidden')
   })
   it.each(['day', 'week', 'month'] as const)(
     'shows only the complete task name on the bar at %s scale',

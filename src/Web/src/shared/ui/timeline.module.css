@@ -95,6 +95,7 @@
 .featureOverlay {
   position: absolute;
   inset-block: 0;
+  overflow: hidden;
   pointer-events: none;
   z-index: 4;
 }
