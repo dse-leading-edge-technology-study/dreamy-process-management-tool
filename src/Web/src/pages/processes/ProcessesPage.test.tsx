@@ -69,7 +69,7 @@ describe('integrated process workspace', () => {
     await user.click(summary)
     await user.click(screen.getByRole('button', { name: 'Side by side' }))
     expect(menu).not.toHaveAttribute('open')
-    expect(screen.getByRole('region', { name: 'Process list' })).toBeVisible()
+    expect(await screen.findByRole('region', { name: 'Process list' })).toBeVisible()
   })
 
   it('leaves navigation to versions, generation and jobs to the shell', async () => {
