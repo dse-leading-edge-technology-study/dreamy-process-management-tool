@@ -10,7 +10,7 @@ import {
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
-import { ApiProvider } from '../../shared/api'
+import { ApiProvider, type ListFilters } from '../../shared/api'
 import { createStubApi } from '../../shared/api/stub'
 import { i18n, registerNamespace } from '../../shared/i18n'
 import ProcessesPage from './ProcessesPage'
@@ -18,6 +18,9 @@ import { processes } from './messages'
 import { processDetail } from '../process-detail/messages'
 
 let api: ReturnType<typeof createStubApi>
+const isHierarchyLookup = (filters?: ListFilters) =>
+  filters?.conditions?.some((condition) => condition.field === 'parentId') ??
+  false
 beforeEach(async () => {
   api = createStubApi({ databaseName: crypto.randomUUID() })
   registerNamespace('processes', processes)
@@ -101,7 +104,7 @@ describe('integrated process workspace', () => {
       .mockImplementation(async (resource, filters, signal) => {
         if (
           resource === 'processes' &&
-          (filters?.limit === 200 || filters?.parentId)
+          (filters?.limit === 200 || filters?.parentId || isHierarchyLookup(filters))
         )
           await gate
         return listProcesses(resource, filters, signal)
@@ -127,8 +130,8 @@ describe('integrated process workspace', () => {
         listSpy.mock.calls.some(
           ([resource, filters]) =>
             resource === 'processes' &&
-            filters?.parentId === parent.id &&
-            filters.limit === 1,
+            isHierarchyLookup(filters) &&
+            filters?.conditions?.some((condition) => condition.value === parent.id),
         ),
       ).toBe(true)
     } finally {
@@ -152,7 +155,7 @@ describe('integrated process workspace', () => {
       listSpy.mock.calls.some(
         ([resource, filters]) =>
           resource === 'processes' &&
-          (filters?.limit === 200 || filters?.parentId),
+          (filters?.limit === 200 || filters?.parentId || isHierarchyLookup(filters)),
       ),
     ).toBe(false)
   })
@@ -162,7 +165,7 @@ describe('integrated process workspace', () => {
     const listProcesses = api.list.bind(api)
     let fail = true
     vi.spyOn(api, 'list').mockImplementation((resource, filters, signal) => {
-      if (resource === 'processes' && filters?.parentId === parent.id && fail) {
+      if (resource === 'processes' && (filters?.parentId === parent.id || isHierarchyLookup(filters)) && fail) {
         fail = false
         return Promise.reject(new Error('lookup failed'))
       }
@@ -181,6 +184,34 @@ describe('integrated process workspace', () => {
         'true',
       ),
     )
+  })
+
+  it('batches child checks for multiple rows and follows hierarchy pages', async () => {
+    const parent = await api.get('processes', 'process-1-1')
+    const listProcesses = api.list.bind(api)
+    const listSpy = vi.spyOn(api, 'list').mockImplementation((resource, filters, signal) =>
+      listProcesses(
+        resource,
+        resource === 'processes' && isHierarchyLookup(filters)
+          ? { ...filters, limit: 1 }
+          : filters,
+        signal,
+      ),
+    )
+    setup()
+    const list = within(await screen.findByRole('region', { name: 'Process list' }))
+    await waitFor(() => expect(list.getByRole('button', { name: parent.code })).toHaveAttribute('data-parent', 'true'))
+    await waitFor(() => expect(listSpy.mock.calls.some(([resource, filters]) =>
+      resource === 'processes' && isHierarchyLookup(filters) && Boolean(filters?.cursor),
+    )).toBe(true))
+    const batch = listSpy.mock.calls.find(([resource, filters]) =>
+      resource === 'processes' && isHierarchyLookup(filters),
+    )?.[1]
+    expect(batch?.conditions).toHaveLength(5)
+    expect(batch?.conjunction).toBe('or')
+    expect(listSpy.mock.calls.some(([resource, filters]) =>
+      resource === 'processes' && Boolean(filters?.parentId),
+    )).toBe(false)
   })
 
   it('leaves navigation to versions, generation and jobs to the shell', async () => {
