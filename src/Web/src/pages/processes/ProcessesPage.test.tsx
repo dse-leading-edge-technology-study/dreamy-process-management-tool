@@ -16,6 +16,7 @@ import { i18n, registerNamespace } from '../../shared/i18n'
 import ProcessesPage from './ProcessesPage'
 import { processes } from './messages'
 import { processDetail } from '../process-detail/messages'
+import { ProjectHeaderActionsContext } from '../../shared/ui/projectHeaderContext'
 
 let api: ReturnType<typeof createStubApi>
 const isHierarchyLookup = (filters?: ListFilters) =>
@@ -31,7 +32,7 @@ afterEach(async () => {
   cleanup()
   await api.dispose()
 })
-function setup(path = '/projects/project-1/processes') {
+function setup(path = '/projects/project-1/processes', actions?: HTMLElement) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
@@ -39,11 +40,16 @@ function setup(path = '/projects/project-1/processes') {
     <QueryClientProvider client={client}>
       <ApiProvider api={api}>
         <MemoryRouter initialEntries={[path]}>
-          <Routes>
-            <Route path="/projects/:id/processes" element={<ProcessesPage />} />
-            <Route path="/projects/:id/gantt" element={<ProcessesPage />} />
-            <Route path="/cross-projects/gantt" element={<ProcessesPage />} />
-          </Routes>
+          <ProjectHeaderActionsContext.Provider value={actions ?? null}>
+            <Routes>
+              <Route
+                path="/projects/:id/processes"
+                element={<ProcessesPage />}
+              />
+              <Route path="/projects/:id/gantt" element={<ProcessesPage />} />
+              <Route path="/cross-projects/gantt" element={<ProcessesPage />} />
+            </Routes>
+          </ProjectHeaderActionsContext.Provider>
         </MemoryRouter>
       </ApiProvider>
     </QueryClientProvider>,
@@ -51,6 +57,18 @@ function setup(path = '/projects/project-1/processes') {
 }
 
 describe('integrated process workspace', () => {
+  it('places the new process action in the project header', async () => {
+    const actions = document.createElement('div')
+    document.body.append(actions)
+    try {
+      setup('/projects/project-1/processes', actions)
+      const button = await screen.findByRole('button', { name: 'New process' })
+      expect(actions).toContainElement(button)
+    } finally {
+      actions.remove()
+    }
+  })
+
   it('distinguishes parent process labels from leaf task labels', async () => {
     const parent = await api.get('processes', 'process-1-1')
     const leaf = await api.get('processes', 'process-1-2')

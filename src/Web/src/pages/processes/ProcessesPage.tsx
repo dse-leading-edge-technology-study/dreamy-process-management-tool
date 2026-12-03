@@ -977,8 +977,22 @@ export default function ProcessesPage() {
   const contextDeletable =
     !cross &&
     (contextProcess?.permissions?.canDelete ?? metadata.data?.canDelete)
+  const newProcessAction = (
+    <Button
+      variant="primary"
+      disabled={!canCreate}
+      disabledReason={t(
+        `common:disabledReasons.${cross ? 'readOnly' : 'permission'}`,
+      )}
+      onClick={() => setCreating(true)}
+    >
+      {t('new')}
+    </Button>
+  )
   return (
-    <div className={styles.workspace}>
+    <div
+      className={`${styles.workspace} ${cross ? '' : styles.projectWorkspace}`}
+    >
       <PageHeader
         title={t('title')}
         subtitle={
@@ -993,6 +1007,7 @@ export default function ProcessesPage() {
         }
         actions={
           <>
+            {!cross && newProcessAction}
             {cross && primaryProject && (
               <>
                 <Link to={`/projects/${primaryProject}/versions`}>
@@ -1011,16 +1026,7 @@ export default function ProcessesPage() {
       />
       <div className={styles.controls}>
         <Toolbar>
-          <Button
-            variant="primary"
-            disabled={!canCreate}
-            disabledReason={t(
-              `common:disabledReasons.${cross ? 'readOnly' : 'permission'}`,
-            )}
-            onClick={() => setCreating(true)}
-          >
-            {t('new')}
-          </Button>
+          {cross && newProcessAction}
           <Button
             ref={fallbackFocus}
             onClick={() => dispatch({ type: 'drawer', open: true })}
