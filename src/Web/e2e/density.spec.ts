@@ -19,8 +19,12 @@ test('project chrome stays within 120px without a sticky toolbar', async ({
 }) => {
   await page.setViewportSize({ width: 1440, height: 749 })
   await page.goto('/projects/project-1/processes')
-  const projectNav = page.getByRole('navigation', { name: '案件ナビゲーション' })
-  await expect(projectNav.getByRole('link', { name: '工程一覧・ガント' })).toBeVisible()
+  const projectNav = page.getByRole('navigation', {
+    name: '案件ナビゲーション',
+  })
+  await expect(
+    projectNav.getByRole('link', { name: '工程一覧・ガント' }),
+  ).toBeVisible()
   const toolbar = page
     .getByRole('button', { name: '検索・表示設定' })
     .locator('xpath=ancestor::div[contains(@class, "controls")]')
@@ -41,12 +45,16 @@ test('project chrome stays within 120px without a sticky toolbar', async ({
   }
 })
 
-test('compact Gantt density shows twelve rows at 1440x700', async ({ page }) => {
+test('compact Gantt density shows twelve rows at 1440x700', async ({
+  page,
+}) => {
   const folder = screenshotFolder('gantt-density')
   await mkdir(folder, { recursive: true })
   await page.setViewportSize({ width: 1440, height: 700 })
   await page.goto('/projects/project-4/gantt?from=2026-11-01&to=2026-11-30')
-  await expect(page.getByRole('heading', { name: '工程一覧・ガント' })).toBeVisible()
+  await expect(
+    page.getByRole('heading', { name: '工程一覧・ガント' }),
+  ).toBeVisible()
   await expect(
     page.locator('[class*="viewport"] [data-selected]').first(),
   ).toBeVisible()

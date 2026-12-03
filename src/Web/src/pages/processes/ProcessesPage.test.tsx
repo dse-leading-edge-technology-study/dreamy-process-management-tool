@@ -10,7 +10,7 @@ import { i18n, registerNamespace } from '../../shared/i18n'
 import ProcessesPage from './ProcessesPage'
 import { processes } from './messages'
 import { processDetail } from '../process-detail/messages'
-import { ProjectHeaderActionsContext } from '../../shared/ui/Primitives'
+import { ProjectHeaderActionsContext } from '../../shared/ui/projectHeaderContext'
 
 let api: ReturnType<typeof createStubApi>
 beforeEach(async () => {
@@ -33,7 +33,10 @@ function setup(path = '/projects/project-1/processes', actions?: HTMLElement) {
         <MemoryRouter initialEntries={[path]}>
           <ProjectHeaderActionsContext.Provider value={actions ?? null}>
             <Routes>
-              <Route path="/projects/:id/processes" element={<ProcessesPage />} />
+              <Route
+                path="/projects/:id/processes"
+                element={<ProcessesPage />}
+              />
               <Route path="/projects/:id/gantt" element={<ProcessesPage />} />
               <Route path="/cross-projects/gantt" element={<ProcessesPage />} />
             </Routes>

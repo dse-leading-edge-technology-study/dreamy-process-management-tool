@@ -29,7 +29,7 @@ import {
 } from '../shared/api'
 import { useTheme } from '../shared/hooks'
 import { ErrorState, IconButton, SelectField } from '../shared/ui'
-import { ProjectHeaderActionsContext } from '../shared/ui/Primitives'
+import { ProjectHeaderActionsContext } from '../shared/ui/projectHeaderContext'
 import styles from './layout.module.css'
 
 const navigation = [
@@ -70,20 +70,24 @@ function ProjectNavigation({
     ? location.pathname.slice(base.length)
     : ''
   const processPage = suffix === '/gantt' || suffix.startsWith('/processes')
-  const currentKey = suffix === '/processes/new'
-    ? 'processCreate'
-    : suffix.startsWith('/processes/')
-      ? 'processDetail'
-      : processPage
-        ? 'processWorkspace'
-        : location.pathname === '/jobs'
-          ? 'jobs'
-          : (projectNavigation.find(([path]) => path === suffix)?.[1] ?? 'overview')
+  const currentKey =
+    suffix === '/processes/new'
+      ? 'processCreate'
+      : suffix.startsWith('/processes/')
+        ? 'processDetail'
+        : processPage
+          ? 'processWorkspace'
+          : location.pathname === '/jobs'
+            ? 'jobs'
+            : (projectNavigation.find(([path]) => path === suffix)?.[1] ??
+              'overview')
   const name = project.isError
     ? undefined
     : (projectName ?? (project.data?.names[locale] || project.data?.names.ja))
   return (
-    <div className={`${styles.projectNav} ${actionsRef ? styles.compactProjectNav : ''}`}>
+    <div
+      className={`${styles.projectNav} ${actionsRef ? styles.compactProjectNav : ''}`}
+    >
       <nav className={styles.breadcrumb} aria-label={t('breadcrumb')}>
         <Link to="/projects">{t('projects')}</Link>
         <span aria-hidden="true">›</span>
@@ -126,9 +130,13 @@ function ProjectNavigation({
               }}
             />
           )}
-        {actionsRef && (!project.data || !projects.data || project.isError || projects.isError) && (
-          <span>{name ?? t(project.isError ? 'error' : 'loading')}</span>
-        )}
+        {actionsRef &&
+          (!project.data ||
+            !projects.data ||
+            project.isError ||
+            projects.isError) && (
+            <span>{name ?? t(project.isError ? 'error' : 'loading')}</span>
+          )}
       </nav>
       {(project.isError || projects.isError) && (
         <ErrorState
@@ -208,7 +216,9 @@ export function AppLayout({
       ? new URLSearchParams(location.search).get('projectId')
       : null)
   const [collapsed, setCollapsed] = useState(false)
-  const [projectActions, setProjectActions] = useState<HTMLDivElement | null>(null)
+  const [projectActions, setProjectActions] = useState<HTMLDivElement | null>(
+    null,
+  )
   const compactProjectHeader =
     Boolean(projectId) &&
     location.pathname !== '/jobs' &&
@@ -283,7 +293,9 @@ export function AppLayout({
           />
         )}
         <main id="main-content" className={styles.main} tabIndex={-1}>
-          <ProjectHeaderActionsContext.Provider value={compactProjectHeader ? projectActions : null}>
+          <ProjectHeaderActionsContext.Provider
+            value={compactProjectHeader ? projectActions : null}
+          >
             <Outlet key={params.id ?? params.projectId ?? 'workspace'} />
           </ProjectHeaderActionsContext.Provider>
         </main>

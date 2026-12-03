@@ -78,10 +78,9 @@ describe('workspace shell', () => {
       </AppProviders>,
     )
     const breadcrumb = screen.getByRole('navigation', { name: 'パンくず' })
-    expect(within(breadcrumb).getByRole('link', { name: '案件一覧' })).toHaveAttribute(
-      'href',
-      '/projects',
-    )
+    expect(
+      within(breadcrumb).getByRole('link', { name: '案件一覧' }),
+    ).toHaveAttribute('href', '/projects')
     expect(breadcrumb).not.toHaveTextContent('WBS・簡易計画')
     const projectNavigation = screen.getByRole('navigation', {
       name: '案件ナビゲーション',
@@ -92,7 +91,9 @@ describe('workspace shell', () => {
     expect(screen.getByRole('heading', { name: 'WBS・簡易計画' })).toHaveClass(
       /visuallyHidden/,
     )
-    expect(screen.queryByText('東工場', { selector: 'div' })).not.toBeInTheDocument()
+    expect(
+      screen.queryByText('東工場', { selector: 'div' }),
+    ).not.toBeInTheDocument()
   })
 
   it('applies the saved display density to the document root', () => {
