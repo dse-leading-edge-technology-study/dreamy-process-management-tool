@@ -384,24 +384,28 @@ export default function ProcessesPage() {
       queryKey: ['workspace', 'processes', 'parent-batch', projectIds, ids],
       queryFn: async ({ signal }: { signal: AbortSignal }) => {
         const found = new Set<string>()
+        const remaining = new Set(ids)
         const scope = cross ? { projectIds } : { projectId: primaryProject }
-        const conditions = ids.map((id) => ({
-          field: 'parentId',
-          operator: 'eq' as const,
-          value: id,
-        }))
-        let cursor: string | undefined
-        do {
+        while (remaining.size) {
+          const conditions = [...remaining].map((id) => ({
+            field: 'parentId',
+            operator: 'eq' as const,
+            value: id,
+          }))
           const page = await api.list(
             'processes',
-            { ...scope, conditions, conjunction: 'or', limit: 200, cursor },
+            { ...scope, conditions, conjunction: 'or', limit: 1 },
             signal,
           )
-          for (const child of page.items) {
-            if (child.parentId) found.add(child.parentId)
+          if (page.items.length > 1 || (!page.items.length && page.nextCursor))
+            throw new Error('Invalid parent hierarchy response')
+          if (!page.items.length) break
+          const parentId = page.items[0].parentId
+          if (!parentId || !remaining.delete(parentId)) {
+            throw new Error('Invalid parent hierarchy response')
           }
-          cursor = page.nextCursor ?? undefined
-        } while (cursor && found.size < ids.length)
+          found.add(parentId)
+        }
         return [...found]
       },
     })),
