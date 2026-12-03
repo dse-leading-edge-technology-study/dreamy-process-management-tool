@@ -97,7 +97,7 @@
   inset-block: 0;
   overflow: hidden;
   pointer-events: none;
-  z-index: 4;
+  z-index: 2;
 }
 .row {
   position: absolute;
