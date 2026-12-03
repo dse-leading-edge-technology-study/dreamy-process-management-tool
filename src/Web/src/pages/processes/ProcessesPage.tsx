@@ -901,7 +901,9 @@ export default function ProcessesPage() {
     </Button>
   )
   return (
-    <div className={styles.workspace}>
+    <div
+      className={`${styles.workspace} ${cross ? '' : styles.projectWorkspace}`}
+    >
       <PageHeader
         title={t('title')}
         subtitle={
