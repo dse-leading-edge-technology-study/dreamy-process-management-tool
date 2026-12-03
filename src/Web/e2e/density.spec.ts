@@ -14,6 +14,33 @@ function screenshotFolder(name: string) {
   )
 }
 
+test('project chrome stays within 120px without a sticky toolbar', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 749 })
+  await page.goto('/projects/project-1/processes')
+  const projectNav = page.getByRole('navigation', { name: '案件ナビゲーション' })
+  await expect(projectNav.getByRole('link', { name: '工程一覧・ガント' })).toBeVisible()
+  const toolbar = page
+    .getByRole('button', { name: '検索・表示設定' })
+    .locator('xpath=ancestor::div[contains(@class, "controls")]')
+  await expect(toolbar).toHaveCSS('position', 'static')
+  for (const density of ['compact', 'standard']) {
+    const height = await page.evaluate((value) => {
+      document.documentElement.dataset.density = value
+      const appHeader = document.querySelector('header')!
+      const projectHeader = document.querySelector<HTMLElement>(
+        '[class*="compactProjectNav"]',
+      )!
+      return (
+        appHeader.getBoundingClientRect().height +
+        projectHeader.getBoundingClientRect().height
+      )
+    }, density)
+    expect(height).toBeLessThanOrEqual(120)
+  }
+})
+
 test('compact Gantt density shows twelve rows at 1440x700', async ({ page }) => {
   const folder = screenshotFolder('gantt-density')
   await mkdir(folder, { recursive: true })
