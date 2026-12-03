@@ -129,6 +129,27 @@ describe('integrated process workspace', () => {
     )).toBe(false)
   })
 
+  it('keeps results visible and allows retry when a parent lookup fails', async () => {
+    const parent = await api.get('processes', 'process-1-1')
+    const listProcesses = api.list.bind(api)
+    let fail = true
+    vi.spyOn(api, 'list').mockImplementation((resource, filters, signal) => {
+      if (resource === 'processes' && filters?.parentId === parent.id && fail) {
+        fail = false
+        return Promise.reject(new Error('lookup failed'))
+      }
+      return listProcesses(resource, filters, signal)
+    })
+    setup(`/projects/project-1/processes?q=${encodeURIComponent(parent.name)}`)
+    expect(await screen.findByText('Unable to determine parent processes')).toBeVisible()
+    const list = within(screen.getByRole('region', { name: 'Process list' }))
+    expect(list.getByRole('button', { name: parent.code })).toBeVisible()
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await waitFor(() =>
+      expect(list.getByRole('button', { name: parent.code })).toHaveAttribute('data-parent', 'true'),
+    )
+  })
+
   it('leaves navigation to versions, generation and jobs to the shell', async () => {
     setup('/projects/project-1/gantt')
     await screen.findByLabelText('Display start')
