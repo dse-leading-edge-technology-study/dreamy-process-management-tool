@@ -682,7 +682,7 @@ export function Timeline({
           {renderOverlay && (
             <div
               className={styles.featureOverlay}
-              style={{ left: paneWidth, width }}
+              style={{ left: paneWidth, width, overflow: 'hidden', zIndex: 2 }}
             >
               {renderOverlay({
                 rows,
