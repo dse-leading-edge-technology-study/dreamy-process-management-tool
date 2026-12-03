@@ -234,7 +234,7 @@ describe('workspace shell', () => {
     const breadcrumb = screen.getByRole('navigation', { name: 'パンくず' })
     expect(breadcrumb).toHaveTextContent('案件一覧')
     expect(breadcrumb).toHaveTextContent('東工場')
-    expect(breadcrumb).toHaveTextContent('工程一覧・ガント')
+    expect(breadcrumb).not.toHaveTextContent('工程一覧・ガント')
     expect(
       screen.getByRole('link', { name: '工程一覧・ガント' }),
     ).toHaveAttribute('aria-current', 'page')

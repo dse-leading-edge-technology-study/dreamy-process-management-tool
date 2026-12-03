@@ -121,6 +121,35 @@
   top: var(--density-app-header-height, 60px);
   z-index: 30;
 }
+.compactProjectNav {
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 4px 12px;
+  overflow-x: auto;
+}
+.compactProjectNav .breadcrumb {
+  flex-wrap: nowrap;
+  flex: 0 0 auto;
+}
+.compactProjectNav .breadcrumb > a {
+  white-space: nowrap;
+}
+.compactProjectNav .projectSelector :global(.react-aria-Label) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+.compactProjectNav .projectLinks {
+  flex: 1 0 auto;
+}
+.projectActions {
+  flex: 0 0 auto;
+}
 .projectLinks {
   display: flex;
   flex: var(--density-project-links-flex, 0 0 auto);
@@ -208,6 +237,10 @@
   .projectNav {
     flex-direction: column;
     align-items: stretch;
+  }
+  .compactProjectNav {
+    flex-direction: row;
+    align-items: center;
   }
 }
 @media (max-width: 600px) {
