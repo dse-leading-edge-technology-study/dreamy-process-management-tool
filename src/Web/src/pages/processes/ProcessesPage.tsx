@@ -17,7 +17,7 @@ import {
   useParams,
   useSearchParams,
 } from 'react-router-dom'
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
+import { useInfiniteQuery, useQueries, useQuery } from '@tanstack/react-query'
 import {
   ChevronDown,
   ChevronRight,
@@ -272,20 +272,6 @@ export default function ProcessesPage() {
     'resources',
     cross ? { projectIds } : { projectId: primaryProject },
   )
-  const hierarchy = useProcessOptions(
-    'processes',
-    cross ? { projectIds } : { projectId: primaryProject },
-    projectIds.length > 0,
-  )
-  const parentIds = useMemo(
-    () =>
-      new Set(
-        (hierarchy.data?.items ?? [])
-          .map((process) => process.parentId)
-          .filter((parentId): parentId is string => parentId !== null),
-      ),
-    [hierarchy.data],
-  )
   const project = useEntity('projects', cross ? undefined : primaryProject)
   const metadata = useQuery({
     queryKey: ['process-metadata', primaryProject],
@@ -370,6 +356,30 @@ export default function ProcessesPage() {
     [rows, state.expandedIds],
   )
   const visible = state.expandedIds.length ? tree : rows
+  const parentIds = new Set(
+    rows
+      .map((process) => process.parentId)
+      .filter((parentId): parentId is string => parentId !== null),
+  )
+  const hierarchyRows =
+    state.mode === 'gantt'
+      ? []
+      : visible.filter((row) => !parentIds.has(row.id))
+  const hierarchyQueries = useQueries({
+    queries: hierarchyRows.map((row) => ({
+      queryKey: ['workspace', 'processes', 'has-children', row.projectId, row.id],
+      queryFn: ({ signal }: { signal: AbortSignal }) =>
+        api.list(
+          'processes',
+          { projectId: row.projectId, parentId: row.id, limit: 1 },
+          signal,
+        ),
+    })),
+  })
+  hierarchyQueries.forEach((query, index) => {
+    if (query.data?.items.length) parentIds.add(hierarchyRows[index].id)
+  })
+  const hierarchyError = hierarchyQueries.find((query) => query.error)?.error
   const selected = rows.filter((row) => state.selectedIds.includes(row.id))
   const selectedProcess = selected[0]
   const canEdit = !cross && Boolean(metadata.data?.canEdit)
@@ -1222,18 +1232,24 @@ export default function ProcessesPage() {
         {!validateDates(state.startDate, state.endDate) && (
           <p role="alert">{t('invalidDate')}</p>
         )}
+        {hierarchyQueries.some((query) => query.isPending) && (
+          <p role="status">{t('loading')}</p>
+        )}
+        <ApiFeedback
+          error={hierarchyError}
+          onRetry={() => {
+            hierarchyQueries
+              .filter((query) => query.isError)
+              .forEach((query) => void query.refetch())
+          }}
+        />
       </div>
       {collection.error ? (
         <ApiFeedback
           error={collection.error}
           onRetry={() => void collection.refetch()}
         />
-      ) : hierarchy.error ? (
-        <ApiFeedback
-          error={hierarchy.error}
-          onRetry={() => void hierarchy.refetch()}
-        />
-      ) : collection.isPending || hierarchy.isPending ? (
+      ) : collection.isPending ? (
         <p role="status">{t('loading')}</p>
       ) : rows.length === 0 ? (
         <EmptyState title={t('empty')} />

@@ -3,11 +3,10 @@ import { useApi, type ListFilters } from '../../shared/api'
 
 export function useProcessOptions<
   K extends 'processes' | 'resources' | 'versions',
->(resource: K, filters: ListFilters = {}, enabled = true) {
+>(resource: K, filters: ListFilters = {}) {
   const api = useApi()
   return useQuery({
     queryKey: ['workspace', resource, 'options', filters],
-    enabled,
     queryFn: async ({ signal }) => {
       let page = await api.list(resource, { ...filters, limit: 200 }, signal)
       const items = [...page.items]
