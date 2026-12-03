@@ -200,6 +200,32 @@ export default function ProcessesPage() {
     )
   }
   const [columnPicker, setColumnPicker] = useState(false)
+  const viewMenu = useRef<HTMLDetailsElement>(null)
+  useEffect(() => {
+    function dismissOnOutsideClick(event: globalThis.MouseEvent) {
+      const menu = viewMenu.current
+      if (
+        menu?.open &&
+        event.target instanceof Node &&
+        !menu.contains(event.target)
+      )
+        menu.open = false
+    }
+    function dismissOnEscape(event: KeyboardEvent) {
+      const menu = viewMenu.current
+      if (menu?.open && event.key === 'Escape' && !event.defaultPrevented) {
+        menu.open = false
+        menu.querySelector('summary')?.focus()
+        event.preventDefault()
+      }
+    }
+    document.addEventListener('click', dismissOnOutsideClick)
+    document.addEventListener('keydown', dismissOnEscape)
+    return () => {
+      document.removeEventListener('click', dismissOnOutsideClick)
+      document.removeEventListener('keydown', dismissOnEscape)
+    }
+  }, [])
   const [timelineColumnsOpen, setTimelineColumnsOpen] = useState(false)
   const timelineColumnsSummary = useRef<HTMLElement>(null)
   const [timelineColumnsPosition, setTimelineColumnsPosition] = useState<{
@@ -969,7 +995,7 @@ export default function ProcessesPage() {
               </Button>
             </>
           )}
-          <details className={styles.viewMenu}>
+          <details ref={viewMenu} className={styles.viewMenu}>
             <summary>{t('view')}</summary>
             <div className={styles.viewOptions}>
               <div role="group" aria-label={t('mode')} className={styles.modes}>
@@ -978,7 +1004,13 @@ export default function ProcessesPage() {
                     key={mode}
                     aria-pressed={state.mode === mode}
                     variant={state.mode === mode ? 'primary' : 'secondary'}
-                    onClick={() => dispatch({ type: 'mode', mode })}
+                    onClick={() => {
+                      dispatch({ type: 'mode', mode })
+                      if (viewMenu.current) {
+                        viewMenu.current.open = false
+                        viewMenu.current.querySelector('summary')?.focus()
+                      }
+                    }}
                   >
                     {t(mode)}
                   </Button>
