@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -55,7 +56,11 @@ function setup(canEdit: boolean) {
       </ApiProvider>
     </AppProviders>,
   )
-  return { saveTerminology }
+  return {
+    saveTerminology,
+    client,
+    update: (next: typeof current) => (current = next),
+  }
 }
 
 describe('company terminology settings', () => {
@@ -105,6 +110,24 @@ describe('company terminology settings', () => {
     finish()
     await waitFor(() => expect(japanese).toBeEnabled())
     expect(japanese).toHaveValue('工事')
+  })
+  it('saves a draft against the version it was started from', async () => {
+    const { saveTerminology, client, update } = setup(true)
+    fireEvent.change(await screen.findByLabelText(/^呼び方（日本語）/), {
+      target: { value: '工事' },
+    })
+    update({
+      version: 1,
+      ja: { project: '案件' },
+      en: { project: 'Job', projects: 'Jobs' },
+    })
+    await act(() => client.refetchQueries({ queryKey: ['terminology'] }))
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() =>
+      expect(saveTerminology).toHaveBeenCalledWith(
+        expect.objectContaining({ version: 0 }),
+      ),
+    )
   })
   it('rejects terms that cannot be inserted into messages', async () => {
     const { saveTerminology } = setup(true)

@@ -3,6 +3,21 @@ import type { AttributeValue, FieldDefinition } from '../../shared/api'
 export interface ValueForm {
   values: Record<string, string>
 }
+/**
+ * Saved schemas snapshot the built-in field definitions, so their labels would
+ * keep an old company term. Built-in fields take the current labels; other
+ * saved properties and fields stay as stored.
+ */
+export function withCurrentLabels(
+  saved: readonly FieldDefinition[],
+  current: readonly FieldDefinition[],
+): FieldDefinition[] {
+  const labels = new Map(current.map((field) => [field.id, field.names]))
+  return saved.map((field) => {
+    const names = labels.get(field.id)
+    return names ? { ...field, names } : field
+  })
+}
 export function fieldKey(id: string): string {
   return Array.from(id)
     .map((character) => character.codePointAt(0)!.toString(16))

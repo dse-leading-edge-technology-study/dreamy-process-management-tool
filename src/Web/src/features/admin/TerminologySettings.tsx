@@ -13,7 +13,9 @@ import {
 import { Button, Card, ErrorState, Field } from '../../shared/ui'
 import styles from './admin.module.css'
 
-type Draft = { ja: string; en: string; enPlural: string }
+// The version travels with the draft so a background refetch cannot make an
+// older draft overwrite another administrator's newer term.
+type Draft = { version: number; ja: string; en: string; enPlural: string }
 const fields = ['ja', 'en', 'enPlural'] as const
 // Sample values the administrator may type; they are data, not UI wording.
 const exampleTerms = {
@@ -32,6 +34,7 @@ function valid(term: string) {
 }
 function draftOf(terminology: Terminology): Draft {
   return {
+    version: terminology.version,
     ja: terminology.ja.project,
     en: terminology.en.project,
     enPlural: terminology.en.projects,
@@ -68,7 +71,7 @@ export function TerminologySettings({ canEdit }: { canEdit: boolean }) {
     if (!canEdit || !fields.every((field) => valid(value[field]))) return
     save.mutate(
       {
-        version: terminology.data!.version,
+        version: value.version,
         ja: { project: value.ja.trim() },
         en: { project: value.en.trim(), projects: value.enPlural.trim() },
       },

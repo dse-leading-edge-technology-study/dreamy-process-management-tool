@@ -38,6 +38,7 @@ import {
   fieldStrings,
   parseTypedValue,
   typedValues,
+  withCurrentLabels,
   type ValueForm,
 } from './schema'
 import styles from './admin.module.css'
@@ -88,11 +89,14 @@ export function MasterEditor({
     [reason, setReason] = useState('')
   const [parameters, setParameters] = useState(''),
     [expected, setExpected] = useState('')
-  const rawFields = base?.draft?.schema?.length
-    ? base.draft.schema
-    : base?.schema?.length
-      ? base.schema
-      : definition.fields
+  const rawFields = withCurrentLabels(
+    base?.draft?.schema?.length
+      ? base.draft.schema
+      : base?.schema?.length
+        ? base.schema
+        : definition.fields,
+    definition.fields,
+  )
   const fields = rawFields.map((field) =>
     (field.id === 'roleCode' || field.id === 'roleId') &&
     definition.basicRoles?.length
