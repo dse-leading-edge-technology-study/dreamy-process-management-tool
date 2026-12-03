@@ -6,13 +6,7 @@ describe('form layout', () => {
   it('keeps section headings separated from their first input row', () => {
     const style = document.createElement('style')
     style.textContent = readFileSync(
-      join(
-        process.cwd(),
-        'src',
-        'shared',
-        'ui',
-        'form-layout.module.css',
-      ),
+      join(process.cwd(), 'src', 'shared', 'ui', 'form-layout.module.css'),
       'utf8',
     )
     document.head.append(style)
