@@ -196,6 +196,36 @@ describe('integrated process workspace', () => {
     )
   })
 
+  it('reports an invalid hierarchy result and allows retry', async () => {
+    const parent = await api.get('processes', 'process-1-1')
+    const listProcesses = api.list.bind(api)
+    let invalid = true
+    vi.spyOn(api, 'list').mockImplementation((resource, filters, signal) => {
+      if (resource === 'processes' && isHierarchyLookup(filters) && invalid) {
+        invalid = false
+        return listProcesses(
+          resource,
+          { projectId: parent.projectId, limit: 1 },
+          signal,
+        )
+      }
+      return listProcesses(resource, filters, signal)
+    })
+    setup(`/projects/project-1/processes?q=${encodeURIComponent(parent.name)}`)
+    expect(
+      await screen.findByText('Unable to determine parent processes'),
+    ).toBeVisible()
+    const list = within(screen.getByRole('region', { name: 'Process list' }))
+    expect(list.getByRole('button', { name: parent.code })).toBeVisible()
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await waitFor(() =>
+      expect(list.getByRole('button', { name: parent.code })).toHaveAttribute(
+        'data-parent',
+        'true',
+      ),
+    )
+  })
+
   it('uses one child lookup for multiple process rows', async () => {
     const knownParent = await api.get('processes', 'process-1-1')
     const listSpy = vi.spyOn(api, 'list')
@@ -231,31 +261,61 @@ describe('integrated process workspace', () => {
   it('checks one child per parent and never enumerates a mixed batch', async () => {
     const parent = await api.get('processes', 'process-1-1')
     const leaf = await api.get('processes', 'process-1-2')
-    await api.update('processes', leaf.id, { version: leaf.version, parentId: null })
+    await api.update('processes', leaf.id, {
+      version: leaf.version,
+      parentId: null,
+    })
     const listProcesses = api.list.bind(api)
     const resultSizes: number[] = []
-    const listSpy = vi.spyOn(api, 'list').mockImplementation(async (resource, filters, signal) => {
-      const page = await listProcesses(resource, filters, signal)
-      if (resource === 'processes' && isHierarchyLookup(filters))
-        resultSizes.push(page.items.length)
-      return resource === 'processes' && filters?.limit === 60
-        ? { ...page, items: page.items.filter((item) => [parent.id, leaf.id].includes(item.id)) }
-        : page
-    })
+    const listSpy = vi
+      .spyOn(api, 'list')
+      .mockImplementation(async (resource, filters, signal) => {
+        const page = await listProcesses(resource, filters, signal)
+        if (resource === 'processes' && isHierarchyLookup(filters))
+          resultSizes.push(page.items.length)
+        return resource === 'processes' && filters?.limit === 60
+          ? {
+              ...page,
+              items: page.items.filter((item) =>
+                [parent.id, leaf.id].includes(item.id),
+              ),
+            }
+          : page
+      })
     setup()
-    const list = within(await screen.findByRole('region', { name: 'Process list' }))
-    await waitFor(() => expect(list.getByRole('button', { name: parent.code })).toHaveAttribute('data-parent', 'true'))
-    await waitFor(() => expect(listSpy.mock.calls.filter(([resource, filters]) =>
-      resource === 'processes' && isHierarchyLookup(filters),
-    )).toHaveLength(2))
+    const list = within(
+      await screen.findByRole('region', { name: 'Process list' }),
+    )
+    await waitFor(() =>
+      expect(list.getByRole('button', { name: parent.code })).toHaveAttribute(
+        'data-parent',
+        'true',
+      ),
+    )
+    await waitFor(() =>
+      expect(
+        listSpy.mock.calls.filter(
+          ([resource, filters]) =>
+            resource === 'processes' && isHierarchyLookup(filters),
+        ),
+      ).toHaveLength(2),
+    )
     const lookups = listSpy.mock.calls
-      .filter(([resource, filters]) => resource === 'processes' && isHierarchyLookup(filters))
+      .filter(
+        ([resource, filters]) =>
+          resource === 'processes' && isHierarchyLookup(filters),
+      )
       .map(([, filters]) => filters)
     expect(lookups.map((filters) => filters?.limit)).toEqual([1, 1])
-    expect(lookups[1]?.conditions?.map((condition) => condition.value)).toEqual([leaf.id])
+    expect(lookups[1]?.conditions?.map((condition) => condition.value)).toEqual(
+      [leaf.id],
+    )
     expect(lookups.every((filters) => !filters?.cursor)).toBe(true)
     expect(resultSizes).toEqual([1, 0])
-    expect(list.getByRole('button', { name: leaf.code })).toHaveAttribute('data-parent', 'false')
+    expect(list.getByRole('button', { name: leaf.code })).toHaveAttribute(
+      'data-parent',
+      'false',
+    )
   })
 
   it('reuses the first hierarchy batch when more result rows load', async () => {
@@ -319,7 +379,7 @@ describe('integrated process workspace', () => {
     }
   })
 
-  it('identifies a parent whose child appears on a later hierarchy page', async () => {
+  it('identifies multiple parents without enumerating their children', async () => {
     const parent = await api.get('processes', 'process-1-1')
     const nestedParent = await api.get('processes', 'process-1-2')
     const nestedChild = await api.get('processes', 'process-1-4')
