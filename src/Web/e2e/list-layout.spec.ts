@@ -2,6 +2,41 @@ import { expect, test, type Page } from '@playwright/test'
 
 const routes = ['/alerts', '/jobs']
 
+for (const coarse of [false, true]) {
+  test.describe(`sortable header targets (${coarse ? 'coarse' : 'fine'} pointer)`, () => {
+    test.use({ hasTouch: coarse })
+    test('covers the header and sorts from its edges', async ({ page }) => {
+      await page.goto('/alerts')
+      const header = page
+        .locator('main thead th')
+        .filter({
+          has: page.getByRole('button'),
+        })
+        .first()
+      const button = header.getByRole('button')
+      await expect(button).toBeVisible()
+      const cellBox = await header.boundingBox()
+      const buttonBox = await button.boundingBox()
+      expect(cellBox).not.toBeNull()
+      expect(buttonBox).not.toBeNull()
+      expect(buttonBox!.width).toBeGreaterThanOrEqual(coarse ? 44 : 24)
+      expect(buttonBox!.height).toBeGreaterThanOrEqual(coarse ? 44 : 24)
+      expect(Math.abs(buttonBox!.x - cellBox!.x)).toBeLessThan(1)
+      expect(Math.abs(buttonBox!.y - cellBox!.y)).toBeLessThan(1)
+      expect(Math.abs(buttonBox!.width - cellBox!.width)).toBeLessThan(1)
+      expect(Math.abs(buttonBox!.height - cellBox!.height)).toBeLessThanOrEqual(
+        1,
+      )
+      await button.click({ position: { x: 1, y: 1 } })
+      await expect(header).toHaveAttribute('aria-sort', 'ascending')
+      await button.click({
+        position: { x: buttonBox!.width - 1, y: buttonBox!.height - 1 },
+      })
+      await expect(header).toHaveAttribute('aria-sort', 'descending')
+    })
+  })
+}
+
 // The stub data is short, so pad the table to the requested number of rows.
 async function padRows(page: Page, count: number) {
   await expect(page.locator('main tbody tr').first()).toBeVisible()
