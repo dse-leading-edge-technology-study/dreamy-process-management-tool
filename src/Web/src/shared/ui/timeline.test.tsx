@@ -26,6 +26,19 @@ function stubResizeObserver() {
 }
 
 describe('Timeline', () => {
+  it('clips feature overlays to the gantt track instead of the fixed label pane', () => {
+    const { container } = render(
+      <Timeline
+        start="2026-11-01"
+        end="2026-11-30"
+        rows={[]}
+        renderOverlay={() => <svg />}
+      />,
+    )
+    const overlay = container.querySelector(`.${styles.featureOverlay}`)
+    expect(overlay).not.toBeNull()
+    expect(getComputedStyle(overlay!).overflow).toBe('hidden')
+  })
   it.each(['day', 'week', 'month'] as const)(
     'shows only the complete task name on the bar at %s scale',
     (scale) => {
