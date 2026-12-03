@@ -12,7 +12,7 @@
 }
 .form legend {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--font-md);
 }
 .choices {
   display: grid;

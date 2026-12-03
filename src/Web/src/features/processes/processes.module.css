@@ -35,7 +35,8 @@
   cursor: pointer;
   border: 1px solid var(--color-border, var(--border));
   border-radius: 6px;
-  padding: 8px 12px;
+  min-height: var(--control-standard);
+  padding: 4px 12px;
 }
 .viewOptions {
   position: absolute;
@@ -108,7 +109,7 @@
 .timelineColumns {
   position: relative;
   flex-shrink: 0;
-  font-size: 0.75rem;
+  font-size: var(--font-xs);
   z-index: 7;
 }
 .timelineColumns > summary {
@@ -145,10 +146,16 @@
   white-space: nowrap;
 }
 .pane table td button {
-  min-height: 30px;
-  height: 30px;
-  padding-block: 2px;
+  min-height: var(--control-compact);
+  height: var(--control-compact);
+  padding-block: 0;
   vertical-align: middle;
+}
+.pane table td button[data-parent] {
+  font-weight: 400;
+}
+.pane table td button[data-parent='true'] {
+  font-weight: 600;
 }
 .pane table td input {
   vertical-align: middle;

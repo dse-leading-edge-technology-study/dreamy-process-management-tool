@@ -37,7 +37,7 @@
     var(--load-color) var(--load-tint, 20%),
     var(--surface)
   );
-  font-size: 12px;
+  font-size: var(--font-sm);
 }
 .cell {
   flex: 1 1 0;
@@ -95,5 +95,5 @@ button.cell:focus-visible {
 .timestamp {
   margin: 0;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--font-md);
 }

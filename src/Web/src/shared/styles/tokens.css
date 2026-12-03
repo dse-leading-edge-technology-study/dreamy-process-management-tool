@@ -1,7 +1,7 @@
 :root {
   font-family:
     Inter, 'Segoe UI', 'Noto Sans JP', 'Yu Gothic UI', Meiryo, sans-serif;
-  font-size: 14px;
+  font-size: var(--font-md);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   --bg: #f4f6fa;
@@ -58,6 +58,11 @@
   --space-5: 20px;
   --space-6: 24px;
   --space-8: 32px;
+  --font-xs: 11px;
+  --font-sm: 12px;
+  --font-md: 14px;
+  --font-lg: 16px;
+  --font-xl: 20px;
   --density-main-pad: 8px;
   --density-main-pad-tablet: 12px;
   --density-main-pad-mobile: 12px;
@@ -91,10 +96,8 @@
   --density-card-header-gap: 12px;
   --density-toolbar-gap: 6px;
   --density-toolbar-padding: 0;
-  --density-button-height: 32px;
   --density-button-padding: 4px 10px;
-  --density-input-height: 32px;
-  --density-input-padding: 5px 8px;
+  --density-input-padding: 4px 8px;
   --density-field-gap: 4px;
   --density-checkbox-height: 30px;
   --density-table-row-height: 36px;
@@ -114,9 +117,9 @@
   --font-body:
     Inter, 'Segoe UI', 'Noto Sans JP', 'Yu Gothic UI', Meiryo, sans-serif;
   --font-mono: 'Cascadia Mono', Consolas, monospace;
-  --control-standard: 38px;
+  --control-standard: 32px;
   --control-border: #7a879b;
-  --control-compact: 30px;
+  --control-compact: 24px;
   --motion-fast: 120ms;
 }
 :root[data-density='standard'] {
@@ -153,10 +156,8 @@
   --density-card-header-gap: 16px;
   --density-toolbar-gap: 10px;
   --density-toolbar-padding: 12px 0;
-  --density-button-height: 36px;
-  --density-button-padding: 6px 14px;
-  --density-input-height: 38px;
-  --density-input-padding: 7px 10px;
+  --density-button-padding: 4px 14px;
+  --density-input-padding: 4px 10px;
   --density-field-gap: 6px;
   --density-checkbox-height: 32px;
   --density-table-row-height: 40px;
