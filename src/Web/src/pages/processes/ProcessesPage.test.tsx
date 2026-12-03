@@ -69,6 +69,24 @@ describe('integrated process workspace', () => {
     }
   })
 
+  it('keeps a parent bold when its children do not match the search', async () => {
+    const parent = await api.get('processes', 'process-1-1')
+    const child = await api.get('processes', 'process-1-2')
+    setup(`/projects/project-1/processes?q=${encodeURIComponent(parent.name)}`)
+    const list = within(
+      await screen.findByRole('region', { name: 'Process list' }),
+    )
+    expect(list.queryByRole('button', { name: child.code })).not.toBeInTheDocument()
+    for (const label of [parent.code, parent.name]) {
+      await waitFor(() =>
+        expect(list.getByRole('button', { name: label })).toHaveAttribute(
+          'data-parent',
+          'true',
+        ),
+      )
+    }
+  })
+
   it('leaves navigation to versions, generation and jobs to the shell', async () => {
     setup('/projects/project-1/gantt')
     await screen.findByLabelText('Display start')
