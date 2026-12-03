@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef } from 'react'
+import { useContext, useEffect, useReducer, useRef } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type {
   CreateInput,
@@ -139,6 +139,20 @@ export function useTerminology() {
  */
 export function useTerminologySync(apply: (terminology: Terminology) => void) {
   const client = useQueryClient()
+  // Sign-in and sign-out clear the cache, which detaches this long-lived
+  // observer; re-rendering attaches it to a fresh query that fetches again.
+  const [, reattach] = useReducer((count: number) => count + 1, 0)
+  useEffect(
+    () =>
+      client.getQueryCache().subscribe((event) => {
+        if (
+          event.type === 'removed' &&
+          event.query.queryKey[0] === 'terminology'
+        )
+          reattach()
+      }),
+    [client],
+  )
   const { data } = useQuery({
     ...terminologyQuery(useApi()),
     refetchInterval: terminologyRefreshMs,

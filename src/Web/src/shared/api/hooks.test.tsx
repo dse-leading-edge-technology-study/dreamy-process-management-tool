@@ -64,6 +64,24 @@ describe('shared query contracts', () => {
     await waitFor(() => expect(apply).toHaveBeenLastCalledWith(terms))
     expect(invalidate).toHaveBeenCalledTimes(1)
   })
+  it('fetches the company term again after signing in', async () => {
+    const { api, wrapper } = setup()
+    const terms = {
+      version: 1,
+      ja: { project: '工事' },
+      en: { project: 'Construction', projects: 'Constructions' },
+    }
+    const getTerminology = vi
+      .spyOn(api, 'getTerminology')
+      .mockRejectedValueOnce(new Error('unauthorized'))
+      .mockResolvedValue(terms)
+    const apply = vi.fn()
+    renderHook(() => useTerminologySync(apply), { wrapper })
+    const signIn = renderHook(() => useSignIn(), { wrapper })
+    await waitFor(() => expect(getTerminology).toHaveBeenCalledTimes(1))
+    await act(() => signIn.result.current.mutateAsync())
+    await waitFor(() => expect(apply).toHaveBeenCalledWith(terms))
+  })
   it('refreshes linked collections after mutation and exposes standard results', async () => {
     const { wrapper } = setup()
     const hook = renderHook(
