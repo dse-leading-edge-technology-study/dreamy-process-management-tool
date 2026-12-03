@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
 import { ApiProvider, type WorkspaceApi } from '../../shared/api'
 import { registerNamespace } from '../../shared/i18n'
+import formLayout from '../../shared/ui/form-layout.module.css'
 import * as messages from '../../features/generation/messages'
 import GenerationPage from './GenerationPage'
 import { createStubApi } from '../../shared/api/stub'
@@ -173,8 +174,12 @@ describe('GenerationPage', () => {
     const template = await screen.findByRole('combobox', {
       name: /利用するテンプレート版/,
     })
-    expect(template.closest('form')).toContainElement(
-      screen.getByRole('button', { name: '取消' }),
+    const form = template.closest('form')
+    const cancel = screen.getByRole('button', { name: '取消' })
+    expect(form).toHaveClass(formLayout.form)
+    expect(form).toContainElement(cancel)
+    expect(cancel.closest(`.${formLayout.actions}`)).toHaveClass(
+      formLayout.actions,
     )
   })
   it('trials without canonical writes, requires policy, and applies the preview', async () => {

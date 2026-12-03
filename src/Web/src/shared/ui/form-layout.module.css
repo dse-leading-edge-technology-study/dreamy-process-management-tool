@@ -1,0 +1,31 @@
+.form,
+.section {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: 20px;
+  align-items: start;
+}
+
+.form {
+  width: 100%;
+  max-width: 960px;
+}
+
+.section {
+  grid-column: 1 / -1;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.section legend {
+  grid-column: 1 / -1;
+  margin-bottom: -20px;
+  font-weight: 600;
+}
+
+.actions {
+  grid-column: 1 / -1;
+  justify-content: flex-start;
+}

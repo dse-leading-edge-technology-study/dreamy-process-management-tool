@@ -17,6 +17,7 @@ import {
   SelectField,
   Toolbar,
 } from '../../shared/ui'
+import formLayout from '../../shared/ui/form-layout.module.css'
 import { namespace } from './messages'
 
 function PreferencesForm({ preferences }: { preferences: Preferences }) {
@@ -78,12 +79,14 @@ function PreferencesForm({ preferences }: { preferences: Preferences }) {
   return (
     <Card>
       <form
+        className={formLayout.form}
         onSubmit={(event) => {
           event.preventDefault()
           void submit()
         }}
       >
-        <Toolbar>
+        <fieldset className={formLayout.section}>
+          <legend>{t('general')}</legend>
           <SelectField
             native
             label={t('locale')}
@@ -134,8 +137,9 @@ function PreferencesForm({ preferences }: { preferences: Preferences }) {
               label: t(value),
             }))}
           />
-        </Toolbar>
-        <Toolbar>
+        </fieldset>
+        <fieldset className={formLayout.section}>
+          <legend>{t('formats')}</legend>
           <SelectField
             native
             label={t('dateFormat')}
@@ -189,10 +193,10 @@ function PreferencesForm({ preferences }: { preferences: Preferences }) {
               { value: '0', label: t('sunday') },
             ]}
           />
-        </Toolbar>
+        </fieldset>
         {save.isError && <ErrorState title={t('error')} />}
         {saved && <p role="status">{t('saved')}</p>}
-        <Toolbar>
+        <Toolbar className={formLayout.actions}>
           <Button
             type="submit"
             variant="primary"

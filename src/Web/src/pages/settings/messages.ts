@@ -1,6 +1,8 @@
 export const namespace = 'settings'
 export const ja = {
   title: '個人設定',
+  general: '基本設定',
+  formats: '表示形式',
   locale: '言語',
   timeZone: 'タイムゾーン',
   theme: 'テーマ',
@@ -31,6 +33,8 @@ export const ja = {
 }
 export const en = {
   title: 'Settings',
+  general: 'General',
+  formats: 'Display formats',
   locale: 'Language',
   timeZone: 'Time zone',
   theme: 'Theme',

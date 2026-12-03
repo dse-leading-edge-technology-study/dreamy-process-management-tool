@@ -7,6 +7,7 @@ import { ApiProvider } from '../../shared/api'
 import { createStubApi } from '../../shared/api/stub'
 import { ThemeProvider } from '../../shared/hooks/useTheme'
 import { i18n, registerNamespace } from '../../shared/i18n'
+import formLayout from '../../shared/ui/form-layout.module.css'
 import SettingsPage from './SettingsPage'
 import { namespace, ja, en } from './messages'
 
@@ -49,6 +50,11 @@ describe('settings persistence', () => {
     expect(general).toContainElement(screen.getByLabelText('タイムゾーン'))
     expect(formats).toContainElement(screen.getByLabelText('日付形式'))
     expect(formats).toContainElement(screen.getByLabelText('時刻形式'))
+    const save = screen.getByRole('button', { name: '保存' })
+    expect(save.closest('form')).toHaveClass(formLayout.form)
+    expect(save.closest(`.${formLayout.actions}`)).toHaveClass(
+      formLayout.actions,
+    )
   })
 
   it('defaults to compact density and persists a standard density selection', async () => {
