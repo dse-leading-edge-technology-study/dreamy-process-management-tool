@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createStubApi } from './stub'
+import { masterDefinitions } from './catalog'
 import { WorkspaceDatabase } from './database'
 import Dexie from 'dexie'
 import { defaultPreferences, resourceNames, seedData } from './seed'
@@ -464,6 +465,16 @@ describe('configured WBS and generation behavior', () => {
     await expect(
       api.savePreferences({ ...saved, timeFormat: 'invalid' as 'HH:mm' }),
     ).rejects.toMatchObject({ problem: { status: 422 } })
+  })
+  it('keeps an acronym term capitalized in built-in master labels', () => {
+    const role = masterDefinitions({
+      version: 1,
+      ja: { project: 'EPIC' },
+      en: { project: 'EPIC', projects: 'EPICs' },
+    }).find((definition) => definition.kind === 'role')
+    expect(
+      role?.fields.find((field) => field.id === 'projectIds')?.names.en,
+    ).toBe('Shared EPICs')
   })
   it('stores one company terminology that only administrators can change', async () => {
     const api = client()

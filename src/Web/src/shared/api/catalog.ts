@@ -4,7 +4,11 @@ import type {
   MasterDefinition,
   MasterKind,
 } from './types'
-import { defaultTerminology, type Terminology } from '../i18n/terminology'
+import {
+  defaultTerminology,
+  lowerFirst,
+  type Terminology,
+} from '../i18n/terminology'
 
 export const basicRoleDefinitions = [
   {
@@ -477,7 +481,7 @@ export function masterDefinitions(
       text(
         'projectIds',
         `共有${terms.ja.project}`,
-        `Shared ${terms.en.projects.toLowerCase()}`,
+        `Shared ${lowerFirst(terms.en.projects)}`,
       ),
     ],
     presentation: [

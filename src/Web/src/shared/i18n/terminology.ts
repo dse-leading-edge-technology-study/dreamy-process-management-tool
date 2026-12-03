@@ -24,7 +24,8 @@ export const terminologyLimit = 20
 
 let current: Terminology = defaultTerminology
 
-const lowerFirst = (value: string) =>
+/** Lowercases the first letter for mid-sentence use, keeping acronyms. */
+export const lowerFirst = (value: string) =>
   /^\p{Lu}\p{Lu}/u.test(value)
     ? value
     : value.charAt(0).toLocaleLowerCase('en') + value.slice(1)
