@@ -31,7 +31,8 @@
   align-items: var(--density-scale-selector-align, stretch);
   gap: var(--density-field-gap, 4px);
 }
-.scaleField :global(label) {
+/* React Aria renders the Select label as a span, so target the first child rather than a label element. */
+.scaleField > :first-child {
   white-space: nowrap;
   min-width: max-content;
   flex-shrink: 0;
@@ -82,11 +83,6 @@
 .contextMenu [role='menuitem'][data-disabled] {
   color: var(--color-text-muted);
 }
-.modes {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
 .panes {
   display: grid;
   gap: var(--density-pane-gap, 12px);
@@ -113,6 +109,20 @@
 }
 .hidden {
   display: none;
+}
+/* A single list stretches its table to the pane bottom and keeps the footer below it. */
+.fillPane {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.fillPane > div {
+  align-self: stretch;
+}
+.fillPane > div:has(> table) {
+  flex: 1 1 0;
+  min-height: 0;
+  max-height: none;
 }
 .aligned > .pane {
   display: flex;

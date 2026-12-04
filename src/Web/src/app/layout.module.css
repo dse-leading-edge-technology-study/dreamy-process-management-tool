@@ -121,46 +121,59 @@
   gap: var(--density-project-nav-gap, 4px);
   padding: var(--density-project-nav-padding, 8px 16px 0);
   background: var(--surface);
-  border-bottom: 1px solid var(--border);
+  /* Inset line instead of a border so the selected tab's underline sits on it. */
+  box-shadow: inset 0 -1px 0 var(--border);
   position: sticky;
   top: var(--density-app-header-height, 60px);
   z-index: 30;
 }
 .compactProjectNav {
   flex-direction: row;
-  align-items: center;
+  align-items: stretch;
   gap: 12px;
   min-height: 48px;
-  padding: 4px 12px;
+  padding: 0 12px;
   overflow-x: auto;
 }
 .compactProjectNav .breadcrumb {
   flex-wrap: nowrap;
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  align-self: center;
+}
+.compactProjectNav .breadcrumb > :not(.projectName) {
+  flex-shrink: 0;
 }
 .compactProjectNav .breadcrumb > a {
   white-space: nowrap;
 }
-.compactProjectNav .projectSelector :global(.react-aria-Label) {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
+.compactProjectNav .projectDivider {
+  display: block;
 }
-.compactProjectNav .projectLinks {
+.compactProjectNav .projectName {
+  min-width: 4em;
+  max-width: min(28vw, 320px);
+}
+.breadcrumbOnly {
+  padding-block: 8px;
+}
+.projectDivider {
+  display: var(--density-project-divider-display, none);
+  flex: 0 0 1px;
+  align-self: center;
+  height: 24px;
+  background: var(--border);
+}
+.projectNav.compactProjectNav .projectLinks {
   flex: 1 0 auto;
 }
 .projectActions {
   flex: 0 0 auto;
+  align-self: center;
 }
-.projectLinks {
-  display: flex;
+.projectNav .projectLinks {
   flex: var(--density-project-links-flex, 0 0 auto);
-  min-width: 0;
-  gap: var(--density-project-links-gap, 12px);
-  overflow: auto;
+  /* The project bar draws the baseline; the tabs' underline overlays it. */
+  box-shadow: none;
 }
 .breadcrumb {
   display: flex;
@@ -168,36 +181,8 @@
   align-items: center;
   gap: 8px;
 }
-.projectSelector {
-  flex-direction: var(--density-project-selector-direction, column);
-  align-items: var(--density-project-selector-align, stretch);
-  gap: var(--density-field-gap, 4px);
-}
-.projectSelector :global(label) {
-  white-space: nowrap;
-  min-width: max-content;
-  flex-shrink: 0;
-}
-.breadcrumb > strong {
-  max-width: min(40vw, 400px);
-}
-.projectLink {
-  text-decoration: none;
-  padding: var(--density-project-link-padding, 6px 0 8px);
-  white-space: nowrap;
-  color: var(--muted);
-  border-bottom: 2px solid transparent;
-  font-size: var(--font-md);
-}
-.projectActive {
-  color: var(--primary);
-  border-bottom-color: var(--primary);
-  font-weight: 650;
-}
 .projectName {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  max-width: min(40vw, 400px);
 }
 .skip {
   position: fixed;
@@ -258,10 +243,11 @@
   .projectNav {
     flex-direction: column;
     align-items: stretch;
+    --density-project-divider-display: none;
   }
   .compactProjectNav {
     flex-direction: row;
-    align-items: center;
+    align-items: stretch;
   }
 }
 @media (max-width: 600px) {
@@ -280,8 +266,5 @@
   }
   .projectNav {
     padding-inline: 12px;
-  }
-  .projectLinks {
-    gap: 16px;
   }
 }

@@ -280,13 +280,7 @@ export function DataTable<T>({
                 data-grow={item.grow || undefined}
                 className={item.sortable ? styles.sortHeader : undefined}
                 style={cellStyle(item)}
-                aria-sort={
-                  sort?.key === item.key
-                    ? sort.direction
-                    : item.sortable
-                      ? 'none'
-                      : undefined
-                }
+                aria-sort={sort?.key === item.key ? sort.direction : undefined}
               >
                 {item.sortable ? (
                   <button

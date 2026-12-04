@@ -1,5 +1,10 @@
 export type * from './types'
 export { ApiError } from './errors'
+export {
+  attributeTarget,
+  inheritedProcessAttributes,
+  publishedAttributes,
+} from './attributes'
 export { createWorkspaceApi } from './factory'
 export { createHttpApi } from './http'
 export { ApiProvider } from './provider'

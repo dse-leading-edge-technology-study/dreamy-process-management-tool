@@ -248,6 +248,84 @@ textarea.input {
   gap: var(--density-toolbar-gap, 6px);
   padding: var(--density-toolbar-padding, 8px 0);
 }
+.tabList {
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+  overflow-x: auto;
+  /* Inset line so the selected tab's underline is drawn on the strip's bottom edge. */
+  box-shadow: inset 0 -1px 0 var(--border);
+}
+.tab {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  min-height: var(--density-tab-height, 36px);
+  padding: 0 12px;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  border-radius: 6px 6px 0 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--font-md);
+  font-weight: 550;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+}
+.tab:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.tab:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+.tab[aria-selected='true'],
+.tab[aria-current='page'] {
+  border-bottom-color: var(--primary);
+  color: var(--primary);
+  font-weight: 650;
+}
+.segmented {
+  display: inline-flex;
+  align-items: stretch;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-subtle);
+}
+.segment {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: calc(var(--control-standard) - 6px);
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--font-sm);
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.segment:hover {
+  color: var(--text);
+}
+.segment:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+.segment[aria-pressed='true'] {
+  border-color: var(--primary);
+  background: var(--selected);
+  color: var(--primary);
+  font-weight: 700;
+}
 .moreMenuTrigger {
   display: inline-flex;
   align-items: center;
@@ -522,6 +600,35 @@ textarea.input {
   max-width: 200px;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.truncatedText {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.truncatedText[tabindex] {
+  cursor: default;
+}
+.truncatedText:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+.textTooltip {
+  position: fixed;
+  z-index: 100;
+  max-width: min(320px, 80vw);
+  overflow-wrap: anywhere;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-raised);
+  color: var(--text);
+  font-size: var(--font-sm);
+  box-shadow: var(--shadow);
+  pointer-events: none;
 }
 .codeTooltip {
   position: fixed;
