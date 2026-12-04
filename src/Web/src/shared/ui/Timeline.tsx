@@ -96,6 +96,7 @@ export interface TimelineProps {
   rowHeight?: number
   density?: 'compact' | 'standard'
   height?: number
+  fill?: boolean
   locale?: string
   dateFormat?: DateFormat
   weekStartsOn?: 0 | 1
@@ -168,6 +169,7 @@ export function Timeline({
   rowHeight: requestedRowHeight = 40,
   density = 'standard',
   height = 480,
+  fill = false,
   locale = getLocale(),
   dateFormat,
   weekStartsOn = 1,
@@ -473,13 +475,15 @@ export function Timeline({
     <div
       ref={container}
       className={styles.viewport}
-      // Shrink to the rows so short plans do not leave a large blank area.
+      data-fill={fill || undefined}
       style={
         {
-          height: Math.min(
-            height,
-            headerHeight + rowVirtualizer.getTotalSize() + 18,
-          ),
+          height: fill
+            ? undefined
+            : Math.min(
+                height,
+                headerHeight + rowVirtualizer.getTotalSize() + 18,
+              ),
           '--label-width': `${paneWidth}px`,
           '--label-columns': `repeat(${labelColumns?.length || 1}, minmax(0, 1fr))`,
           '--axis-tier-height': `${axisTierHeight}px`,

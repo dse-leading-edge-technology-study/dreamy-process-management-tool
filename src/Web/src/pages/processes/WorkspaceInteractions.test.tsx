@@ -64,13 +64,14 @@ describe('workspace display and scheduling interactions', () => {
       await screen.findByRole('complementary', { name: 'Process details' }),
     ).toBeVisible()
     await userEvent.click(screen.getByRole('button', { name: 'Close' }))
-    label.focus()
+    // The detail panel restores focus on the next animation frame.
+    await waitFor(() => expect(label).toHaveFocus())
     await userEvent.keyboard('{Shift>}{F10}{/Shift}')
     const menu = await screen.findByRole('menu')
     for (const item of within(menu).getAllByRole('menuitem'))
       expect(item).toHaveAttribute('aria-disabled', 'true')
     await userEvent.keyboard('{Escape}')
-    expect(label).toHaveFocus()
+    await waitFor(() => expect(label).toHaveFocus())
   })
 
   it('opens a non-modal detail panel from a bar without selecting a checkbox', async () => {
@@ -729,6 +730,16 @@ describe('workspace display and scheduling interactions', () => {
     expect(row.getByText('Inspected')).toBeVisible()
     expect(row.getByText('No', { exact: true })).toBeVisible()
     expect(row.getByText('Urgent', { exact: true })).toBeVisible()
+    expect(
+      screen.getByRole('columnheader', { name: 'Measurement' }),
+    ).toHaveAttribute('data-kind', 'number')
+    expect(
+      screen.getByRole('columnheader', { name: 'Inspection date' }),
+    ).toHaveAttribute('data-kind', 'date')
+    expect(row.getByText('0', { exact: true }).closest('td')).toHaveAttribute(
+      'data-kind',
+      'number',
+    )
     await userEvent.click(screen.getByRole('button', { name: 'Columns' }))
     expect(
       screen.getByLabelText(

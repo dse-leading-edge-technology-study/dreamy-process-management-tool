@@ -10,7 +10,7 @@ import {
   terminologyLimit,
   useTranslation,
 } from '../../shared/i18n'
-import { Button, Card, ErrorState, Field } from '../../shared/ui'
+import { Button, Card, Dialog, ErrorState, Field } from '../../shared/ui'
 import styles from './admin.module.css'
 
 // The version travels with the draft so a background refetch cannot make an
@@ -41,7 +41,13 @@ function draftOf(terminology: Terminology): Draft {
   }
 }
 
-export function TerminologySettings({ canEdit }: { canEdit: boolean }) {
+export function TerminologySettings({
+  canEdit,
+  onClose,
+}: {
+  canEdit: boolean
+  onClose?: () => void
+}) {
   const { t, i18n } = useTranslation('admin')
   const terminology = useTerminology()
   const save = useSaveTerminology()
@@ -49,15 +55,7 @@ export function TerminologySettings({ canEdit }: { canEdit: boolean }) {
   const [conflict, setConflict] = useState<Terminology | null>(null)
   const [submitted, setSubmitted] = useState(false)
   const [saved, setSaved] = useState(false)
-  if (terminology.isPending) return <p role="status">{t('loading')}</p>
-  if (terminology.isError)
-    return (
-      <ErrorState
-        title={t('terminology.loadError')}
-        onRetry={() => void terminology.refetch()}
-      />
-    )
-  const value = draft ?? draftOf(terminology.data)
+  const value = draft ?? (terminology.data && draftOf(terminology.data))
   const invalid = t('terminology.invalid', { count: terminologyLimit })
   const failure =
     save.error instanceof ApiError && save.error.problem.status === 422
@@ -68,7 +66,8 @@ export function TerminologySettings({ canEdit }: { canEdit: boolean }) {
     setSubmitted(true)
     setSaved(false)
     setConflict(null)
-    if (!canEdit || !fields.every((field) => valid(value[field]))) return
+    if (!canEdit || !value || !fields.every((field) => valid(value[field])))
+      return
     const input = value
     save.mutate(
       {
@@ -99,7 +98,14 @@ export function TerminologySettings({ canEdit }: { canEdit: boolean }) {
       },
     )
   }
-  return (
+  const content = terminology.isPending ? (
+    <p role="status">{t('loading')}</p>
+  ) : terminology.isError || !value ? (
+    <ErrorState
+      title={t('terminology.loadError')}
+      onRetry={() => void terminology.refetch()}
+    />
+  ) : (
     <Card title={t('terminology.title')}>
       <form className={styles.form} onSubmit={submit} noValidate>
         <p>{t('terminology.description')}</p>
@@ -152,5 +158,21 @@ export function TerminologySettings({ canEdit }: { canEdit: boolean }) {
         )}
       </form>
     </Card>
+  )
+  if (!onClose) return content
+  const initial = terminology.data && draftOf(terminology.data)
+  return (
+    <Dialog
+      open
+      title={t('terminology.title')}
+      onClose={onClose}
+      dirty={
+        !!draft &&
+        (!initial || fields.some((field) => draft[field] !== initial[field]))
+      }
+      pending={save.isPending}
+    >
+      {content}
+    </Dialog>
   )
 }

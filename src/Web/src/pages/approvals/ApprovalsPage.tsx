@@ -294,6 +294,7 @@ export default function ApprovalsPage() {
       )}
       {proposals.data && (
         <DataTable
+          fill
           rows={proposals.data.items}
           rowKey={(row) => row.id}
           onRowClick={(row) => select(row.id)}
@@ -301,18 +302,21 @@ export default function ApprovalsPage() {
             {
               key: 'reason',
               label: t('proposal'),
+              kind: 'name',
               sortable: true,
               render: (row) => proposalTitle(row, i18n.language, t(row.kind)),
             },
             {
               key: 'kind',
               label: t('type'),
+              kind: 'status',
               render: (row) => t(row.kind),
               sortable: true,
             },
             {
               key: 'projectId',
               label: t('project'),
+              kind: 'code',
               render: (row) =>
                 projects.data?.items.find(
                   (project) => project.id === row.projectId,
@@ -321,6 +325,7 @@ export default function ApprovalsPage() {
             {
               key: 'status',
               label: t('status'),
+              kind: 'status',
               render: (row) => (
                 <StatusBadge
                   status={row.status === 'returned' ? 'rejected' : row.status}
@@ -328,10 +333,16 @@ export default function ApprovalsPage() {
                 />
               ),
             },
-            { key: 'baseVersion', label: t('base'), sortable: true },
+            {
+              key: 'baseVersion',
+              label: t('base'),
+              kind: 'code',
+              sortable: true,
+            },
             {
               key: 'requestedBy',
               label: t('creator'),
+              kind: 'code',
               sortable: true,
               render: (row) =>
                 requesterName(row, session.data?.user, t('unavailable')),
@@ -339,6 +350,7 @@ export default function ApprovalsPage() {
             {
               key: 'updatedAt',
               label: t('time'),
+              kind: 'date',
               render: (row) => display.formatDateTime(row.updatedAt),
               sortable: true,
             },

@@ -6,6 +6,11 @@
   position: relative;
   font-variant-numeric: tabular-nums;
 }
+.viewport[data-fill='true'] {
+  height: auto;
+  min-height: 0;
+  flex: 1 1 0;
+}
 .axis {
   display: flex;
   position: sticky;

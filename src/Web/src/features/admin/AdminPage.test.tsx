@@ -4,8 +4,10 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import {
@@ -15,7 +17,7 @@ import {
   type Master,
   type MasterCapabilities,
 } from '../../shared/api'
-import { i18n, registerNamespace } from '../../shared/i18n'
+import { defaultTerminology, i18n, registerNamespace } from '../../shared/i18n'
 import * as messages from './messages'
 import AdminPage from '../../pages/admin/AdminPage'
 
@@ -85,8 +87,14 @@ function setup(
     id: 'change1',
     status: 'pending',
   }))
+  const saveTerminology = vi.fn(async (input: typeof defaultTerminology) => ({
+    ...input,
+    version: input.version + 1,
+  }))
   const api = {
     getPreferences: vi.fn(async () => ({ locale: 'en', numberFormat: 'en' })),
+    getTerminology: vi.fn(async () => defaultTerminology),
+    saveTerminology,
     list: vi.fn(async () => ({
       items: [current],
       total: 1,
@@ -123,10 +131,75 @@ function setup(
       </ApiProvider>
     </QueryClientProvider>,
   )
-  return { update, trialMaster, requestMasterPublication }
+  return { update, trialMaster, requestMasterPublication, saveTerminology }
 }
 
 describe('Admin publication and version handling', () => {
+  it('opens terminology settings without placing the form below the table', async () => {
+    await i18n.changeLanguage('en')
+    setup()
+    fireEvent.click(await screen.findByRole('button', { name: 'Terminology' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Terminology' })
+    expect(dialog).toBeVisible()
+    expect(await screen.findByLabelText(/Name \(Japanese\)/)).toBeVisible()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+  it('confirms discarding a changed term and retains it when editing continues', async () => {
+    await i18n.changeLanguage('en')
+    const user = userEvent.setup()
+    setup()
+    await user.click(await screen.findByRole('button', { name: 'Terminology' }))
+    const input = await screen.findByLabelText(/Name \(Japanese\)/)
+    await user.clear(input)
+    await user.type(input, 'Work')
+    await user.keyboard('{Escape}')
+    const confirmation = await screen.findByRole('dialog', {
+      name: 'Discard changes?',
+    })
+    await user.click(
+      within(confirmation).getByRole('button', { name: 'Keep editing' }),
+    )
+    expect(input).toHaveValue('Work')
+    await user.click(screen.getByRole('button', { name: 'Close' }))
+    await user.click(
+      within(
+        await screen.findByRole('dialog', { name: 'Discard changes?' }),
+      ).getByRole('button', { name: 'Discard' }),
+    )
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+  it('prevents closing the terminology dialog while saving', async () => {
+    await i18n.changeLanguage('en')
+    const user = userEvent.setup()
+    const { saveTerminology } = setup()
+    let finish!: () => void
+    saveTerminology.mockImplementationOnce(
+      (input) =>
+        new Promise((resolve) => {
+          finish = () => resolve({ ...input, version: input.version + 1 })
+        }),
+    )
+    await user.click(await screen.findByRole('button', { name: 'Terminology' }))
+    const input = await screen.findByLabelText(/Name \(Japanese\)/)
+    await user.clear(input)
+    await user.type(input, 'Work')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled(),
+    )
+    await user.keyboard('{Escape}')
+    expect(screen.getByRole('dialog', { name: 'Terminology' })).toBeVisible()
+    expect(
+      screen.queryByRole('dialog', { name: 'Discard changes?' }),
+    ).not.toBeInTheDocument()
+    finish()
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Close' })).toBeEnabled(),
+    )
+    await user.click(screen.getByRole('button', { name: 'Close' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
   it('does not expose a category when metadata denies read permission', async () => {
     await i18n.changeLanguage('en')
     setup(false, 'multiplier', 'formula', 4, {

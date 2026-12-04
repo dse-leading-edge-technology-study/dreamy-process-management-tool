@@ -645,10 +645,17 @@ export default function ProcessesPage() {
     })
   }
   const optional = getOptionalColumns(metadata.data?.attributes ?? [])
+  const attributeTypes = new Map(
+    metadata.data?.attributes.map((attribute) => [
+      `attributes.${attribute.id}`,
+      attribute.type,
+    ]),
+  )
   const columns: Column<Process>[] = [
     {
       key: 'code',
       label: t('code'),
+      kind: 'code',
       width: 110,
       render: (row) => (
         <Button
@@ -663,6 +670,7 @@ export default function ProcessesPage() {
     {
       key: 'name',
       label: t('name'),
+      kind: 'name',
       width: 240,
       render: (row) => {
         const type = metadata.data?.processTypes.find(
@@ -732,6 +740,22 @@ export default function ProcessesPage() {
         label:
           optional.find((column) => column.id === key)?.names?.[locale] ||
           t(key),
+        kind:
+          key === 'status'
+            ? 'status'
+            : ['progress', 'effort', 'plannedApportionedEffort'].includes(
+                  key,
+                ) || attributeTypes.get(key) === 'number'
+              ? 'number'
+              : [
+                    'startDate',
+                    'endDate',
+                    'dueDate',
+                    'actualStartDate',
+                    'actualEndDate',
+                  ].includes(key) || attributeTypes.get(key) === 'date'
+                ? 'date'
+                : 'name',
         width: settings.columnWidths[key] ?? 140,
         render: (row) => {
           switch (key) {
@@ -833,6 +857,7 @@ export default function ProcessesPage() {
     {
       key: 'actions',
       label: t('detail'),
+      kind: 'actions',
       width: 180,
       render: (row) => (
         <div className={styles.rowActions}>

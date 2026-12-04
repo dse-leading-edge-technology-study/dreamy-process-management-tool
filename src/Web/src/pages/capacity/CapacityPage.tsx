@@ -267,7 +267,7 @@ function ProjectCapacity({ id }: { id: string }) {
         />
       )}
       {canLoad && query.data && resources.isSuccess && (
-        <Card>
+        <Card className={styles.timelineCard}>
           {timelineRows.length === 0 ? (
             <EmptyState />
           ) : (
@@ -284,6 +284,7 @@ function ProjectCapacity({ id }: { id: string }) {
               </ul>
               <Timeline
                 rows={timelineRows}
+                fill
                 rowHeight={display.rowHeight}
                 regionLabel={t('title')}
                 start={startDate}

@@ -33,6 +33,7 @@ export default function AdminPage() {
   const [params, setParams] = useSearchParams()
   const category = params.get('kind') ?? ''
   const [deleted, setDeleted] = useState(false)
+  const [terminologyOpen, setTerminologyOpen] = useState(false)
   const [cursor, setCursor] = useState<string | undefined>()
   const definitions = useQuery({
     queryKey: ['workspace', 'master-definitions'],
@@ -98,6 +99,9 @@ export default function AdminPage() {
         title={t('title')}
         actions={
           <>
+            <Button onClick={() => setTerminologyOpen(true)}>
+              {t('terminology.title')}
+            </Button>
             <Button
               variant="primary"
               disabled={!selected || !canCreate}
@@ -147,6 +151,7 @@ export default function AdminPage() {
         <ErrorState onRetry={() => void collection.refetch()} />
       ) : (
         <DataTable
+          fill
           rows={rows}
           rowKey={(master) => master.id}
           onRowClick={(master) => setEditing(master)}
@@ -154,13 +159,15 @@ export default function AdminPage() {
             {
               key: 'name',
               label: t('name'),
+              kind: 'name',
               render: (master) => master.names[locale] || master.names.ja,
               sortable: true,
             },
-            { key: 'code', label: t('code'), sortable: true },
+            { key: 'code', label: t('code'), kind: 'code', sortable: true },
             {
               key: 'status',
               label: t('status'),
+              kind: 'status',
               render: (master) => {
                 const status = master.deletedAt
                   ? 'deleted'
@@ -175,10 +182,11 @@ export default function AdminPage() {
                 )
               },
             },
-            { key: 'version', label: t('version') },
+            { key: 'version', label: t('version'), kind: 'code' },
             {
               key: 'actions',
               label: t('actions'),
+              kind: 'actions',
               render: (master) =>
                 master.deletedAt ? (
                   <Button
@@ -214,7 +222,12 @@ export default function AdminPage() {
         <Button onClick={() => setCursor(undefined)}>{t('first')}</Button>
       )}
       {(restore.error || remove.error) && <ErrorState title={t('error')} />}
-      <TerminologySettings canEdit={adminFallback} />
+      {terminologyOpen && (
+        <TerminologySettings
+          canEdit={adminFallback}
+          onClose={() => setTerminologyOpen(false)}
+        />
+      )}
       {editing !== undefined && editorDefinition && (
         <MasterEditor
           key={editing?.id ?? editorDefinition.kind}

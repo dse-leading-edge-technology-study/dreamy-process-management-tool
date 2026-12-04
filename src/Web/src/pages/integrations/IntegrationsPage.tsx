@@ -87,6 +87,7 @@ export default function IntegrationsPage() {
         <ErrorState onRetry={() => void collection.refetch()} />
       ) : (
         <DataTable
+          fill
           rows={collection.data.items}
           rowKey={(integration) => integration.id}
           onRowClick={(integration) => setEditing(integration)}
@@ -94,6 +95,7 @@ export default function IntegrationsPage() {
             {
               key: 'name',
               label: t('name'),
+              kind: 'name',
               render: (integration) =>
                 integration.names[locale] || integration.names.ja,
               sortable: true,
@@ -101,6 +103,7 @@ export default function IntegrationsPage() {
             {
               key: 'method',
               label: t('method'),
+              kind: 'code',
               render: (integration) =>
                 definition.data?.methods.find(
                   (method) => method.code === integration.method,
@@ -109,12 +112,18 @@ export default function IntegrationsPage() {
             {
               key: 'frequency',
               label: t('frequency'),
+              kind: 'status',
               render: (integration) => t(integration.frequency),
             },
-            { key: 'mappingVersion', label: t('mappingVersion') },
+            {
+              key: 'mappingVersion',
+              label: t('mappingVersion'),
+              kind: 'code',
+            },
             {
               key: 'status',
               label: t('status'),
+              kind: 'status',
               render: (integration) => (
                 <StatusBadge
                   status={
@@ -129,6 +138,7 @@ export default function IntegrationsPage() {
             {
               key: 'actions',
               label: t('actions'),
+              kind: 'actions',
               render: (integration) =>
                 integration.deletedAt ? (
                   <Button

@@ -1,17 +1,22 @@
 import {
   type MouseEvent,
   useEffect,
+  useId,
   useRef,
   useState,
   type CSSProperties,
   type ReactNode,
 } from 'react'
+import { createPortal } from 'react-dom'
 import { useTranslation } from '../i18n'
 import styles from './ui.module.css'
 export type RowId = string | number
+export type ColumnKind =
+  'code' | 'name' | 'date' | 'number' | 'status' | 'actions'
 export interface Column<T> {
   key: string
   label: ReactNode
+  kind?: ColumnKind
   render?: (item: T) => ReactNode
   sortable?: boolean
   sortValue?: (item: T) => string | number | null | undefined
@@ -31,13 +36,34 @@ export interface DataTableProps<T> {
   onSelectionChange?: (ids: RowId[]) => void
   caption?: string
   stickyHeader?: boolean
-  // Let the table use the page's remaining height instead of an inner scroll area.
+  // Let the table use its parent's remaining height instead of a fixed-height area.
   fill?: boolean
   scrollLeft?: number
   scrollTop?: number
   rowHeight?: number
   onScrollChange?: (position: { scrollLeft: number; scrollTop: number }) => void
 }
+
+function isClipped(element: HTMLElement) {
+  return (
+    element.scrollWidth > element.clientWidth ||
+    element.scrollHeight > element.clientHeight
+  )
+}
+
+function hasFocusableContent(cell: HTMLElement) {
+  const selector =
+    'a[href], area[href], button, input, select, textarea, [tabindex], [contenteditable="true"]'
+  return [...cell.querySelectorAll<HTMLElement>(selector)].some(
+    (element) =>
+      element.tabIndex >= 0 &&
+      !element.matches(':disabled') &&
+      !element.closest('[hidden], [inert], [aria-hidden="true"]') &&
+      element.getClientRects().length > 0 &&
+      getComputedStyle(element).visibility !== 'hidden',
+  )
+}
+
 export function DataTable<T>({
   columns,
   rows,
@@ -59,6 +85,41 @@ export function DataTable<T>({
 }: DataTableProps<T>) {
   const { t } = useTranslation('common')
   const container = useRef<HTMLDivElement>(null)
+  const tooltipRef = useRef<HTMLDivElement>(null)
+  const tooltipId = useId()
+  const [tooltip, setTooltip] = useState<{
+    rowId: RowId
+    key: string
+    text: string
+    left: number
+    top: number
+    above: boolean
+    target: HTMLElement
+  } | null>(null)
+  function showTooltip(target: HTMLElement, rowId: RowId, key: string) {
+    if (!isClipped(target)) return
+    const rect = target.getBoundingClientRect()
+    const above = rect.bottom + 120 > window.innerHeight
+    setTooltip({
+      rowId,
+      key,
+      text: target.textContent?.trim() ?? '',
+      left: Math.max(8, Math.min(rect.left, window.innerWidth - 328)),
+      top: above ? rect.top + 1 : rect.bottom - 1,
+      above,
+      target,
+    })
+  }
+  useEffect(() => {
+    if (!tooltip) return
+    const hide = () => setTooltip(null)
+    window.addEventListener('scroll', hide, true)
+    window.addEventListener('resize', hide)
+    return () => {
+      window.removeEventListener('scroll', hide, true)
+      window.removeEventListener('resize', hide)
+    }
+  }, [tooltip])
   useEffect(() => {
     const element = container.current
     if (!element) return
@@ -67,41 +128,67 @@ export function DataTable<T>({
     if (scrollTop !== undefined && element.scrollTop !== scrollTop)
       element.scrollTop = scrollTop
   }, [scrollLeft, scrollTop])
-  // In fill mode the app's main scrolls vertically, so a CSS sticky header
-  // (bound to this horizontal scroller) cannot follow it; offset it instead.
   useEffect(() => {
-    const element = container.current
-    if (!fill || !element || !stickyHeader) return
-    const table = element.querySelector('table')
-    let parent = element.parentElement
-    while (parent && !/(auto|scroll)/.test(getComputedStyle(parent).overflowY))
-      parent = parent.parentElement
-    if (!table || !parent) return
-    const scroller = parent
-    const update = () => {
-      const pinned = scroller.firstElementChild
-      const line =
-        pinned && getComputedStyle(pinned).position === 'sticky'
-          ? pinned.getBoundingClientRect().bottom
-          : scroller.getBoundingClientRect().top
-      const head = table.tHead?.getBoundingClientRect()
-      if (!head) return
-      const max = Math.max(
-        0,
-        table.getBoundingClientRect().bottom - head.bottom - head.height,
+    const table = container.current?.querySelector('table')
+    if (!table) return
+    const observed = new Set<HTMLTableCellElement>()
+    let frame: number | undefined
+    const refresh = () => {
+      frame = undefined
+      const cells = new Set(
+        table.querySelectorAll<HTMLTableCellElement>(
+          'tbody td[data-kind="code"]',
+        ),
       )
-      const top = head.top
-      const offset = Math.min(max, Math.max(0, line - top))
-      table.style.setProperty('--sticky-offset', `${offset}px`)
+      for (const cell of observed) {
+        if (!cells.has(cell)) {
+          resize.unobserve(cell)
+          observed.delete(cell)
+        }
+      }
+      for (const cell of cells) {
+        if (!observed.has(cell)) {
+          resize.observe(cell)
+          observed.add(cell)
+        }
+        const needsTabStop = isClipped(cell) && !hasFocusableContent(cell)
+        if (needsTabStop && cell.getAttribute('tabindex') !== '0')
+          cell.setAttribute('tabindex', '0')
+        else if (!needsTabStop && cell.hasAttribute('tabindex'))
+          cell.removeAttribute('tabindex')
+      }
     }
-    update()
-    scroller.addEventListener('scroll', update, { passive: true })
-    window.addEventListener('resize', update)
+    const schedule = () => {
+      if (frame === undefined) frame = requestAnimationFrame(refresh)
+    }
+    const resize = new ResizeObserver(schedule)
+    const mutation = new MutationObserver(schedule)
+    mutation.observe(table, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+      attributes: true,
+      attributeFilter: [
+        'tabindex',
+        'disabled',
+        'hidden',
+        'inert',
+        'aria-hidden',
+        'href',
+        'style',
+        'class',
+        'contenteditable',
+      ],
+    })
+    document.fonts?.addEventListener('loadingdone', schedule)
+    refresh()
     return () => {
-      scroller.removeEventListener('scroll', update)
-      window.removeEventListener('resize', update)
+      if (frame !== undefined) cancelAnimationFrame(frame)
+      resize.disconnect()
+      mutation.disconnect()
+      document.fonts?.removeEventListener('loadingdone', schedule)
     }
-  }, [fill, stickyHeader, rows.length])
+  }, [])
   const [sort, setSort] = useState<{
     key: string
     direction: 'ascending' | 'descending'
@@ -152,7 +239,7 @@ export function DataTable<T>({
         <thead>
           <tr>
             {onSelectionChange && (
-              <th scope="col">
+              <th scope="col" data-kind="selection">
                 <input
                   type="checkbox"
                   aria-label={t('selectAll')}
@@ -178,8 +265,13 @@ export function DataTable<T>({
               <th
                 key={item.key}
                 scope="col"
+                data-kind={item.kind}
                 className={item.sortable ? styles.sortHeader : undefined}
-                style={{ width: item.width, whiteSpace: item.whiteSpace }}
+                style={{
+                  width: item.width,
+                  minWidth: item.width,
+                  whiteSpace: item.whiteSpace,
+                }}
                 aria-sort={
                   sort?.key === item.key
                     ? sort.direction
@@ -255,7 +347,7 @@ export function DataTable<T>({
                 }}
               >
                 {onSelectionChange && (
-                  <td>
+                  <td data-kind="selection">
                     <input
                       type="checkbox"
                       aria-label={t('selectRow', {
@@ -272,7 +364,73 @@ export function DataTable<T>({
                   </td>
                 )}
                 {columns.map((item, index) => (
-                  <td key={item.key} style={{ whiteSpace: item.whiteSpace }}>
+                  <td
+                    key={item.key}
+                    data-kind={item.kind}
+                    aria-describedby={
+                      tooltip?.rowId === id && tooltip.key === item.key
+                        ? tooltipId
+                        : undefined
+                    }
+                    onMouseEnter={
+                      item.kind === 'code'
+                        ? (event) =>
+                            showTooltip(event.currentTarget, id, item.key)
+                        : undefined
+                    }
+                    onMouseLeave={
+                      item.kind === 'code'
+                        ? (event) => {
+                            if (
+                              !(
+                                event.relatedTarget instanceof Node &&
+                                tooltipRef.current?.contains(
+                                  event.relatedTarget,
+                                )
+                              ) &&
+                              !event.currentTarget.contains(
+                                document.activeElement,
+                              )
+                            )
+                              setTooltip(null)
+                          }
+                        : undefined
+                    }
+                    onFocus={
+                      item.kind === 'code'
+                        ? (event) =>
+                            showTooltip(event.currentTarget, id, item.key)
+                        : undefined
+                    }
+                    onBlur={
+                      item.kind === 'code'
+                        ? (event) => {
+                            if (
+                              !event.currentTarget.contains(
+                                event.relatedTarget,
+                              ) &&
+                              !event.currentTarget.matches(':hover')
+                            )
+                              setTooltip(null)
+                          }
+                        : undefined
+                    }
+                    onKeyDown={
+                      item.kind === 'code'
+                        ? (event) => {
+                            if (event.key === 'Escape' && tooltip) {
+                              event.stopPropagation()
+                              setTooltip(null)
+                            }
+                          }
+                        : undefined
+                    }
+                    style={{
+                      width: item.width,
+                      minWidth: item.width,
+                      whiteSpace: item.whiteSpace,
+                    }}
+                  >
                     {onRowClick && index === 0 ? (
                       <button
                         className={styles.rowLink}
@@ -301,6 +459,27 @@ export function DataTable<T>({
           {t('empty')}
         </div>
       )}
+      {tooltip &&
+        createPortal(
+          <div
+            ref={tooltipRef}
+            id={tooltipId}
+            role="tooltip"
+            className={styles.codeTooltip}
+            style={{
+              left: tooltip.left,
+              top: tooltip.top,
+              transform: tooltip.above ? 'translateY(-100%)' : undefined,
+            }}
+            onMouseLeave={() => {
+              if (!tooltip.target.contains(document.activeElement))
+                setTooltip(null)
+            }}
+          >
+            {tooltip.text}
+          </div>,
+          document.body,
+        )}
     </div>
   )
 }

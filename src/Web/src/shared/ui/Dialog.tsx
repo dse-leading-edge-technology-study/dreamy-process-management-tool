@@ -111,6 +111,7 @@ export interface DialogProps {
   children: ReactNode
   footer?: ReactNode
   dirty?: boolean
+  pending?: boolean
 }
 function DialogFrame({
   title,
@@ -119,12 +120,14 @@ function DialogFrame({
   children,
   footer,
   dirty,
+  pending,
   drawer = false,
 }: DialogProps & { drawer?: boolean }) {
   const { t } = useTranslation('common')
   const { boundary, dialogRef } = useDialogFocusBoundary(open)
   const [confirming, setConfirming] = useState(false)
   const dismiss = () => {
+    if (pending) return
     if (dirty) setConfirming(true)
     else onClose()
   }
@@ -134,7 +137,8 @@ function DialogFrame({
       onOpenChange={(next) => {
         if (!next) dismiss()
       }}
-      isDismissable
+      isDismissable={!pending}
+      isKeyboardDismissDisabled={pending}
       className={`${styles.overlay} ${drawer ? styles.drawerOverlay : ''}`}
     >
       <Modal className={`${styles.modal} ${drawer ? styles.drawer : ''}`}>
@@ -142,7 +146,12 @@ function DialogFrame({
           <AriaDialog ref={dialogRef} className={styles.dialog}>
             <header className={styles.dialogHeader}>
               <Heading slot="title">{title}</Heading>
-              <IconButton label={t('close')} variant="ghost" onClick={dismiss}>
+              <IconButton
+                label={t('close')}
+                variant="ghost"
+                pending={pending}
+                onClick={dismiss}
+              >
                 <X size={18} />
               </IconButton>
             </header>
@@ -180,7 +189,6 @@ export interface ConfirmDialogProps extends Omit<DialogProps, 'footer'> {
   onConfirm: () => void
   confirmLabel?: string
   cancelLabel?: string
-  pending?: boolean
   danger?: boolean
 }
 export function ConfirmDialog({

@@ -382,12 +382,8 @@ textarea.input {
 }
 .tableFill {
   max-height: none;
-  flex-shrink: 0;
-}
-/* The vertical scroller is the app's main, so DataTable offsets the header. */
-.tableFill .table[data-sticky='true'] th {
-  position: relative;
-  transform: translateY(var(--sticky-offset, 0px));
+  flex: 1 1 0;
+  min-height: 0;
 }
 /* Dense rows keep ten records visible on a 700px-high screen. */
 .tableFill .table caption {
@@ -414,6 +410,78 @@ textarea.input {
   border-spacing: 0;
   text-align: left;
   font-variant-numeric: tabular-nums;
+}
+.table th[data-kind='selection'],
+.table td[data-kind='selection'] {
+  width: 40px;
+  min-width: 40px;
+  max-width: 40px;
+  padding-inline: 8px;
+  text-align: center;
+}
+.table th[data-kind='code'],
+.table td[data-kind='code'],
+.table th[data-kind='date'],
+.table td[data-kind='date'],
+.table th[data-kind='number'],
+.table td[data-kind='number'],
+.table th[data-kind='status'],
+.table td[data-kind='status'],
+.table th[data-kind='actions'],
+.table td[data-kind='actions'] {
+  width: 1%;
+  white-space: nowrap;
+}
+.table th[data-kind='name'],
+.table td[data-kind='name'] {
+  width: 99%;
+  min-width: 200px;
+}
+.table th[data-kind='code'],
+.table td[data-kind='code'] {
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.codeTooltip {
+  position: fixed;
+  z-index: 100;
+  max-width: min(320px, 80vw);
+  max-height: 60vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-raised);
+  color: var(--text);
+  box-shadow: var(--shadow);
+}
+.table th[data-kind='number'],
+.table td[data-kind='number'] {
+  text-align: right;
+}
+.table th[data-kind='actions'] {
+  position: sticky;
+  right: 0;
+  z-index: 4;
+  background: var(--surface-subtle);
+}
+.table td[data-kind='actions'] {
+  position: sticky;
+  right: 0;
+  z-index: 1;
+  background: var(--surface);
+}
+.table tbody tr:nth-child(even) td[data-kind='actions'] {
+  background: var(--surface-subtle);
+}
+.table tbody tr:hover td[data-kind='actions'] {
+  background: var(--hover);
+}
+.table tbody tr[data-selected='true'] td[data-kind='actions'] {
+  background: var(--selected);
 }
 .table caption {
   text-align: left;

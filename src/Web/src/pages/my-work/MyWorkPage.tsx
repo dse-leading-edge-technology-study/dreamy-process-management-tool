@@ -21,6 +21,7 @@ import {
 import { activityDestination, filterActivities } from './model'
 import { namespace } from './messages'
 import { MyProcesses } from './MyProcesses'
+import styles from './my-work.module.css'
 
 export default function MyWorkPage() {
   const { t, i18n } = useTranslation(namespace)
@@ -150,6 +151,7 @@ export default function MyWorkPage() {
         />
       )}
       <section
+        className={styles.panel}
         role="tabpanel"
         id={`panel-${tab}`}
         aria-labelledby={`tab-${tab}`}
@@ -174,13 +176,15 @@ export default function MyWorkPage() {
           />
         ) : tab === 'assigned' ? (
           <DataTable
+            fill
             columns={[
               {
                 key: 'name',
                 label: t('projectName'),
+                kind: 'name',
                 render: (project) => project.names[locale] || project.names.ja,
               },
-              { key: 'code', label: t('projectCode') },
+              { key: 'code', label: t('projectCode'), kind: 'code' },
             ]}
             rows={assigned}
             rowKey={(project) => project.id}
@@ -190,11 +194,13 @@ export default function MyWorkPage() {
           />
         ) : (
           <DataTable
+            fill
             columns={[
-              { key: 'title', label: t('name') },
+              { key: 'title', label: t('name'), kind: 'name' },
               {
                 key: 'projectId',
                 label: t('project'),
+                kind: 'code',
                 render: (activity) => {
                   const project = authorized.find(
                     (item) => item.id === activity.projectId,
@@ -205,6 +211,7 @@ export default function MyWorkPage() {
               {
                 key: 'updatedAt',
                 label: t('updated'),
+                kind: 'date',
                 render: (activity) =>
                   display.formatDateTime(activity.updatedAt),
               },
