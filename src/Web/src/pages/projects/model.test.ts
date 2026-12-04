@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { Project } from '../../shared/api/types'
+import type { FieldDefinition, Project } from '../../shared/api/types'
 import { filterProjects, retainAuthorizedSelection } from './model'
 
 const projects = [
@@ -37,5 +37,42 @@ describe('project search and selection', () => {
     expect(retainAuthorizedSelection(['b', 'a'], projects.slice(1))).toEqual([
       'b',
     ])
+  })
+})
+
+describe('project attribute filters', () => {
+  const definitions: FieldDefinition[] = [
+    {
+      id: 'model',
+      names: { ja: '機種', en: 'Model' },
+      type: 'text',
+      required: false,
+      editable: true,
+      searchable: true,
+      defaultValue: null,
+    },
+    {
+      id: 'units',
+      names: { ja: '台数', en: 'Units' },
+      type: 'number',
+      required: false,
+      editable: true,
+      searchable: true,
+      defaultValue: null,
+    },
+  ]
+  const rows = [
+    { ...projects[0], attributes: { model: 'ＭＸ-200', units: 3 } },
+    { ...projects[1], attributes: { model: 'LX-100', units: 30 } },
+  ] as Project[]
+  it('combines normalized text and exact number conditions', () => {
+    const ids = (conditions: Record<string, string>) =>
+      filterProjects(rows, '', '', conditions, definitions).map(
+        (item) => item.id,
+      )
+    expect(ids({ model: 'mx' })).toEqual(['a'])
+    expect(ids({ units: '3' })).toEqual(['a'])
+    expect(ids({ model: 'x', units: '30' })).toEqual(['b'])
+    expect(ids({})).toEqual(['a', 'b'])
   })
 })

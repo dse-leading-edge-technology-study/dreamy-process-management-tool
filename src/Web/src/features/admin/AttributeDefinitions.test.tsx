@@ -143,3 +143,83 @@ it('edits common attribute identity, constraints, localized options, and order w
     JSON.parse(screen.getByTestId('definitions').textContent!),
   ).toHaveLength(1)
 })
+
+it('chooses project targets and the per-attribute copy setting only for attribute masters', async () => {
+  await i18n.changeLanguage('ja')
+  function TargetHarness() {
+    const [definitions, setDefinitions] = useState<FieldDefinition[]>([])
+    return (
+      <>
+        <AttributeDefinitions
+          definitions={definitions}
+          onChange={setDefinitions}
+          disabled={false}
+          targetSelectable
+        />
+        <output data-testid="definitions">{JSON.stringify(definitions)}</output>
+      </>
+    )
+  }
+  render(<TargetHarness />)
+  fireEvent.click(screen.getByRole('button', { name: '属性を追加' }))
+  const target = screen.getByLabelText(/^対象/)
+  expect(target).toHaveValue('process')
+  const copy = /工程を作成したときに案件の値をコピーする/
+  expect(screen.queryByLabelText(copy)).not.toBeInTheDocument()
+  fireEvent.change(target, { target: { value: 'project' } })
+  expect(screen.getByLabelText(copy)).toBeChecked()
+  fireEvent.click(screen.getByLabelText(copy))
+  expect(
+    JSON.parse(screen.getByTestId('definitions').textContent!)[0],
+  ).toMatchObject({ target: 'project', copyToProcess: false })
+})
+
+it('hides the target choice outside attribute masters', () => {
+  render(<Harness />)
+  fireEvent.click(
+    screen.getByRole('button', { name: /^(属性を追加|Add attribute)$/ }),
+  )
+  expect(screen.getByLabelText(/^(属性 ID|Attribute ID)/)).toBeVisible()
+  expect(screen.queryByLabelText(/^(対象|Target)/)).not.toBeInTheDocument()
+})
+
+it('warns when a published attribute is moved to another target', async () => {
+  await i18n.changeLanguage('ja')
+  const published: FieldDefinition = {
+    id: 'model',
+    names: { ja: '型式', en: 'Model' },
+    type: 'text',
+    required: false,
+    editable: true,
+    searchable: true,
+    defaultValue: null,
+  }
+  function PublishedHarness() {
+    const [definitions, setDefinitions] = useState([published])
+    return (
+      <AttributeDefinitions
+        definitions={definitions}
+        onChange={setDefinitions}
+        disabled={false}
+        targetSelectable
+        publishedDefinitions={[published]}
+      />
+    )
+  }
+  render(<PublishedHarness />)
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  fireEvent.change(screen.getByLabelText(/^対象/), {
+    target: { value: 'project' },
+  })
+  expect(screen.getByRole('alert')).toHaveTextContent(
+    '公開済みの属性の対象は変更できません',
+  )
+  fireEvent.click(screen.getByRole('button', { name: '属性を追加' }))
+  const rows = screen.getAllByLabelText(/^対象/)
+  fireEvent.change(screen.getAllByLabelText(/^属性 ID/)[1], {
+    target: { value: 'model' },
+  })
+  fireEvent.change(rows[0], { target: { value: 'process' } })
+  fireEvent.change(rows[1], { target: { value: 'project' } })
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+})
