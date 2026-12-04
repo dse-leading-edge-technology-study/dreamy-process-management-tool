@@ -375,6 +375,7 @@ export default function AlertsPage() {
       )}
       {alerts.data && (
         <DataTable
+          tableId="alerts"
           fill
           rows={alerts.data.items}
           rowKey={(alert) => alert.id}

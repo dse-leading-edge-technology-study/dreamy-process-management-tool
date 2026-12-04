@@ -475,6 +475,7 @@ function GenerationForm({
       {preview && (
         <Card title={t('candidates')}>
           <DataTable
+            tableId="generation-1"
             rows={diffs}
             rowKey={(diff) => diff.entityId}
             onRowClick={(diff) =>
@@ -549,6 +550,7 @@ function GenerationForm({
             <section>
               <h3>{t('competitions')}</h3>
               <DataTable
+                tableId="generation-2"
                 rows={preview.change.exclusions}
                 rowKey={(row) => row.entityId}
                 columns={[
@@ -641,6 +643,7 @@ function GenerationForm({
           <>
             {selectedDiff && (
               <DataTable
+                tableId="generation-3"
                 rows={(
                   [
                     'name',
@@ -696,6 +699,7 @@ function GenerationForm({
               />
             )}
             <DataTable
+              tableId="generation-4"
               rows={
                 preview?.change.provenance?.filter(
                   (entry) => entry.entityId === selected.id,
@@ -736,6 +740,7 @@ function GenerationForm({
               ]}
             />
             <DataTable
+              tableId="generation-5"
               rows={Object.entries(selected.attributes).map(([key, value]) => ({
                 key,
                 value,

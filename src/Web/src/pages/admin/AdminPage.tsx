@@ -151,6 +151,7 @@ export default function AdminPage() {
         <ErrorState onRetry={() => void collection.refetch()} />
       ) : (
         <DataTable
+          tableId="admin"
           fill
           rows={rows}
           rowKey={(master) => master.id}

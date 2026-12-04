@@ -193,6 +193,7 @@ export function ProcessHistory({
           />
         ) : history.data?.length ? (
           <DataTable
+            tableId="process-history"
             rows={history.data}
             rowKey={(row) => row.id}
             columns={[

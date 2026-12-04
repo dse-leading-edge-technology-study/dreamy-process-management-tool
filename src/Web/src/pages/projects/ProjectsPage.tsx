@@ -465,6 +465,7 @@ export default function ProjectsPage() {
         <EmptyState title={t('empty')} />
       ) : (
         <DataTable
+          tableId="projects"
           fill
           columns={columns}
           rows={visible}

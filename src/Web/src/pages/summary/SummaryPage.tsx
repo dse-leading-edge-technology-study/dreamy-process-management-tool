@@ -389,6 +389,7 @@ export default function SummaryPage() {
             {!warningsCollapsed &&
               (visibleWarnings.length ? (
                 <DataTable
+                  tableId="summary-1"
                   rows={visibleWarnings}
                   rowKey={(alert) => alert.id}
                   caption={t('warnings')}
@@ -486,6 +487,7 @@ export default function SummaryPage() {
             {kind === 'milestone' ? (
               milestoneRows.length ? (
                 <DataTable
+                  tableId="summary-2"
                   columns={columns}
                   rows={milestoneRows}
                   rowKey={(item) => item.id}
@@ -497,6 +499,7 @@ export default function SummaryPage() {
               <EmptyLine>{t('noIssues')}</EmptyLine>
             ) : (
               <DataTable
+                tableId="summary-3"
                 rows={issueRows}
                 rowKey={(item) => item.id}
                 columns={[

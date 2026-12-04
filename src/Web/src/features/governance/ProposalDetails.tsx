@@ -67,6 +67,7 @@ export function ProposalDetails({ proposal }: { proposal: Change }) {
       </dl>
       <Card title={t('target')}>
         <DataTable
+          tableId="proposal-details"
           rows={rows}
           rowKey={(row) => row.id}
           columns={[

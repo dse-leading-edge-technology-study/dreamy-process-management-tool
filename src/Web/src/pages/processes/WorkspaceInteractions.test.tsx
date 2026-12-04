@@ -389,7 +389,9 @@ describe('workspace display and scheduling interactions', () => {
     await userEvent.click(
       screen.getByRole('button', { name: i18n.t('processes:gantt') }),
     )
-    const separator = await screen.findByRole('separator')
+    const separator = await screen.findByRole('separator', {
+      name: i18n.t('common:timelineLabelWidth'),
+    })
     expect(separator).toHaveAttribute('aria-valuenow', '420')
     fireEvent.keyDown(separator, { key: 'ArrowRight' })
     await waitFor(async () =>
@@ -401,15 +403,17 @@ describe('workspace display and scheduling interactions', () => {
     await userEvent.click(
       screen.getByRole('button', { name: i18n.t('processes:gantt') }),
     )
-    expect(await screen.findByRole('separator')).toHaveAttribute(
-      'aria-valuenow',
-      '440',
-    )
+    expect(
+      await screen.findByRole('separator', {
+        name: i18n.t('common:timelineLabelWidth'),
+      }),
+    ).toHaveAttribute('aria-valuenow', '440')
     await choose('Saved views', 'Task owners')
-    expect(await screen.findByRole('separator')).toHaveAttribute(
-      'aria-valuenow',
-      '560',
-    )
+    expect(
+      await screen.findByRole('separator', {
+        name: i18n.t('common:timelineLabelWidth'),
+      }),
+    ).toHaveAttribute('aria-valuenow', '560')
     const timeline = within(
       await screen.findByRole('region', { name: 'Timeline' }),
     )
@@ -705,12 +709,11 @@ describe('workspace display and scheduling interactions', () => {
         name: i18n.t('processes:moveRight', { name: 'Planned effort' }),
       }),
     )
-    fireEvent.change(
-      dialog.getByLabelText(
-        i18n.t('processes:columnWidth', { name: 'Planned effort' }),
-      ),
-      { target: { value: '220' } },
+    const widthField = dialog.getByLabelText(
+      i18n.t('processes:columnWidth', { name: 'Planned effort' }),
     )
+    await userEvent.clear(widthField)
+    await userEvent.type(widthField, '220{Enter}')
     await userEvent.click(dialog.getByRole('button', { name: 'Save' }))
     await waitFor(async () =>
       expect((await api.getPreferences()).columns.processes).toContain(

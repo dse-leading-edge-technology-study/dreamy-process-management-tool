@@ -300,6 +300,7 @@ export default function ApprovalsPage() {
       )}
       {proposals.data && (
         <DataTable
+          tableId="approvals"
           fill
           rows={proposals.data.items}
           rowKey={(row) => row.id}

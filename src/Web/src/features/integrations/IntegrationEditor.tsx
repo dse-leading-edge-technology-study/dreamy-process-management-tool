@@ -692,6 +692,7 @@ export function IntegrationEditor({
         {trialResult && (
           <>
             <DataTable
+              tableId="integration-editor"
               rows={Object.entries(trialResult.values).map(([key, value]) => ({
                 key,
                 value,

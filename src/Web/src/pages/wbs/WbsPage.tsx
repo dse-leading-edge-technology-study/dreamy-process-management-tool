@@ -196,6 +196,7 @@ export default function WbsPage() {
       {tasks.data && (
         <Card className={`${styles.pane} ${styles.tasks}`}>
           <DataTable
+            tableId="wbs-1"
             fill
             rowHeight={display.rowHeight}
             rows={rows}
@@ -351,6 +352,7 @@ export default function WbsPage() {
       {selected?.issueRecords && selected.issueRecords.length > 0 && (
         <Card className={styles.issues} title={t('issues')}>
           <DataTable
+            tableId="wbs-2"
             rows={selected.issueRecords}
             rowKey={(record) => record.id}
             columns={[
@@ -459,6 +461,7 @@ export default function WbsPage() {
         onClose={() => setHierarchy(false)}
       >
         <DataTable
+          tableId="wbs-3"
           rows={allRows}
           rowKey={(task) => task.id}
           columns={[
@@ -504,6 +507,7 @@ export default function WbsPage() {
           <ErrorState onRetry={() => void processes.refetch()} />
         ) : (
           <DataTable
+            tableId="wbs-4"
             rows={(processes.data?.items ?? []).filter(
               (process) =>
                 selected?.processIds.includes(process.id) ||

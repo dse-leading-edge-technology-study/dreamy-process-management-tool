@@ -238,6 +238,7 @@ export function ImportDialog({
         )}
         {errors.length > 0 && (
           <DataTable
+            tableId="import-dialog"
             caption={t('validation')}
             rows={errors}
             rowKey={(error) => `${error.row}-${error.field}-${error.code}`}

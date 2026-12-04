@@ -723,6 +723,7 @@ export function ProcessEditor({
       />
       {conflicting && base && (
         <DataTable
+          tableId="process-editor"
           rows={
             ['name', 'code', 'startDate', 'endDate', 'description'] as const
           }

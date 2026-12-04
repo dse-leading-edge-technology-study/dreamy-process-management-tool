@@ -601,6 +601,7 @@ export function MasterEditor({
             definition.basicRoles && (
               <Card title={t('initialPermissions')}>
                 <DataTable
+                  tableId="master-editor-1"
                   rows={definition.basicRoles}
                   rowKey={(role) => role.code}
                   columns={[
@@ -694,6 +695,7 @@ export function MasterEditor({
         {trial && (
           <>
             <DataTable
+              tableId="master-editor-2"
               rows={Object.entries(trial.results).map(([key, value]) => ({
                 key,
                 value,
