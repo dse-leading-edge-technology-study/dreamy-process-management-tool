@@ -857,9 +857,8 @@ describe('integrated process workspace', () => {
     const start = screen.getByRole('menuitemcheckbox', {
       name: 'Planned start',
     })
-    await waitFor(() =>
-      expect(screen.getByRole('menu')).toHaveAttribute('aria-busy', 'true'),
-    )
+    expect(await screen.findByText('Saving…')).toHaveAttribute('role', 'status')
+    expect(screen.getByRole('menu')).not.toHaveAttribute('aria-busy')
     // Choices made during a save apply at once and wait for it.
     expect(start).not.toHaveAttribute('aria-disabled')
     await user.click(start)
@@ -912,6 +911,8 @@ describe('integrated process workspace', () => {
     expect(saveButton).toBeEnabled()
     await user.click(saveButton)
     expect(spy).toHaveBeenCalledOnce()
+    // The dialog tells that the save is waiting or running.
+    expect(dialog.getByRole('status')).toHaveTextContent('Saving…')
     release()
     await waitFor(() => expect(spy).toHaveBeenCalledTimes(2))
     release()
@@ -923,6 +924,7 @@ describe('integrated process workspace', () => {
         'startDate',
       ]),
     )
+    expect(dialog.getByRole('status')).toBeEmptyDOMElement()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 

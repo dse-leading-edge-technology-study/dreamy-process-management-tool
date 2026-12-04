@@ -35,10 +35,10 @@ export interface ColumnPickerProps {
   disabled?: boolean
   // Why the columns cannot be changed while disabled, shown above the columns.
   disabledReason?: string
-  // Marks the menu busy while earlier choices are being saved. Choices stay
-  // available (the caller queues them), and nothing is added that would move
-  // the items under the pointer.
-  busy?: boolean
+  // Earlier choices are still being saved. Choices stay available (the caller
+  // queues them); the state is announced outside the menu so neither the
+  // items nor the announcement of the item just toggled are affected.
+  saving?: boolean
   // Extra commands below the reset item, e.g. opening column order and width settings.
   actions?: ColumnPickerAction[]
 }
@@ -55,7 +55,7 @@ export function ColumnPicker({
   compact,
   disabled,
   disabledReason,
-  busy,
+  saving,
   actions = [],
 }: ColumnPickerProps) {
   const { t } = useTranslation('common')
@@ -194,6 +194,8 @@ export function ColumnPicker({
         {!compact && name}
         <ChevronDown size={14} aria-hidden="true" />
       </Button>
+      {/* Kept outside the toolbar layout; only read by assistive technology. */}
+      {createPortal(<SaveStatus saving={saving} hidden />, document.body)}
       {open &&
         createPortal(
           <div
@@ -201,7 +203,6 @@ export function ColumnPicker({
             id={menuId}
             role="menu"
             aria-label={name}
-            aria-busy={busy || undefined}
             className={styles.columnPickerMenu}
             style={{
               top: position?.top ?? 0,
@@ -318,5 +319,28 @@ export function ColumnPicker({
           document.body,
         )}
     </>
+  )
+}
+
+/**
+ * Announces that preferences are being saved (including saves waiting for an
+ * earlier one) without moving anything: the live region is always present and
+ * only its text changes. `hidden` keeps it for assistive technology only.
+ */
+export function SaveStatus({
+  saving,
+  hidden,
+}: {
+  saving?: boolean
+  hidden?: boolean
+}) {
+  const { t } = useTranslation('common')
+  return (
+    <span
+      role="status"
+      className={hidden ? styles.visuallyHidden : styles.saveStatus}
+    >
+      {saving ? t('saving') : ''}
+    </span>
   )
 }

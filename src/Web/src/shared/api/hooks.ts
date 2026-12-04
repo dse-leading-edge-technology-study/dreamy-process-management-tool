@@ -1,9 +1,14 @@
-import { useContext, useEffect, useReducer, useRef } from 'react'
+import {
+  useContext,
+  useEffect,
+  useReducer,
+  useRef,
+  useSyncExternalStore,
+} from 'react'
 import {
   type InvalidateQueryFilters,
   type QueryClient,
   MutationObserver,
-  useIsMutating,
   useMutation,
   useQuery,
   useQueryClient,
@@ -19,6 +24,7 @@ import type {
   WorkspaceApi,
 } from './types'
 import { ApiContext } from './context'
+import { ApiError } from './errors'
 
 export function useApi(): WorkspaceApi {
   const api = useContext(ApiContext)
@@ -159,45 +165,133 @@ export function useSavePreferences() {
 export function savePreferencesInQueue(
   client: QueryClient,
   save: () => Promise<Preferences>,
+  // Update the cache here (before the save counts as finished), so the next
+  // queued save is built from the new version.
+  onSaved?: (saved: Preferences) => void,
 ) {
   return new MutationObserver<Preferences, unknown, void>(client, {
     mutationKey: savePreferencesKey,
     mutationFn: save,
+    onSuccess: onSaved,
     retry: false,
   }).mutate()
 }
 export function isSavingPreferences(client: QueryClient) {
   return client.isMutating({ mutationKey: savePreferencesKey }) > 0
 }
+export interface PreferenceSaveRequest {
+  // Builds the preferences to send from the latest saved preferences.
+  build: (latest: Preferences) => Preferences
+  onSuccess?: () => void
+  onError?: () => void
+}
+interface PreferenceSaveSlot {
+  queued?: PreferenceSaveRequest
+  running: boolean
+  error?: unknown
+}
+interface PreferenceSaveQueue {
+  slots: Map<string, PreferenceSaveSlot>
+  listeners: Set<() => void>
+  save?: (input: Preferences) => Promise<Preferences>
+  scheduled: boolean
+}
+const idleSlot: PreferenceSaveSlot = { running: false }
+// One queue per QueryClient (not per screen), so a choice waiting for an
+// earlier save is still saved after the screen that made it has closed.
+const preferenceSaveQueues = new WeakMap<QueryClient, PreferenceSaveQueue>()
+function preferenceSaveQueue(client: QueryClient) {
+  const existing = preferenceSaveQueues.get(client)
+  if (existing) return existing
+  const created: PreferenceSaveQueue = {
+    slots: new Map(),
+    listeners: new Set(),
+    scheduled: false,
+  }
+  preferenceSaveQueues.set(client, created)
+  const schedule = () => {
+    if (created.scheduled) return
+    created.scheduled = true
+    queueMicrotask(() => {
+      created.scheduled = false
+      flushPreferenceSaves(client)
+    })
+  }
+  client.getMutationCache().subscribe(schedule)
+  client.getQueryCache().subscribe((event) => {
+    if (event.query.queryKey[0] === 'preferences') schedule()
+  })
+  return created
+}
+function updateSlot(
+  queue: PreferenceSaveQueue,
+  id: string,
+  change: Partial<PreferenceSaveSlot>,
+) {
+  queue.slots.set(id, { ...(queue.slots.get(id) ?? idleSlot), ...change })
+  queue.listeners.forEach((listener) => listener())
+}
+function flushPreferenceSaves(client: QueryClient) {
+  const queue = preferenceSaveQueue(client)
+  const latest = client.getQueryData<Preferences>(['preferences'])
+  if (!queue.save || !latest || isSavingPreferences(client)) return
+  for (const [id, slot] of queue.slots) {
+    const request = slot.queued
+    if (!request) continue
+    updateSlot(queue, id, { queued: undefined, running: true })
+    new MutationObserver<Preferences, unknown, Preferences>(client, {
+      mutationKey: savePreferencesKey,
+      mutationFn: queue.save,
+      // Update the cache before the save counts as finished, so the next
+      // queued save is built from the new version.
+      onSuccess: (saved) => client.setQueryData(['preferences'], saved),
+      retry: false,
+    })
+      .mutate(request.build(latest))
+      .then(
+        () => {
+          updateSlot(queue, id, { running: false })
+          request.onSuccess?.()
+        },
+        (error: unknown) => {
+          // Another tab saved first: load its version so a retry builds on it.
+          if (error instanceof ApiError && error.problem.status === 412)
+            void invalidateFresh(client, { queryKey: ['preferences'] })
+          updateSlot(queue, id, { running: false, error })
+          request.onError?.()
+        },
+      )
+    return
+  }
+}
 /**
  * Every preference save sends the same version, so a save started while another
- * is in flight fails with 412. `saving` disables the controls, and `run` starts
- * a save with the latest preferences once no other save is running (only the
- * last queued save is kept, as it reflects the latest choice).
+ * is in flight fails with 412. `run` queues a save under `id` and sends it with
+ * the latest preferences once no other save is running. Only the last request
+ * per id is kept, as it reflects the latest choice. The queue belongs to the
+ * QueryClient, so queued saves finish even after the screen unmounts.
  */
-export function usePreferencesSaving() {
-  const client = useQueryClient()
-  const saving = useIsMutating({ mutationKey: savePreferencesKey }) > 0
-  // Re-render (and flush the queue) once the preferences have loaded.
+export function usePreferenceSaveQueue(id: string) {
+  const api = useApi(),
+    client = useQueryClient()
+  // Loads the preferences the queued saves are built from.
   usePreferences()
-  const queued = useRef<(preferences: Preferences) => void>(undefined)
-  const latest = () =>
-    isSavingPreferences(client)
-      ? undefined
-      : client.getQueryData<Preferences>(['preferences'])
-  const flush = () => {
-    const action = queued.current
-    const preferences = latest()
-    if (!action || !preferences) return
-    queued.current = undefined
-    action(preferences)
-  }
-  useEffect(flush)
+  const queue = preferenceSaveQueue(client)
+  queue.save = (input) => api.savePreferences(input)
+  const slot = useSyncExternalStore(
+    (listener) => {
+      queue.listeners.add(listener)
+      return () => queue.listeners.delete(listener)
+    },
+    () => queue.slots.get(id) ?? idleSlot,
+  )
   return {
-    saving,
-    run: (action: (preferences: Preferences) => void) => {
-      queued.current = action
-      flush()
+    // This queue has a save waiting or running.
+    saving: Boolean(slot.queued) || slot.running,
+    error: slot.error,
+    run: (request: PreferenceSaveRequest) => {
+      updateSlot(queue, id, { queued: request, error: undefined })
+      flushPreferenceSaves(client)
     },
   }
 }

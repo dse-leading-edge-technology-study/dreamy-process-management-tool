@@ -150,19 +150,29 @@ export function PreferenceColumnWidthsProvider({
           if (current.generation !== owner) return
           sent = new Map(pending)
           try {
-            const result = await savePreferencesInQueue(client, () =>
-              api.savePreferences({
-                ...base,
-                tableColumnWidths: applyWidths(base.tableColumnWidths, sent),
-              }),
+            await savePreferencesInQueue(
+              client,
+              () =>
+                api.savePreferences({
+                  ...base,
+                  tableColumnWidths: applyWidths(base.tableColumnWidths, sent),
+                }),
+              // Runs before the save counts as finished, so a save waiting in
+              // the queue is built from the new version.
+              (result) => {
+                if (current.generation !== owner) return
+                for (const [id, widths] of sent)
+                  if (pending.get(id) === widths) pending.delete(id)
+                client.setQueryData<Preferences>(preferencesKey, {
+                  ...result,
+                  tableColumnWidths: applyWidths(
+                    result.tableColumnWidths,
+                    pending,
+                  ),
+                })
+              },
             )
             if (current.generation !== owner) return
-            for (const [id, widths] of sent)
-              if (pending.get(id) === widths) pending.delete(id)
-            client.setQueryData<Preferences>(preferencesKey, {
-              ...result,
-              tableColumnWidths: applyWidths(result.tableColumnWidths, pending),
-            })
             saved = true
             break
           } catch (error) {

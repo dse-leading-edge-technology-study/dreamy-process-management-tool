@@ -943,6 +943,10 @@ textarea.input {
   color: var(--muted);
   font-size: var(--font-sm);
 }
+.saveStatus {
+  color: var(--muted);
+  font-size: var(--font-sm);
+}
 .columnPickerNote {
   flex-shrink: 0;
   margin: 0;

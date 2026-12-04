@@ -38,7 +38,7 @@ function setup(
   const query = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
-  render(
+  const view = render(
     <QueryClientProvider client={query}>
       <ApiProvider api={api}>
         <MemoryRouter initialEntries={[entry]}>
@@ -50,7 +50,7 @@ function setup(
       </ApiProvider>
     </QueryClientProvider>,
   )
-  return { api, list, query }
+  return { api, list, query, unmount: view.unmount }
 }
 describe('project list controls', () => {
   it('uses the navigation title without duplicating the my-work destination', async () => {
@@ -394,9 +394,11 @@ describe('project list controls', () => {
     const customer = screen.getByRole('menuitemcheckbox', { name: '顧客' })
     await waitFor(() => expect(customer).not.toHaveAttribute('aria-disabled'))
     await userEvent.click(customer)
-    await waitFor(() =>
-      expect(screen.getByRole('menu')).toHaveAttribute('aria-busy', 'true'),
+    expect(await screen.findByText('保存しています…')).toHaveAttribute(
+      'role',
+      'status',
     )
+    expect(screen.getByRole('menu')).not.toHaveAttribute('aria-busy')
     await userEvent.click(
       screen.getByRole('menuitemcheckbox', { name: '状態' }),
     )
@@ -416,6 +418,67 @@ describe('project list controls', () => {
     expect(
       screen.queryByRole('columnheader', { name: '状態' }),
     ).not.toBeInTheDocument()
+  })
+  it('saves a column choice waiting for an earlier save after the list closes', async () => {
+    const { api, unmount } = setup()
+    const save = api.savePreferences.bind(api)
+    let release = () => {}
+    const spy = vi
+      .spyOn(api, 'savePreferences')
+      .mockImplementation(async (input) => {
+        await new Promise<void>((resolve) => (release = resolve))
+        return save(input)
+      })
+    const project = await api.get('projects', 'project-1')
+    await screen.findByRole('checkbox', { name: `${project.names.ja}を選択` })
+    await userEvent.click(screen.getByRole('button', { name: '表示列' }))
+    const customer = screen.getByRole('menuitemcheckbox', { name: '顧客' })
+    await waitFor(() => expect(customer).not.toHaveAttribute('aria-disabled'))
+    await userEvent.click(customer)
+    await waitFor(() => expect(spy).toHaveBeenCalledOnce())
+    await userEvent.click(
+      screen.getByRole('menuitemcheckbox', { name: '状態' }),
+    )
+    unmount()
+    release()
+    await waitFor(() => expect(spy).toHaveBeenCalledTimes(2))
+    release()
+    await waitFor(async () => {
+      const columns = (await api.getPreferences()).columns.projects
+      expect(columns).not.toContain('customer')
+      expect(columns).not.toContain('status')
+    })
+  })
+  it('goes back to the saved columns when a save fails and retries the choice with the latest version', async () => {
+    const { api } = setup()
+    const project = await api.get('projects', 'project-1')
+    await screen.findByRole('checkbox', { name: `${project.names.ja}を選択` })
+    await userEvent.click(screen.getByRole('button', { name: '表示列' }))
+    const customer = screen.getByRole('menuitemcheckbox', { name: '顧客' })
+    await waitFor(() => expect(customer).not.toHaveAttribute('aria-disabled'))
+    // Another tab saves first, so the version on this screen is out of date.
+    const other = await api.getPreferences()
+    await api.savePreferences({ ...other, density: 'compact' })
+    await userEvent.click(customer)
+    await screen.findByRole('heading', { name: 'データを取得できませんでした' })
+    expect(screen.getByRole('columnheader', { name: '顧客' })).toBeVisible()
+    expect(customer).toHaveAttribute('aria-checked', 'true')
+    await userEvent.click(screen.getByRole('button', { name: '再試行' }))
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('columnheader', { name: '顧客' }),
+      ).not.toBeInTheDocument(),
+    )
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('heading', {
+          name: 'データを取得できませんでした',
+        }),
+      ).not.toBeInTheDocument(),
+    )
+    const saved = await api.getPreferences()
+    expect(saved.columns.projects).not.toContain('customer')
+    expect(saved.density).toBe('compact')
   })
   it('persists direct column choices and shows a filtered empty state', async () => {
     const { api } = setup()
