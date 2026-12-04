@@ -292,10 +292,14 @@ describe('project list controls', () => {
     await screen.findByRole('checkbox', { name: `${project.names.ja}を選択` })
     await userEvent.click(screen.getByRole('button', { name: '表示列' }))
     await waitFor(() =>
-      expect(screen.getByRole('checkbox', { name: '顧客' })).toBeEnabled(),
+      expect(
+        screen.getByRole('menuitemcheckbox', { name: '顧客' }),
+      ).not.toHaveAttribute('aria-disabled'),
     )
     api.setScenario({ failure: 'validation' })
-    await userEvent.click(screen.getByRole('checkbox', { name: '顧客' }))
+    await userEvent.click(
+      screen.getByRole('menuitemcheckbox', { name: '顧客' }),
+    )
     await screen.findByRole('heading', { name: 'データを取得できませんでした' })
     api.setScenario({})
     await userEvent.click(screen.getByRole('button', { name: '再試行' }))
@@ -351,9 +355,13 @@ describe('project list controls', () => {
     await screen.findByRole('checkbox', { name: `${project.names.ja}を選択` })
     await userEvent.click(screen.getByRole('button', { name: '表示列' }))
     await waitFor(() =>
-      expect(screen.getByRole('checkbox', { name: '顧客' })).toBeEnabled(),
+      expect(
+        screen.getByRole('menuitemcheckbox', { name: '顧客' }),
+      ).not.toHaveAttribute('aria-disabled'),
     )
-    await userEvent.click(screen.getByRole('checkbox', { name: '顧客' }))
+    await userEvent.click(
+      screen.getByRole('menuitemcheckbox', { name: '顧客' }),
+    )
     await waitFor(() =>
       expect(
         screen.queryByRole('columnheader', { name: '顧客' }),

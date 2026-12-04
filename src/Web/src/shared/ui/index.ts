@@ -37,6 +37,12 @@ export { tabClassName, tabListClassName } from './tabStyles'
 export { TruncatedText } from './TruncatedText'
 export type { TruncatedTextProps } from './TruncatedText'
 export type { TabProps, SegmentedControlProps } from './Tabs'
+export { ColumnPicker } from './ColumnPicker'
+export type {
+  ColumnPickerProps,
+  ColumnPickerOption,
+  ColumnPickerAction,
+} from './ColumnPicker'
 export { ListPageHeader, FilterBar } from './ListPageHeader'
 export type { ListPageHeaderProps, FilterBarProps } from './ListPageHeader'
 export { Timeline } from './Timeline'

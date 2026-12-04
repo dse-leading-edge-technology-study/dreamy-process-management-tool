@@ -224,15 +224,49 @@ test('sizes semantic columns and keeps the actions column on the right', async (
 test('honors a configured process column width', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 749 })
   await page.goto('/projects/project-1/processes')
-  await page.locator('summary', { hasText: /^表示$/ }).click()
   await page.getByRole('button', { name: '表示列', exact: true }).click()
-  const dialog = page.getByRole('dialog', { name: '表示列' })
+  await page.getByRole('menuitem', { name: '列の並び順と幅' }).click()
+  const dialog = page.getByRole('dialog', { name: '列の並び順と幅' })
   await dialog.getByLabel('進捗の列幅').fill('400')
   await dialog.getByRole('button', { name: '閉じる' }).last().click()
   const header = page.getByRole('columnheader', { name: '進捗', exact: true })
   await expect(header).toBeVisible()
   expect((await header.boundingBox())!.width).toBeGreaterThanOrEqual(400)
 })
+
+for (const { route, column } of [
+  { route: '/projects', column: '顧客' },
+  { route: '/projects/project-1/processes', column: '状態' },
+]) {
+  test(`chooses columns on ${route} from a dropdown without moving the table`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 749 })
+    await page.goto(route)
+    const table = page.locator('main table').first()
+    await expect(
+      page.getByRole('columnheader', { name: column, exact: true }),
+    ).toBeVisible()
+    const before = (await table.boundingBox())!.y
+    const trigger = page.getByRole('button', { name: '表示列', exact: true })
+    await trigger.click()
+    const menu = page.getByRole('menu', { name: '表示列' })
+    const item = menu.getByRole('menuitemcheckbox', { name: column })
+    await item.click()
+    await expect(
+      page.getByRole('columnheader', { name: column, exact: true }),
+    ).toHaveCount(0)
+    await expect(item).toHaveAttribute('aria-checked', 'false')
+    expect((await table.boundingBox())!.y).toBe(before)
+    await menu.getByRole('menuitem', { name: '初期の表示に戻す' }).click()
+    await expect(
+      page.getByRole('columnheader', { name: column, exact: true }),
+    ).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(menu).toHaveCount(0)
+    await expect(trigger).toBeFocused()
+  })
+}
 
 test('limits long code columns and exposes the full value on hover and focus', async ({
   page,

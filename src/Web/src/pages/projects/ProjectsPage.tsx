@@ -16,7 +16,6 @@ import {
 } from '../../features/attributes/format'
 import {
   Button,
-  CheckboxField,
   DataTable,
   EmptyState,
   ErrorState,
@@ -25,7 +24,7 @@ import {
   ListPageHeader,
   SelectField,
   StatusBadge,
-  Toolbar,
+  ColumnPicker,
   type Column,
   type ColumnKind,
 } from '../../shared/ui'
@@ -60,7 +59,6 @@ export default function ProjectsPage() {
     Record<string, string>
   >({})
   const [selected, setSelected] = useState<string[]>([])
-  const [showColumns, setShowColumns] = useState(false)
   const [opening, setOpening] = useState(false)
   const [denied, setDenied] = useState(false)
   const [editor, setEditor] = useState<{ project?: Project } | null>(null)
@@ -296,12 +294,27 @@ export default function ProjectsPage() {
         }
         actions={
           <>
-            <Button
-              aria-expanded={showColumns}
-              onClick={() => setShowColumns(!showColumns)}
-            >
-              {t('columns')}
-            </Button>
+            <ColumnPicker
+              label={t('columns')}
+              options={[
+                { id: 'name', label: t('name'), required: true },
+                { id: 'code', label: t('code'), required: true },
+                ...optional.map((key) => ({
+                  id: key,
+                  label: columnLabels[key],
+                })),
+              ]}
+              value={optional.filter((key) => shown.includes(key))}
+              defaultValue={optional}
+              disabled={!preferences.data || savePreferences.isPending}
+              onChange={(projects) => {
+                if (preferences.data)
+                  savePreferences.mutate({
+                    ...preferences.data,
+                    columns: { ...preferences.data.columns, projects },
+                  })
+              }}
+            />
             <Button
               pending={opening}
               disabled={selectedIds.length === 0}
@@ -405,32 +418,7 @@ export default function ProjectsPage() {
             })}
           </FilterBar>
         }
-      >
-        {showColumns && (
-          <Toolbar aria-label={t('columns')}>
-            {optional.map((key) => (
-              <CheckboxField
-                key={key}
-                label={columnLabels[key]}
-                checked={shown.includes(key)}
-                disabled={!preferences.data || savePreferences.isPending}
-                onChange={(checked) => {
-                  if (preferences.data)
-                    savePreferences.mutate({
-                      ...preferences.data,
-                      columns: {
-                        ...preferences.data.columns,
-                        projects: checked
-                          ? [...shown, key]
-                          : shown.filter((value) => value !== key),
-                      },
-                    })
-                }}
-              />
-            ))}
-          </Toolbar>
-        )}
-      </ListPageHeader>
+      ></ListPageHeader>
       {target &&
         ['overview', 'wbs', 'processes', 'capacity'].includes(target) && (
           <p role="status" className={styles.targetHint}>

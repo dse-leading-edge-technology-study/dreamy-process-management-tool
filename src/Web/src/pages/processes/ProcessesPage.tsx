@@ -20,14 +20,7 @@ import {
   useSearchParams,
 } from 'react-router-dom'
 import { useInfiniteQuery, useQueries, useQuery } from '@tanstack/react-query'
-import {
-  ChevronDown,
-  ChevronRight,
-  Circle,
-  Columns3,
-  Flag,
-  Square,
-} from 'lucide-react'
+import { ChevronDown, ChevronRight, Circle, Flag, Square } from 'lucide-react'
 import { Menu, MenuItem } from 'react-aria-components'
 import {
   useApi,
@@ -48,6 +41,7 @@ import { useTranslation } from '../../shared/i18n'
 import {
   Button,
   CheckboxField,
+  ColumnPicker,
   DataTable,
   Dialog,
   EmptyState,
@@ -96,6 +90,9 @@ import { AggregatedMark } from '../../features/processes/AggregatedMark'
 import styles from '../../features/processes/processes.module.css'
 
 const detailPanelInset = 24
+const defaultProcessColumns = ['status', 'progress', 'startDate', 'endDate']
+const timelineColumnIds = ['code', 'name', 'progress', 'assignees']
+const defaultTimelineColumns = ['code', 'name', 'progress']
 const detailPanelWidth = 520
 const detailPanelTop = 130
 const hierarchyBatchSize = 20
@@ -215,12 +212,7 @@ export default function ProcessesPage() {
   const settings = useMemo<DisplaySettings>(
     () =>
       settingsOverride ?? {
-        columns: preferences.data?.columns.processes ?? [
-          'status',
-          'progress',
-          'startDate',
-          'endDate',
-        ],
+        columns: preferences.data?.columns.processes ?? defaultProcessColumns,
         columnWidths: {},
         timeline: preferences.data?.timeline,
         groupBy: '',
@@ -262,28 +254,6 @@ export default function ProcessesPage() {
       document.removeEventListener('keydown', dismissOnEscape)
     }
   }, [])
-  const [timelineColumnsOpen, setTimelineColumnsOpen] = useState(false)
-  const timelineColumnsSummary = useRef<HTMLElement>(null)
-  const [timelineColumnsPosition, setTimelineColumnsPosition] = useState<{
-    top: number
-    left: number
-  } | null>(null)
-  useLayoutEffect(() => {
-    if (!timelineColumnsOpen) return
-    // The Timeline clips overflow, so anchor the menu to the viewport.
-    const place = () => {
-      const rect = timelineColumnsSummary.current?.getBoundingClientRect()
-      if (rect)
-        setTimelineColumnsPosition({ top: rect.bottom, left: rect.left })
-    }
-    place()
-    window.addEventListener('resize', place)
-    window.addEventListener('scroll', place, true)
-    return () => {
-      window.removeEventListener('resize', place)
-      window.removeEventListener('scroll', place, true)
-    }
-  }, [timelineColumnsOpen])
   const [scale, setScale] = useState<TimelineScale>('week')
   const [weekLabelMode, setWeekLabelMode] = useState<WeekLabelMode>('start')
   const [listPaneRatio, setListPaneRatio] = useState(50)
@@ -334,12 +304,22 @@ export default function ProcessesPage() {
   const timelineSave = useSavePreferences()
   const timelineSettings = settings.timeline ?? {
     labelWidth: 420,
-    columns: ['code', 'name', 'progress'],
+    columns: defaultTimelineColumns,
   }
   // The process name column is required, even when a saved setting omits it.
   const timelineColumns = timelineSettings.columns.includes('name')
     ? timelineSettings.columns
     : [...timelineSettings.columns, 'name']
+  const columnSave = useSavePreferences()
+  // Column choices apply to the table at once and are saved per user.
+  function saveProcessColumns(columns: string[]) {
+    setSettings((current) => ({ ...current, columns }))
+    if (preferences.data)
+      columnSave.mutate({
+        ...preferences.data,
+        columns: { ...preferences.data.columns, processes: columns },
+      })
+  }
   function saveTimelineSettings(next: typeof timelineSettings) {
     setSettings((current) => ({ ...current, timeline: next }))
     if (preferences.data)
@@ -696,6 +676,11 @@ export default function ProcessesPage() {
     })
   }
   const optional = getOptionalColumns(metadata.data?.attributes ?? [])
+  // Shown optional columns in display order, for the order and width dialog.
+  const layoutColumns = settings.columns.flatMap((id) => {
+    const column = optional.find((item) => item.id === id)
+    return column ? [column] : []
+  })
   const attributeTypes = new Map(
     metadata.data?.attributes.map((attribute) => [
       `attributes.${attribute.id}`,
@@ -1222,6 +1207,28 @@ export default function ProcessesPage() {
                 </Button>
               </>
             )}
+            {state.mode !== 'gantt' && (
+              <ColumnPicker
+                label={t('columns')}
+                options={[
+                  { id: 'code', label: t('code'), required: true },
+                  { id: 'name', label: t('name'), required: true },
+                  ...optional.map((column) => ({
+                    id: column.id,
+                    label: column.names?.[locale] || t(column.id),
+                  })),
+                ]}
+                value={settings.columns}
+                defaultValue={defaultProcessColumns}
+                onChange={saveProcessColumns}
+                actions={[
+                  {
+                    label: t('columnLayout'),
+                    onSelect: () => setColumnPicker(true),
+                  },
+                ]}
+              />
+            )}
             <details ref={viewMenu} className={styles.viewMenu}>
               <summary>{t('view')}</summary>
               <div className={styles.viewOptions}>
@@ -1257,11 +1264,6 @@ export default function ProcessesPage() {
                   >
                     {t(state.expandedIds.length ? 'collapse' : 'expand')}
                   </Button>
-                  {state.mode !== 'gantt' && (
-                    <Button onClick={() => setColumnPicker(true)}>
-                      {t('columns')}
-                    </Button>
-                  )}
                   {state.mode !== 'list' && (
                     <>
                       <PlanDrafts
@@ -1669,51 +1671,23 @@ export default function ProcessesPage() {
                       label: t(column),
                     }))}
                   labelControls={
-                    <details
-                      className={styles.timelineColumns}
-                      onToggle={(event) =>
-                        setTimelineColumnsOpen(event.currentTarget.open)
-                      }
-                    >
-                      <summary
-                        ref={timelineColumnsSummary}
-                        aria-label={t('columns')}
-                        title={t('columns')}
-                      >
-                        <Columns3 size={16} aria-hidden="true" />
-                      </summary>
-                      {timelineColumnsOpen && (
-                        <fieldset style={timelineColumnsPosition ?? undefined}>
-                          <legend>{t('gantt')}</legend>
-                          {['code', 'name', 'progress', 'assignees'].map(
-                            (column) => (
-                              <label key={column}>
-                                <input
-                                  type="checkbox"
-                                  checked={timelineColumns.includes(column)}
-                                  disabled={
-                                    column === 'name' ||
-                                    timelineSave.isPending ||
-                                    !preferences.data
-                                  }
-                                  onChange={(event) =>
-                                    saveTimelineSettings({
-                                      ...timelineSettings,
-                                      columns: event.target.checked
-                                        ? [...timelineColumns, column]
-                                        : timelineColumns.filter(
-                                            (value) => value !== column,
-                                          ),
-                                    })
-                                  }
-                                />
-                                {t(column)}
-                              </label>
-                            ),
-                          )}
-                        </fieldset>
+                    <ColumnPicker
+                      compact
+                      label={t('ganttColumns')}
+                      options={timelineColumnIds.map((column) => ({
+                        id: column,
+                        label: t(column),
+                        required: column === 'name',
+                      }))}
+                      value={timelineColumnIds.filter((column) =>
+                        timelineColumns.includes(column),
                       )}
-                    </details>
+                      defaultValue={defaultTimelineColumns}
+                      disabled={timelineSave.isPending || !preferences.data}
+                      onChange={(columns) =>
+                        saveTimelineSettings({ ...timelineSettings, columns })
+                      }
+                    />
                   }
                   locale={display.locale}
                   dateFormat={display.dateFormat}
@@ -1809,6 +1783,10 @@ export default function ProcessesPage() {
         error={timelineSave.error}
         onRetry={() => saveTimelineSettings(timelineSettings)}
       />
+      <ApiFeedback
+        error={columnSave.error}
+        onRetry={() => saveProcessColumns(settings.columns)}
+      />
       {state.drawerOpen && (
         <SearchDrawer
           filters={{ ...state.filters, baselineId: baselineId || undefined }}
@@ -1826,7 +1804,7 @@ export default function ProcessesPage() {
       {columnPicker && (
         <Dialog
           open
-          title={t('columns')}
+          title={t('columnLayout')}
           onClose={() => setColumnPicker(false)}
           footer={
             <>
@@ -1851,20 +1829,11 @@ export default function ProcessesPage() {
             </>
           }
         >
-          {optional.map((column) => (
+          {layoutColumns.map((column) => (
             <div className={styles.column} key={column.id}>
-              <CheckboxField
-                label={column.names?.[locale] || t(column.id)}
-                checked={settings.columns.includes(column.id)}
-                onChange={(checked) =>
-                  setSettings((current) => ({
-                    ...current,
-                    columns: checked
-                      ? [...current.columns, column.id]
-                      : current.columns.filter((id) => id !== column.id),
-                  }))
-                }
-              />
+              <span className={styles.columnName}>
+                {column.names?.[locale] || t(column.id)}
+              </span>
               {settings.columns.includes(column.id) && (
                 <>
                   <Button

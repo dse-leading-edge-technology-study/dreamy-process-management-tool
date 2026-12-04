@@ -348,9 +348,8 @@ describe('workspace display and scheduling interactions', () => {
     expect(
       screen.queryByRole('button', { name: 'Today' }),
     ).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Columns' })).not.toBeVisible()
-    await userEvent.click(screen.getByText('View', { selector: 'summary' }))
     expect(screen.getByRole('button', { name: 'Columns' })).toBeVisible()
+    await userEvent.click(screen.getByText('View', { selector: 'summary' }))
     expect(
       screen.queryByRole('checkbox', { name: 'Compress holidays' }),
     ).not.toBeInTheDocument()
@@ -434,13 +433,19 @@ describe('workspace display and scheduling interactions', () => {
     )
     const nameLabel = i18n.t('processes:name')
     expect(timeline.getByText(nameLabel, { exact: true })).toBeVisible()
-    await userEvent.click(timeline.getByTitle('Columns'))
-    const menu = within(
-      await timeline.findByRole('group', { name: 'Gantt only' }),
+    await userEvent.click(
+      timeline.getByRole('button', { name: i18n.t('processes:ganttColumns') }),
     )
-    const name = menu.getByRole('checkbox', { name: nameLabel })
-    expect(name).toBeChecked()
-    expect(name).toBeDisabled()
+    const menu = within(
+      await screen.findByRole('menu', {
+        name: i18n.t('processes:ganttColumns'),
+      }),
+    )
+    const name = menu.getByRole('menuitemcheckbox', { name: nameLabel })
+    expect(name).toHaveAttribute('aria-checked', 'true')
+    expect(name).toHaveAttribute('aria-disabled', 'true')
+    await userEvent.click(name)
+    expect(name).toHaveAttribute('aria-checked', 'true')
   })
   it('places the gantt column menu in the viewport so a short timeline cannot clip it', async () => {
     setup()
@@ -451,13 +456,17 @@ describe('workspace display and scheduling interactions', () => {
     const timeline = within(
       await screen.findByRole('region', { name: 'Timeline' }),
     )
-    const summary = timeline.getByTitle('Columns')
-    vi.spyOn(summary, 'getBoundingClientRect').mockReturnValue(
+    const trigger = timeline.getByRole('button', {
+      name: i18n.t('processes:ganttColumns'),
+    })
+    vi.spyOn(trigger, 'getBoundingClientRect').mockReturnValue(
       DOMRect.fromRect({ x: 120, y: 200, width: 16, height: 24 }),
     )
-    await userEvent.click(summary)
-    const menu = await timeline.findByRole('group', { name: 'Gantt only' })
-    expect(menu).toHaveStyle({ top: '224px', left: '120px' })
+    await userEvent.click(trigger)
+    const menu = await screen.findByRole('menu', {
+      name: i18n.t('processes:ganttColumns'),
+    })
+    expect(menu).toHaveStyle({ top: '228px', left: '120px' })
   })
   it.each([
     { blankJapanese: false, expected: 'Japanese name' },
@@ -677,23 +686,29 @@ describe('workspace display and scheduling interactions', () => {
     setup()
     await screen.findByRole('button', { name: changed.code })
     await userEvent.click(screen.getByRole('button', { name: 'Columns' }))
-    const dialog = within(screen.getByRole('dialog', { name: 'Columns' }))
+    const menu = within(screen.getByRole('menu', { name: 'Columns' }))
     const occurrences = new Map<string, number>()
     for (const column of getOptionalColumns(metadata.attributes)) {
       const label = column.names?.en || i18n.t(`processes:${column.id}`)
       const index = occurrences.get(label) ?? 0
       occurrences.set(label, index + 1)
-      const checkbox = (
-        await dialog.findAllByRole('checkbox', { name: label })
+      const item = (
+        await menu.findAllByRole('menuitemcheckbox', { name: label })
       )[index]
-      if (!(checkbox as HTMLInputElement).checked)
-        await userEvent.click(checkbox)
+      if (item.getAttribute('aria-checked') !== 'true')
+        await userEvent.click(item)
     }
     await userEvent.click(
-      dialog.getByRole('checkbox', { name: 'Planned effort' }),
+      menu.getByRole('menuitemcheckbox', { name: 'Planned effort' }),
     )
     await userEvent.click(
-      dialog.getByRole('checkbox', { name: 'Planned effort' }),
+      menu.getByRole('menuitemcheckbox', { name: 'Planned effort' }),
+    )
+    await userEvent.click(
+      menu.getByRole('menuitem', { name: 'Column order and width' }),
+    )
+    const dialog = within(
+      screen.getByRole('dialog', { name: 'Column order and width' }),
     )
     await userEvent.click(
       dialog.getByRole('button', {
@@ -741,6 +756,9 @@ describe('workspace display and scheduling interactions', () => {
       'number',
     )
     await userEvent.click(screen.getByRole('button', { name: 'Columns' }))
+    await userEvent.click(
+      screen.getByRole('menuitem', { name: 'Column order and width' }),
+    )
     expect(
       screen.getByLabelText(
         i18n.t('processes:columnWidth', { name: 'Planned effort' }),

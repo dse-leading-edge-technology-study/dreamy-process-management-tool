@@ -86,11 +86,13 @@ test('gantt names fit inside or outside bars and task pane width survives reload
       }),
     )
   expect(overlaps).toBe(false)
-  await timeline.locator('summary').click()
-  await timeline.getByRole('checkbox', { name: '担当者', exact: true }).check()
-  await expect(
-    timeline.getByRole('checkbox', { name: '担当者', exact: true }),
-  ).toBeEnabled()
+  await timeline.getByRole('button', { name: 'ガントの表示列' }).click()
+  const assignees = page
+    .getByRole('menu', { name: 'ガントの表示列' })
+    .getByRole('menuitemcheckbox', { name: '担当者', exact: true })
+  await assignees.click()
+  await expect(assignees).toHaveAttribute('aria-checked', 'true')
+  await expect(assignees).not.toHaveAttribute('aria-disabled', 'true')
   await page.reload()
   await expect(timeline.getByText('担当者', { exact: true })).toBeVisible()
   await expect(timeline.getByRole('separator')).toHaveAttribute(

@@ -1,0 +1,266 @@
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from 'react'
+import { createPortal } from 'react-dom'
+import { Check, ChevronDown, Columns3 } from 'lucide-react'
+import { useTranslation } from '../i18n'
+import { Button } from './Button'
+import styles from './ui.module.css'
+
+export interface ColumnPickerOption {
+  id: string
+  label: string
+  // Required columns stay checked and cannot be toggled.
+  required?: boolean
+}
+export interface ColumnPickerAction {
+  label: string
+  onSelect: () => void
+}
+export interface ColumnPickerProps {
+  options: ColumnPickerOption[]
+  // Shown optional column ids, in display order.
+  value: string[]
+  onChange: (value: string[]) => void
+  // Column ids restored by "Reset to default".
+  defaultValue: string[]
+  label?: string
+  // Show only the icon on the trigger (the label stays as its accessible name).
+  compact?: boolean
+  disabled?: boolean
+  // Extra commands below the reset item, e.g. opening column order and width settings.
+  actions?: ColumnPickerAction[]
+}
+
+const MENU_MARGIN = 8
+const itemSelector = '[role^="menuitem"]'
+
+export function ColumnPicker({
+  options,
+  value,
+  onChange,
+  defaultValue,
+  label,
+  compact,
+  disabled,
+  actions = [],
+}: ColumnPickerProps) {
+  const { t } = useTranslation('common')
+  const name = label ?? t('columns')
+  const menuId = useId()
+  const [open, setOpen] = useState(false)
+  const [initialFocus, setInitialFocus] = useState<'first' | 'last'>('first')
+  const [position, setPosition] = useState<{ top: number; left: number }>()
+  const trigger = useRef<HTMLButtonElement>(null)
+  const panel = useRef<HTMLDivElement>(null)
+  const items = () =>
+    Array.from(panel.current?.querySelectorAll<HTMLElement>(itemSelector) ?? [])
+  const close = (restoreFocus: boolean) => {
+    setOpen(false)
+    setPosition(undefined)
+    if (restoreFocus) trigger.current?.focus()
+  }
+  const show = (focus: 'first' | 'last') => {
+    setInitialFocus(focus)
+    setOpen(true)
+  }
+  // The menu is portaled out of clipping containers (such as the Gantt label pane)
+  // and flipped/clamped to the viewport.
+  useLayoutEffect(() => {
+    if (!open) return
+    const place = () => {
+      if (!trigger.current || !panel.current) return
+      const anchor = trigger.current.getBoundingClientRect()
+      const size = panel.current.getBoundingClientRect()
+      const below = anchor.bottom + 4
+      const top =
+        below + size.height > window.innerHeight - MENU_MARGIN
+          ? Math.max(MENU_MARGIN, anchor.top - size.height - 4)
+          : below
+      const left = Math.min(
+        Math.max(MENU_MARGIN, anchor.left),
+        Math.max(MENU_MARGIN, window.innerWidth - size.width - MENU_MARGIN),
+      )
+      setPosition((current) =>
+        current?.top === top && current.left === left ? current : { top, left },
+      )
+    }
+    place()
+    window.addEventListener('resize', place)
+    window.addEventListener('scroll', place, true)
+    return () => {
+      window.removeEventListener('resize', place)
+      window.removeEventListener('scroll', place, true)
+    }
+  }, [open])
+  const positioned = position !== undefined
+  useEffect(() => {
+    if (!open || !positioned) return
+    const all = items()
+    ;(initialFocus === 'last' ? all.at(-1) : all[0])?.focus({
+      preventScroll: true,
+    })
+    // Focus only when the menu first becomes visible, not on every reposition.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, positioned])
+  useEffect(() => {
+    if (!open) return
+    const outside = (event: Event) => {
+      const target = event.target as Node
+      if (
+        !panel.current?.contains(target) &&
+        !trigger.current?.contains(target)
+      )
+        close(false)
+    }
+    document.addEventListener('pointerdown', outside)
+    return () => document.removeEventListener('pointerdown', outside)
+  }, [open])
+  function moveFocus(event: KeyboardEvent<HTMLDivElement>) {
+    const all = items()
+    const index = all.indexOf(document.activeElement as HTMLElement)
+    const next =
+      event.key === 'ArrowDown'
+        ? (index + 1) % all.length
+        : event.key === 'ArrowUp'
+          ? (index - 1 + all.length) % all.length
+          : event.key === 'Home'
+            ? 0
+            : event.key === 'End'
+              ? all.length - 1
+              : undefined
+    if (next === undefined) return false
+    event.preventDefault()
+    all[next]?.focus()
+    return true
+  }
+  const toggle = (option: ColumnPickerOption) => {
+    if (option.required || disabled) return
+    onChange(
+      value.includes(option.id)
+        ? value.filter((id) => id !== option.id)
+        : [...value, option.id],
+    )
+  }
+  const isDefault =
+    value.length === defaultValue.length &&
+    value.every((id, index) => id === defaultValue[index])
+  return (
+    <>
+      <Button
+        ref={trigger}
+        className={compact ? styles.columnPickerCompact : undefined}
+        size={compact ? 'compact' : undefined}
+        variant={compact ? 'ghost' : undefined}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={open ? menuId : undefined}
+        aria-label={compact ? name : undefined}
+        title={compact ? name : undefined}
+        onClick={() => (open ? close(true) : show('first'))}
+        onKeyDown={(event) => {
+          if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault()
+            show(event.key === 'ArrowUp' ? 'last' : 'first')
+          }
+        }}
+      >
+        <Columns3 size={16} aria-hidden="true" />
+        {!compact && name}
+        <ChevronDown size={14} aria-hidden="true" />
+      </Button>
+      {open &&
+        createPortal(
+          <div
+            ref={panel}
+            id={menuId}
+            role="menu"
+            aria-label={name}
+            className={styles.columnPickerMenu}
+            style={{
+              top: position?.top ?? 0,
+              left: position?.left ?? 0,
+              visibility: position ? 'visible' : 'hidden',
+            }}
+            onKeyDown={(event) => {
+              if (moveFocus(event)) return
+              if (event.key === 'Escape') {
+                event.preventDefault()
+                event.stopPropagation()
+                close(true)
+              } else if (event.key === 'Tab') close(true)
+            }}
+          >
+            {/* Only the columns scroll; reset and extra commands stay visible. */}
+            <div
+              role="group"
+              aria-label={name}
+              className={styles.columnPickerOptions}
+            >
+              {options.map((option) => {
+                const checked = option.required || value.includes(option.id)
+                const unavailable = option.required || disabled
+                return (
+                  <button
+                    key={option.id}
+                    type="button"
+                    role="menuitemcheckbox"
+                    tabIndex={-1}
+                    aria-checked={checked}
+                    aria-disabled={unavailable || undefined}
+                    title={option.required ? t('requiredColumn') : undefined}
+                    className={styles.columnPickerItem}
+                    onClick={() => toggle(option)}
+                  >
+                    <span
+                      className={styles.columnPickerCheck}
+                      aria-hidden="true"
+                    >
+                      {checked && <Check size={12} />}
+                    </span>
+                    {option.label}
+                  </button>
+                )
+              })}
+            </div>
+            <div role="separator" className={styles.columnPickerSeparator} />
+            <button
+              type="button"
+              role="menuitem"
+              tabIndex={-1}
+              aria-disabled={isDefault || disabled || undefined}
+              className={styles.columnPickerItem}
+              onClick={() => {
+                if (!isDefault && !disabled) onChange([...defaultValue])
+              }}
+            >
+              {t('resetColumns')}
+            </button>
+            {actions.map((action) => (
+              <button
+                key={action.label}
+                type="button"
+                role="menuitem"
+                tabIndex={-1}
+                className={styles.columnPickerItem}
+                onClick={() => {
+                  // Return focus to the trigger first so a dialog opened by the
+                  // action records it as the opener.
+                  close(true)
+                  action.onSelect()
+                }}
+              >
+                {action.label}
+              </button>
+            ))}
+          </div>,
+          document.body,
+        )}
+    </>
+  )
+}
