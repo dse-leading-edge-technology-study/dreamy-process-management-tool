@@ -205,6 +205,7 @@ export default function WbsPage() {
               {
                 key: 'code',
                 label: t('code'),
+                kind: 'code',
                 render: (task) => (
                   <span style={{ paddingInlineStart: task.depth * 16 }}>
                     {task.code}
@@ -214,12 +215,19 @@ export default function WbsPage() {
               {
                 key: 'name',
                 label: t('name'),
+                kind: 'name',
                 render: (task) => task.names[language] || task.name,
               },
-              { key: 'kind', label: t('kind'), render: (task) => t(task.kind) },
+              {
+                key: 'kind',
+                label: t('kind'),
+                kind: 'status',
+                render: (task) => t(task.kind),
+              },
               {
                 key: 'startDate',
                 label: t('startDate'),
+                kind: 'date',
                 width: 112,
                 whiteSpace: 'nowrap',
                 render: (task) => date(task.startDate),
@@ -227,6 +235,7 @@ export default function WbsPage() {
               {
                 key: 'endDate',
                 label: t('endDate'),
+                kind: 'date',
                 width: 112,
                 whiteSpace: 'nowrap',
                 render: (task) => date(task.endDate),

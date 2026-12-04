@@ -16,7 +16,7 @@ export type {
 export { Dialog, Drawer, ConfirmDialog } from './Dialog'
 export type { DialogProps, ConfirmDialogProps } from './Dialog'
 export { DataTable } from './DataTable'
-export type { DataTableProps, Column, RowId } from './DataTable'
+export type { DataTableProps, Column, ColumnKind, RowId } from './DataTable'
 export {
   Toolbar,
   PageHeader,

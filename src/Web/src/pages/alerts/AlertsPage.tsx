@@ -332,11 +332,13 @@ export default function AlertsPage() {
             {
               key: 'type',
               label: t('type'),
+              kind: 'status',
               render: (alert) => t(`types.${alert.type}`),
             },
             {
               key: 'subject',
               label: t('subject'),
+              kind: 'name',
               render: (alert) => (
                 <span>
                   {alert.subject || alert.names[locale] || alert.message}
@@ -346,6 +348,7 @@ export default function AlertsPage() {
             {
               key: 'condition',
               label: t('condition'),
+              kind: 'code',
               render: (alert) => (
                 <>
                   {alert.condition ?? '—'}
@@ -358,6 +361,7 @@ export default function AlertsPage() {
             {
               key: 'process',
               label: t('related'),
+              kind: 'code',
               render: (alert) =>
                 alert.processId ? (
                   <Link
@@ -374,6 +378,7 @@ export default function AlertsPage() {
             {
               key: 'recipientIds',
               label: t('recipient'),
+              kind: 'code',
               render: (alert) =>
                 alert.recipientIds?.length
                   ? alert.recipientIds
@@ -384,6 +389,7 @@ export default function AlertsPage() {
             {
               key: 'status',
               label: t('status'),
+              kind: 'status',
               render: (alert) => (
                 <StatusBadge
                   status={alert.status}
@@ -394,6 +400,7 @@ export default function AlertsPage() {
             {
               key: 'notificationStatus',
               label: t('notification'),
+              kind: 'status',
               render: (alert) => (
                 <StatusBadge
                   status={alert.notificationStatus}
@@ -404,6 +411,7 @@ export default function AlertsPage() {
             {
               key: 'occurredAt',
               label: t('occurred'),
+              kind: 'date',
               render: (alert) => (
                 <span className={styles.time}>{time(alert.occurredAt)}</span>
               ),
@@ -412,6 +420,7 @@ export default function AlertsPage() {
             {
               key: 'updatedAt',
               label: t('updated'),
+              kind: 'date',
               render: (alert) => (
                 <span className={styles.time}>{time(alert.updatedAt)}</span>
               ),
@@ -420,6 +429,7 @@ export default function AlertsPage() {
             {
               key: 'actions',
               label: t('change'),
+              kind: 'actions',
               render: (alert) => (
                 <div className={styles.actions}>
                   <Button

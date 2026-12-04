@@ -446,21 +446,25 @@ export default function JobsPage() {
             {
               key: 'name',
               label: t('name'),
+              kind: 'name',
               render: (job) => job.name || job.fileName,
             },
             {
               key: 'kind',
               label: t('kind'),
+              kind: 'status',
               render: (job) => t(`kinds.${job.kind}`),
             },
             {
               key: 'fileName',
               label: t('file'),
+              kind: 'code',
               render: (job) => job.fileName ?? '—',
             },
             {
               key: 'status',
               label: t('status'),
+              kind: 'status',
               render: (job) => (
                 <StatusBadge
                   status={job.status}
@@ -471,6 +475,7 @@ export default function JobsPage() {
             {
               key: 'progress',
               label: t('progress'),
+              kind: 'number',
               render: (job) => (
                 <progress
                   max={100}
@@ -484,12 +489,14 @@ export default function JobsPage() {
             {
               key: 'rows',
               label: t('rows'),
+              kind: 'number',
               render: (job) =>
                 display.formatNumber(job.rowCount ?? job.rows.length),
             },
             {
               key: 'createdAt',
               label: t('created'),
+              kind: 'date',
               render: (job) => (
                 <span className={styles.time}>{time(job.createdAt)}</span>
               ),
@@ -497,6 +504,7 @@ export default function JobsPage() {
             {
               key: 'updatedAt',
               label: t('updated'),
+              kind: 'date',
               render: (job) => (
                 <span className={styles.time}>{time(job.updatedAt)}</span>
               ),
@@ -504,6 +512,7 @@ export default function JobsPage() {
             {
               key: 'completedAt',
               label: t('completed'),
+              kind: 'date',
               render: (job) => (
                 <span className={styles.time}>{time(job.completedAt)}</span>
               ),
@@ -511,6 +520,7 @@ export default function JobsPage() {
             {
               key: 'actions',
               label: t('details'),
+              kind: 'actions',
               render: (job) => (
                 <div className={styles.actions}>
                   <Button

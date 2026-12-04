@@ -9,9 +9,12 @@ import {
 import { useTranslation } from '../i18n'
 import styles from './ui.module.css'
 export type RowId = string | number
+export type ColumnKind =
+  'code' | 'name' | 'date' | 'number' | 'status' | 'actions'
 export interface Column<T> {
   key: string
   label: ReactNode
+  kind?: ColumnKind
   render?: (item: T) => ReactNode
   sortable?: boolean
   sortValue?: (item: T) => string | number | null | undefined
@@ -31,7 +34,7 @@ export interface DataTableProps<T> {
   onSelectionChange?: (ids: RowId[]) => void
   caption?: string
   stickyHeader?: boolean
-  // Let the table use the page's remaining height instead of an inner scroll area.
+  // Let the table use its parent's remaining height instead of a fixed-height area.
   fill?: boolean
   scrollLeft?: number
   scrollTop?: number
@@ -67,41 +70,6 @@ export function DataTable<T>({
     if (scrollTop !== undefined && element.scrollTop !== scrollTop)
       element.scrollTop = scrollTop
   }, [scrollLeft, scrollTop])
-  // In fill mode the app's main scrolls vertically, so a CSS sticky header
-  // (bound to this horizontal scroller) cannot follow it; offset it instead.
-  useEffect(() => {
-    const element = container.current
-    if (!fill || !element || !stickyHeader) return
-    const table = element.querySelector('table')
-    let parent = element.parentElement
-    while (parent && !/(auto|scroll)/.test(getComputedStyle(parent).overflowY))
-      parent = parent.parentElement
-    if (!table || !parent) return
-    const scroller = parent
-    const update = () => {
-      const pinned = scroller.firstElementChild
-      const line =
-        pinned && getComputedStyle(pinned).position === 'sticky'
-          ? pinned.getBoundingClientRect().bottom
-          : scroller.getBoundingClientRect().top
-      const head = table.tHead?.getBoundingClientRect()
-      if (!head) return
-      const max = Math.max(
-        0,
-        table.getBoundingClientRect().bottom - head.bottom - head.height,
-      )
-      const top = head.top
-      const offset = Math.min(max, Math.max(0, line - top))
-      table.style.setProperty('--sticky-offset', `${offset}px`)
-    }
-    update()
-    scroller.addEventListener('scroll', update, { passive: true })
-    window.addEventListener('resize', update)
-    return () => {
-      scroller.removeEventListener('scroll', update)
-      window.removeEventListener('resize', update)
-    }
-  }, [fill, stickyHeader, rows.length])
   const [sort, setSort] = useState<{
     key: string
     direction: 'ascending' | 'descending'
@@ -152,7 +120,7 @@ export function DataTable<T>({
         <thead>
           <tr>
             {onSelectionChange && (
-              <th scope="col">
+              <th scope="col" data-kind="selection">
                 <input
                   type="checkbox"
                   aria-label={t('selectAll')}
@@ -178,6 +146,7 @@ export function DataTable<T>({
               <th
                 key={item.key}
                 scope="col"
+                data-kind={item.kind}
                 className={item.sortable ? styles.sortHeader : undefined}
                 style={{ width: item.width, whiteSpace: item.whiteSpace }}
                 aria-sort={
@@ -255,7 +224,7 @@ export function DataTable<T>({
                 }}
               >
                 {onSelectionChange && (
-                  <td>
+                  <td data-kind="selection">
                     <input
                       type="checkbox"
                       aria-label={t('selectRow', {
@@ -272,7 +241,11 @@ export function DataTable<T>({
                   </td>
                 )}
                 {columns.map((item, index) => (
-                  <td key={item.key} style={{ whiteSpace: item.whiteSpace }}>
+                  <td
+                    key={item.key}
+                    data-kind={item.kind}
+                    style={{ whiteSpace: item.whiteSpace }}
+                  >
                     {onRowClick && index === 0 ? (
                       <button
                         className={styles.rowLink}

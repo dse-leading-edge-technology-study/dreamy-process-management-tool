@@ -142,6 +142,34 @@ describe('controlled foundation components', () => {
       within(screen.getAllByRole('row')[1]).getByRole('button', { name: 'A' }),
     ).toBeVisible()
   })
+  it('exposes semantic column kinds and a fixed selection column', () => {
+    render(
+      <DataTable
+        rows={[{ id: 'a', name: 'A', progress: 10 }]}
+        rowKey={(row) => row.id}
+        columns={[
+          { key: 'name', label: 'Name', kind: 'name' },
+          { key: 'progress', label: 'Progress', kind: 'number' },
+          { key: 'actions', label: 'Actions', kind: 'actions' },
+        ]}
+        onSelectionChange={() => {}}
+      />,
+    )
+    expect(screen.getByRole('columnheader', { name: 'Name' })).toHaveAttribute(
+      'data-kind',
+      'name',
+    )
+    expect(
+      screen.getByRole('columnheader', { name: 'Progress' }),
+    ).toHaveAttribute('data-kind', 'number')
+    expect(
+      screen.getByRole('columnheader', { name: 'Actions' }),
+    ).toHaveAttribute('data-kind', 'actions')
+    expect(screen.getAllByRole('columnheader')[0]).toHaveAttribute(
+      'data-kind',
+      'selection',
+    )
+  })
   it('shows a sort indicator only on the active column and supports keyboard sorting', async () => {
     const user = userEvent.setup()
     render(

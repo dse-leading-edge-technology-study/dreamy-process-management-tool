@@ -649,6 +649,7 @@ export default function ProcessesPage() {
     {
       key: 'code',
       label: t('code'),
+      kind: 'code',
       width: 110,
       render: (row) => (
         <Button
@@ -663,6 +664,7 @@ export default function ProcessesPage() {
     {
       key: 'name',
       label: t('name'),
+      kind: 'name',
       width: 240,
       render: (row) => {
         const type = metadata.data?.processTypes.find(
@@ -732,6 +734,20 @@ export default function ProcessesPage() {
         label:
           optional.find((column) => column.id === key)?.names?.[locale] ||
           t(key),
+        kind:
+          key === 'status'
+            ? 'status'
+            : ['progress', 'effort', 'plannedApportionedEffort'].includes(key)
+              ? 'number'
+              : [
+                    'startDate',
+                    'endDate',
+                    'dueDate',
+                    'actualStartDate',
+                    'actualEndDate',
+                  ].includes(key)
+                ? 'date'
+                : 'name',
         width: settings.columnWidths[key] ?? 140,
         render: (row) => {
           switch (key) {
@@ -833,6 +849,7 @@ export default function ProcessesPage() {
     {
       key: 'actions',
       label: t('detail'),
+      kind: 'actions',
       width: 180,
       render: (row) => (
         <div className={styles.rowActions}>

@@ -22,6 +22,7 @@ import {
   StatusBadge,
   Toolbar,
   type Column,
+  type ColumnKind,
 } from '../../shared/ui'
 import { filterProjects, retainAuthorizedSelection } from './model'
 import { namespace } from './messages'
@@ -68,10 +69,17 @@ export default function ProjectsPage() {
     progress: t('progress'),
   }
   const shown = preferences.data?.columns.projects ?? optional
+  const columnKind = (key: string): ColumnKind => {
+    if (key === 'status') return 'status'
+    if (key === 'progress') return 'number'
+    if (key === 'startDate' || key === 'endDate') return 'date'
+    return 'code'
+  }
   const columns: Column<Project>[] = [
     {
       key: 'name',
       label: t('name'),
+      kind: 'name',
       sortable: true,
       sortValue: (project) => project.names[locale],
       render: (project) => (
@@ -92,12 +100,13 @@ export default function ProjectsPage() {
         </Link>
       ),
     },
-    { key: 'code', label: t('code'), sortable: true },
+    { key: 'code', label: t('code'), kind: 'code', sortable: true },
     ...optional
       .filter((key) => shown.includes(key))
       .map((key) => ({
         key,
         label: columnLabels[key],
+        kind: columnKind(key),
         sortable: true,
         render: (project: Project) =>
           key === 'status' ? (
@@ -123,6 +132,7 @@ export default function ProjectsPage() {
     {
       key: 'actions',
       label: t('basics'),
+      kind: 'actions',
       render: (project: Project) => (
         <Button
           size="sm"

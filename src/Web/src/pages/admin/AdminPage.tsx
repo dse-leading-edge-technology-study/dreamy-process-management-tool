@@ -147,6 +147,7 @@ export default function AdminPage() {
         <ErrorState onRetry={() => void collection.refetch()} />
       ) : (
         <DataTable
+          fill
           rows={rows}
           rowKey={(master) => master.id}
           onRowClick={(master) => setEditing(master)}
@@ -154,13 +155,15 @@ export default function AdminPage() {
             {
               key: 'name',
               label: t('name'),
+              kind: 'name',
               render: (master) => master.names[locale] || master.names.ja,
               sortable: true,
             },
-            { key: 'code', label: t('code'), sortable: true },
+            { key: 'code', label: t('code'), kind: 'code', sortable: true },
             {
               key: 'status',
               label: t('status'),
+              kind: 'status',
               render: (master) => {
                 const status = master.deletedAt
                   ? 'deleted'
@@ -175,10 +178,11 @@ export default function AdminPage() {
                 )
               },
             },
-            { key: 'version', label: t('version') },
+            { key: 'version', label: t('version'), kind: 'code' },
             {
               key: 'actions',
               label: t('actions'),
+              kind: 'actions',
               render: (master) =>
                 master.deletedAt ? (
                   <Button

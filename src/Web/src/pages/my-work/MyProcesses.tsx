@@ -129,15 +129,18 @@ export function MyProcesses({ projects, userId, locale }: Props) {
         ))}
       </Toolbar>
       <DataTable
+        fill
         columns={[
           {
             key: 'name',
             label: t('processName'),
+            kind: 'name',
             render: (process) => process.names[locale] || process.names.ja,
           },
           {
             key: 'projectId',
             label: t('projectName'),
+            kind: 'code',
             render: (process) =>
               projectName(
                 projects.find((item) => item.id === process.projectId),
@@ -146,11 +149,13 @@ export function MyProcesses({ projects, userId, locale }: Props) {
           {
             key: 'endDate',
             label: t('dueDate'),
+            kind: 'date',
             render: (process) => display.formatDate(process.endDate),
           },
           {
             key: 'progress',
             label: t('progress'),
+            kind: 'number',
             render: (process) => `${process.progress}%`,
           },
           {

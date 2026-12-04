@@ -98,10 +98,10 @@ test.describe('1440x700 initial view', () => {
   }
 })
 
-test.describe('long lists scroll in the app main', () => {
+test.describe('long lists scroll in the table', () => {
   test.use({ viewport: { width: 1280, height: 700 } })
   for (const route of routes) {
-    test(`${route} scrolls main, not the table, and the header follows`, async ({
+    test(`${route} keeps the page fixed and the table header visible`, async ({
       page,
     }) => {
       await page.goto(route)
@@ -111,29 +111,148 @@ test.describe('long lists scroll in the app main', () => {
         const scroller = main.querySelector<HTMLElement>(
           '[class*="tableScroll"]',
         )!
+        const pagination = main.querySelector<HTMLElement>(
+          ':scope > [class*="toolbar"]',
+        )!
         return {
           mainOverflows: main.scrollHeight > main.clientHeight + 1,
           tableOverflows: scroller.scrollHeight > scroller.clientHeight + 1,
+          paginationBottom: pagination.getBoundingClientRect().bottom,
+          mainBottom: main.getBoundingClientRect().bottom,
         }
       })
-      expect(metrics.tableOverflows).toBe(false)
-      expect(metrics.mainOverflows).toBe(true)
+      expect(metrics.tableOverflows).toBe(true)
+      expect(metrics.mainOverflows).toBe(false)
+      expect(metrics.mainBottom - metrics.paginationBottom).toBeLessThanOrEqual(
+        16,
+      )
       const header = await page.evaluate(async () => {
         const main = document.querySelector('main')!
-        main.scrollTop = 600
+        const scroller = main.querySelector<HTMLElement>(
+          '[class*="tableScroll"]',
+        )!
+        scroller.scrollTop = 600
         await new Promise((resolve) => requestAnimationFrame(resolve))
-        const pinned = main.firstElementChild!.getBoundingClientRect()
-        const th = main.querySelector('thead th')!.getBoundingClientRect()
+        const scrollerBox = scroller.getBoundingClientRect()
+        const th = scroller.querySelector('thead th')!.getBoundingClientRect()
         return {
-          scrolled: main.scrollTop,
-          pinnedBottom: pinned.bottom,
+          scrolled: scroller.scrollTop,
+          scrollerTop: scrollerBox.top,
           headTop: th.top,
         }
       })
       expect(header.scrolled).toBeGreaterThan(0)
-      expect(Math.abs(header.headTop - header.pinnedBottom)).toBeLessThan(1.5)
+      expect(Math.abs(header.headTop - header.scrollerTop)).toBeLessThan(1.5)
     })
   }
+})
+
+test.describe('table fills the viewport', () => {
+  for (const height of [600, 749, 1100]) {
+    for (const route of routes) {
+      test(`${route} fills the remaining ${height}px and keeps filters visible`, async ({
+        page,
+      }) => {
+        await page.setViewportSize({ width: 1280, height })
+        await page.goto(route)
+        await padRows(page, 60)
+        const search = page.getByRole('searchbox').first()
+        await expect(search).toBeVisible()
+        const metrics = await page.evaluate(() => {
+          const main = document.querySelector('main')!
+          const scroller = main.querySelector<HTMLElement>(
+            '[class*="tableScroll"]',
+          )!
+          const pagination = main.querySelector<HTMLElement>(
+            ':scope > [class*="toolbar"]',
+          )!
+          return {
+            mainOverflows: main.scrollHeight > main.clientHeight + 1,
+            tableOverflows: scroller.scrollHeight > scroller.clientHeight + 1,
+            bottomGap:
+              main.getBoundingClientRect().bottom -
+              pagination.getBoundingClientRect().bottom,
+          }
+        })
+        expect(metrics.mainOverflows).toBe(false)
+        expect(metrics.tableOverflows).toBe(true)
+        expect(metrics.bottomGap).toBeLessThanOrEqual(8)
+        await page
+          .locator('main [class*="tableScroll"]')
+          .evaluate((element) => {
+            element.scrollTop = 500
+          })
+        await expect(search).toBeVisible()
+        await expect(page.locator('main thead th').first()).toBeInViewport()
+      })
+    }
+  }
+})
+
+test('sizes semantic columns and keeps the actions column on the right', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 749 })
+  await page.goto('/jobs')
+  const scroller = page.locator('main [class*="tableScroll"]')
+  const actionsHeader = scroller.locator('thead th[data-kind="actions"]')
+  const amountCell = scroller.locator('tbody td[data-kind="number"]').first()
+  await expect(actionsHeader).toBeVisible()
+  await expect(amountCell).toHaveCSS('text-align', 'right')
+  const metrics = await scroller.evaluate((element) => {
+    const header = element.querySelector<HTMLElement>(
+      'thead th[data-kind="actions"]',
+    )!
+    const cell = element.querySelector<HTMLElement>(
+      'tbody td[data-kind="actions"]',
+    )!
+    const button = cell.querySelector('button')!
+    const box = element.getBoundingClientRect()
+    return {
+      headerPosition: getComputedStyle(header).position,
+      headerRight: header.getBoundingClientRect().right,
+      scrollerRight: box.right,
+      buttonRight: button.getBoundingClientRect().right,
+      cellRight: cell.getBoundingClientRect().right,
+    }
+  })
+  expect(metrics.headerPosition).toBe('sticky')
+  expect(metrics.scrollerRight - metrics.headerRight).toBeLessThanOrEqual(2)
+  expect(metrics.cellRight - metrics.buttonRight).toBeGreaterThanOrEqual(0)
+})
+
+test('keeps the sticky actions column opaque while horizontally scrolling', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 480, height: 700 })
+  await page.goto('/jobs')
+  const scroller = page.locator('main [class*="tableScroll"]')
+  const metrics = await scroller.evaluate((element) => {
+    const scrollElement = element as HTMLElement
+    scrollElement.scrollLeft = scrollElement.scrollWidth
+    const box = scrollElement.getBoundingClientRect()
+    const cell = scrollElement.querySelector<HTMLElement>(
+      'tbody tr:nth-child(2) td[data-kind="actions"]',
+    )!
+    return {
+      canScroll: scrollElement.scrollWidth > scrollElement.clientWidth,
+      cellRight: cell.getBoundingClientRect().right,
+      scrollerRight: box.right,
+      initialBackground: getComputedStyle(cell).backgroundColor,
+    }
+  })
+  expect(metrics.canScroll).toBe(true)
+  expect(metrics.scrollerRight - metrics.cellRight).toBeLessThanOrEqual(2)
+  expect(metrics.initialBackground).not.toBe('rgba(0, 0, 0, 0)')
+  const actionCell = scroller.locator(
+    'tbody tr:nth-child(2) td[data-kind="actions"]',
+  )
+  await actionCell.hover()
+  const backgrounds = await actionCell.evaluate((cell) => ({
+    cell: getComputedStyle(cell).backgroundColor,
+    row: getComputedStyle(cell.parentElement!).backgroundColor,
+  }))
+  expect(backgrounds.cell).toBe(backgrounds.row)
 })
 
 test.describe('narrow viewport', () => {
@@ -150,18 +269,18 @@ test.describe('narrow viewport', () => {
           '[class*="tableScroll"]',
         )!
         scroller.scrollLeft = 60
-        main.scrollTop = 500
+        scroller.scrollTop = 500
         await new Promise((resolve) => requestAnimationFrame(resolve))
         return {
           canScrollX: scroller.scrollWidth > scroller.clientWidth,
           scrollLeft: scroller.scrollLeft,
           headTop: main.querySelector('thead th')!.getBoundingClientRect().top,
-          pinnedBottom: main.firstElementChild!.getBoundingClientRect().bottom,
+          scrollerTop: scroller.getBoundingClientRect().top,
         }
       })
       expect(result.canScrollX).toBe(true)
       expect(result.scrollLeft).toBeGreaterThan(0)
-      expect(Math.abs(result.headTop - result.pinnedBottom)).toBeLessThan(1.5)
+      expect(Math.abs(result.headTop - result.scrollerTop)).toBeLessThan(1.5)
     })
   }
 })

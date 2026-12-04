@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { Blob as NodeBlob } from 'node:buffer'
+import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import ExcelJS from 'exceljs'
 import {
@@ -22,7 +23,9 @@ import { parseWorkbook, repairFailedRows } from '../jobs/workbook'
 
 beforeAll(async () => {
   vi.stubGlobal('Blob', NodeBlob)
-  const font = await readFile('public\\fonts\\NotoSansCJKjp-Regular.otf')
+  const font = await readFile(
+    join('public', 'fonts', 'NotoSansCJKjp-Regular.otf'),
+  )
   vi.stubGlobal(
     'fetch',
     vi.fn(async () => new Response(font)),
