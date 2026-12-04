@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  capacityCellLabel,
   capacityStatus,
   groupCapacity,
   initialCapacityPeriod,
@@ -7,6 +8,17 @@ import {
 } from './capacity'
 
 describe('capacity projection', () => {
+  it.each([
+    [0, '0'],
+    [-0.4, '0'],
+    [33.333, '33'],
+    [99.5, '100'],
+    [133.33, '133'],
+    [250, '250'],
+    [1000.4, '1000'],
+  ])('rounds cell ratio %s to %s without a percent sign', (ratio, label) => {
+    expect(capacityCellLabel(ratio)).toBe(label)
+  })
   it.each([
     { startDate: '', endDate: '' },
     { startDate: '2026-02-30', endDate: '2026-03-01' },

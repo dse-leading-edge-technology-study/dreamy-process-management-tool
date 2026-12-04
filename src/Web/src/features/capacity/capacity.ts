@@ -26,6 +26,11 @@ export function capacityStatus(
   }
 }
 
+// Cells show a rounded integer without "%" so 3-4 digit ratios fit a day column.
+export function capacityCellLabel(ratio: number) {
+  return String(Math.round(ratio) || 0)
+}
+
 type CapacityInput = Omit<CapacityRow, 'remaining'>
 type Scale = 'day' | 'week' | 'month'
 
