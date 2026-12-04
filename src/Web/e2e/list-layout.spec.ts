@@ -221,6 +221,65 @@ test('sizes semantic columns and keeps the actions column on the right', async (
   expect(metrics.cellRight - metrics.buttonRight).toBeGreaterThanOrEqual(0)
 })
 
+test('honors a configured process column width', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 749 })
+  await page.goto('/projects/project-1/processes')
+  await page.locator('summary', { hasText: /^表示$/ }).click()
+  await page.getByRole('button', { name: '表示列', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '表示列' })
+  await dialog.getByLabel('進捗の列幅').fill('400')
+  await dialog.getByRole('button', { name: '閉じる' }).last().click()
+  const header = page.getByRole('columnheader', { name: '進捗', exact: true })
+  await expect(header).toBeVisible()
+  expect((await header.boundingBox())!.width).toBeGreaterThanOrEqual(400)
+})
+
+test('shows long code values without clipping', async ({ page }) => {
+  await page.goto('/alerts')
+  const cell = page.locator('main tbody td[data-kind="code"]').first()
+  await expect(cell).toBeVisible()
+  const dimensions = await cell.evaluate((element) => {
+    element.textContent = 'long-condition-'.repeat(30)
+    return {
+      width: element.clientWidth,
+      contentWidth: element.scrollWidth,
+      overflow: getComputedStyle(element).overflowX,
+    }
+  })
+  expect(dimensions.width).toBeGreaterThan(200)
+  expect(dimensions.contentWidth).toBeLessThanOrEqual(dimensions.width + 1)
+  expect(dimensions.overflow).not.toBe('hidden')
+})
+
+for (const height of [600, 749, 1100]) {
+  test(`admin table fills the ${height}px viewport and settings remain available`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height })
+    await page.goto('/admin')
+    await padRows(page, 60)
+    const metrics = await page.evaluate(() => {
+      const main = document.querySelector('main')!
+      const scroller = main.querySelector<HTMLElement>(
+        '[class*="tableScroll"]',
+      )!
+      return {
+        mainOverflows: main.scrollHeight > main.clientHeight + 1,
+        tableOverflows: scroller.scrollHeight > scroller.clientHeight + 1,
+        bottomGap:
+          main.getBoundingClientRect().bottom -
+          scroller.getBoundingClientRect().bottom,
+      }
+    })
+    expect(metrics.mainOverflows).toBe(false)
+    expect(metrics.tableOverflows).toBe(true)
+    expect(metrics.bottomGap).toBeLessThanOrEqual(8)
+    await page.getByRole('button', { name: '呼び方', exact: true }).click()
+    await expect(page.getByRole('dialog', { name: '呼び方' })).toBeVisible()
+    await expect(page.getByLabel('呼び方（日本語）')).toBeVisible()
+  })
+}
+
 test('keeps the sticky actions column opaque while horizontally scrolling', async ({
   page,
 }) => {

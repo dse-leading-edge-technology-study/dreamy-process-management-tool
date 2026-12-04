@@ -645,6 +645,12 @@ export default function ProcessesPage() {
     })
   }
   const optional = getOptionalColumns(metadata.data?.attributes ?? [])
+  const attributeTypes = new Map(
+    metadata.data?.attributes.map((attribute) => [
+      `attributes.${attribute.id}`,
+      attribute.type,
+    ]),
+  )
   const columns: Column<Process>[] = [
     {
       key: 'code',
@@ -737,7 +743,9 @@ export default function ProcessesPage() {
         kind:
           key === 'status'
             ? 'status'
-            : ['progress', 'effort', 'plannedApportionedEffort'].includes(key)
+            : ['progress', 'effort', 'plannedApportionedEffort'].includes(
+                  key,
+                ) || attributeTypes.get(key) === 'number'
               ? 'number'
               : [
                     'startDate',
@@ -745,7 +753,7 @@ export default function ProcessesPage() {
                     'dueDate',
                     'actualStartDate',
                     'actualEndDate',
-                  ].includes(key)
+                  ].includes(key) || attributeTypes.get(key) === 'date'
                 ? 'date'
                 : 'name',
         width: settings.columnWidths[key] ?? 140,

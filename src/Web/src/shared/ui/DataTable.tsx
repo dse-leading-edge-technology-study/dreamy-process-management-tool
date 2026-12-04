@@ -148,7 +148,11 @@ export function DataTable<T>({
                 scope="col"
                 data-kind={item.kind}
                 className={item.sortable ? styles.sortHeader : undefined}
-                style={{ width: item.width, whiteSpace: item.whiteSpace }}
+                style={{
+                  width: item.width,
+                  minWidth: item.width,
+                  whiteSpace: item.whiteSpace,
+                }}
                 aria-sort={
                   sort?.key === item.key
                     ? sort.direction
@@ -244,7 +248,11 @@ export function DataTable<T>({
                   <td
                     key={item.key}
                     data-kind={item.kind}
-                    style={{ whiteSpace: item.whiteSpace }}
+                    style={{
+                      width: item.width,
+                      minWidth: item.width,
+                      whiteSpace: item.whiteSpace,
+                    }}
                   >
                     {onRowClick && index === 0 ? (
                       <button

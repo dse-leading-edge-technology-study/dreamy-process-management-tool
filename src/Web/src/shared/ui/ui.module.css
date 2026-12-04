@@ -437,12 +437,6 @@ textarea.input {
   width: 99%;
   min-width: 200px;
 }
-.table th[data-kind='code'],
-.table td[data-kind='code'] {
-  max-width: 200px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 .table th[data-kind='number'],
 .table td[data-kind='number'] {
   text-align: right;

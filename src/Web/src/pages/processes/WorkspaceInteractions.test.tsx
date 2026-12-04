@@ -730,6 +730,16 @@ describe('workspace display and scheduling interactions', () => {
     expect(row.getByText('Inspected')).toBeVisible()
     expect(row.getByText('No', { exact: true })).toBeVisible()
     expect(row.getByText('Urgent', { exact: true })).toBeVisible()
+    expect(
+      screen.getByRole('columnheader', { name: 'Measurement' }),
+    ).toHaveAttribute('data-kind', 'number')
+    expect(
+      screen.getByRole('columnheader', { name: 'Inspection date' }),
+    ).toHaveAttribute('data-kind', 'date')
+    expect(row.getByText('0', { exact: true }).closest('td')).toHaveAttribute(
+      'data-kind',
+      'number',
+    )
     await userEvent.click(screen.getByRole('button', { name: 'Columns' }))
     expect(
       screen.getByLabelText(

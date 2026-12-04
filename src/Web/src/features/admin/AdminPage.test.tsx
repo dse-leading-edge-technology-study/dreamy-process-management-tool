@@ -4,6 +4,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -15,7 +16,7 @@ import {
   type Master,
   type MasterCapabilities,
 } from '../../shared/api'
-import { i18n, registerNamespace } from '../../shared/i18n'
+import { defaultTerminology, i18n, registerNamespace } from '../../shared/i18n'
 import * as messages from './messages'
 import AdminPage from '../../pages/admin/AdminPage'
 
@@ -87,6 +88,7 @@ function setup(
   }))
   const api = {
     getPreferences: vi.fn(async () => ({ locale: 'en', numberFormat: 'en' })),
+    getTerminology: vi.fn(async () => defaultTerminology),
     list: vi.fn(async () => ({
       items: [current],
       total: 1,
@@ -127,6 +129,16 @@ function setup(
 }
 
 describe('Admin publication and version handling', () => {
+  it('opens terminology settings without placing the form below the table', async () => {
+    await i18n.changeLanguage('en')
+    setup()
+    fireEvent.click(await screen.findByRole('button', { name: 'Terminology' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Terminology' })
+    expect(dialog).toBeVisible()
+    expect(await screen.findByLabelText(/Name \(Japanese\)/)).toBeVisible()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
   it('does not expose a category when metadata denies read permission', async () => {
     await i18n.changeLanguage('en')
     setup(false, 'multiplier', 'formula', 4, {

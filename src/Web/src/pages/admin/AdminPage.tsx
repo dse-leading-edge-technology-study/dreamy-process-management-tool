@@ -14,6 +14,7 @@ import {
   CheckboxField,
   ConfirmDialog,
   DataTable,
+  Dialog,
   ErrorState,
   MoreMenu,
   PageHeader,
@@ -33,6 +34,7 @@ export default function AdminPage() {
   const [params, setParams] = useSearchParams()
   const category = params.get('kind') ?? ''
   const [deleted, setDeleted] = useState(false)
+  const [terminologyOpen, setTerminologyOpen] = useState(false)
   const [cursor, setCursor] = useState<string | undefined>()
   const definitions = useQuery({
     queryKey: ['workspace', 'master-definitions'],
@@ -98,6 +100,9 @@ export default function AdminPage() {
         title={t('title')}
         actions={
           <>
+            <Button onClick={() => setTerminologyOpen(true)}>
+              {t('terminology.title')}
+            </Button>
             <Button
               variant="primary"
               disabled={!selected || !canCreate}
@@ -218,7 +223,15 @@ export default function AdminPage() {
         <Button onClick={() => setCursor(undefined)}>{t('first')}</Button>
       )}
       {(restore.error || remove.error) && <ErrorState title={t('error')} />}
-      <TerminologySettings canEdit={adminFallback} />
+      {terminologyOpen && (
+        <Dialog
+          open
+          title={t('terminology.title')}
+          onClose={() => setTerminologyOpen(false)}
+        >
+          <TerminologySettings canEdit={adminFallback} />
+        </Dialog>
+      )}
       {editing !== undefined && editorDefinition && (
         <MasterEditor
           key={editing?.id ?? editorDefinition.kind}
