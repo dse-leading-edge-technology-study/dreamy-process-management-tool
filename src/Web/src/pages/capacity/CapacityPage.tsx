@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
+import { RefreshCw } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate, useParams } from 'react-router-dom'
 import {
@@ -20,11 +21,12 @@ import {
   EmptyState,
   ErrorState,
   Field,
-  PageHeader,
+  FilterBar,
+  IconButton,
+  ListPageHeader,
   SelectField,
   StatusBadge,
   Timeline,
-  Toolbar,
 } from '../../shared/ui'
 import {
   capacityCellLabel,
@@ -256,79 +258,90 @@ function ProjectCapacity({ id }: { id: string }) {
 
   return (
     <div className={styles.page}>
-      <PageHeader
+      <ListPageHeader
         title={t('title')}
+        primaryAction={
+          session.data?.user?.roles.includes('admin') && (
+            <Button onClick={() => navigate('/admin?kind=resource')}>
+              {t('settings')}
+            </Button>
+          )
+        }
+        filters={
+          <FilterBar className={styles.filters}>
+            <SelectField
+              label={t('resource')}
+              value={resourceId || 'all'}
+              onChange={(value) => setResourceId(value === 'all' ? '' : value)}
+              options={[
+                { value: 'all', label: t('all') },
+                ...activeResources.map((resource) => ({
+                  value: resource.id,
+                  label: localeName(resource),
+                })),
+              ]}
+            />
+            <SelectField
+              className={styles.scale}
+              label={t('scale')}
+              value={scale}
+              onChange={(value) => {
+                if (value === 'day' || value === 'week' || value === 'month')
+                  setScale(value)
+              }}
+              options={(['day', 'week', 'month'] as const).map((value) => ({
+                value,
+                label: t(value),
+              }))}
+            />
+            <Field
+              label={t('startDate')}
+              type="date"
+              value={startDate}
+              onChange={(startDate) =>
+                setEditedPeriod({ ...period, startDate })
+              }
+              error={editedPeriod && !startDate ? t('requiredDate') : undefined}
+            />
+            <Field
+              label={t('endDate')}
+              type="date"
+              value={endDate}
+              onChange={(endDate) => setEditedPeriod({ ...period, endDate })}
+              error={
+                invalidDates
+                  ? t('invalidDates')
+                  : editedPeriod && !endDate
+                    ? t('requiredDate')
+                    : undefined
+              }
+            />
+          </FilterBar>
+        }
         actions={
           <>
-            {session.data?.user?.roles.includes('admin') && (
-              <Button onClick={() => navigate('/admin?kind=resource')}>
-                {t('settings')}
-              </Button>
-            )}
-            <Button
+            <IconButton
+              label={t('refresh')}
               onClick={() => void query.refetch()}
               pending={query.isFetching || project.isPending}
               disabled={!canLoad}
               disabledReason={t('common:disabledReasons.date')}
             >
-              {t('refresh')}
-            </Button>
+              <RefreshCw size={16} aria-hidden="true" />
+            </IconButton>
+            <ul className={styles.legend} aria-label={t('legend')}>
+              {capacityStates.map((status) => (
+                <li key={status} data-load={status}>
+                  {statusMarks[status] && (
+                    <strong aria-hidden="true">{statusMarks[status]} </strong>
+                  )}
+                  {t(status)}
+                </li>
+              ))}
+            </ul>
           </>
         }
       />
-      <Card>
-        <Toolbar>
-          <SelectField
-            label={t('resource')}
-            value={resourceId || 'all'}
-            onChange={(value) => setResourceId(value === 'all' ? '' : value)}
-            options={[
-              { value: 'all', label: t('all') },
-              ...activeResources.map((resource) => ({
-                value: resource.id,
-                label: localeName(resource),
-              })),
-            ]}
-          />
-          <SelectField
-            label={t('scale')}
-            value={scale}
-            onChange={(value) => {
-              if (value === 'day' || value === 'week' || value === 'month')
-                setScale(value)
-            }}
-            options={(['day', 'week', 'month'] as const).map((value) => ({
-              value,
-              label: t(value),
-            }))}
-          />
-          <Field
-            label={t('startDate')}
-            type="date"
-            value={startDate}
-            onChange={(startDate) => setEditedPeriod({ ...period, startDate })}
-            error={editedPeriod && !startDate ? t('requiredDate') : undefined}
-          />
-          <Field
-            label={t('endDate')}
-            type="date"
-            value={endDate}
-            onChange={(endDate) => setEditedPeriod({ ...period, endDate })}
-            error={
-              invalidDates
-                ? t('invalidDates')
-                : editedPeriod && !endDate
-                  ? t('requiredDate')
-                  : undefined
-            }
-          />
-        </Toolbar>
-      </Card>
-      {canLoad && query.data?.calculatedAt && (
-        <p className={styles.timestamp}>
-          {t('calculatedAt')}: {display.formatDateTime(query.data.calculatedAt)}
-        </p>
-      )}
       {!project.isError &&
         !resources.isError &&
         (project.isPending ||
@@ -348,194 +361,185 @@ function ProjectCapacity({ id }: { id: string }) {
           {timelineRows.length === 0 ? (
             <EmptyState />
           ) : (
-            <>
-              <div className={styles.legendBar}>
-                <ul className={styles.legend} aria-label={t('legend')}>
-                  {capacityStates.map((status) => (
-                    <li key={status} data-load={status}>
-                      {statusMarks[status] && (
-                        <strong aria-hidden="true">
-                          {statusMarks[status]}{' '}
-                        </strong>
-                      )}
-                      {t(status)}
-                    </li>
-                  ))}
-                </ul>
-                <p className={styles.cellValue}>{t('cellValue')}</p>
-              </div>
-              <Timeline
-                rows={timelineRows}
-                fill
-                rowHeight={display.rowHeight}
-                regionLabel={t('title')}
-                start={startDate}
-                end={endDate}
-                scale={scale}
-                locale={display.locale}
-                dateFormat={display.dateFormat}
-                weekStartsOn={weekStartsOn}
-                density={display.density}
-                allowIsoWeekLabels={weekStartsOn === 1}
-                labelColumnsId="capacity-gantt"
-                labelColumns={[{ id: 'resource', label: t('resource') }]}
-                renderRowLabel={(row) => (
-                  <div
-                    className={styles.resource}
-                    style={{
-                      paddingInlineStart: (depths.get(row.id) ?? 0) * 16,
-                    }}
-                  >
-                    {childrenByParent.has(row.id) ? (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        aria-expanded={expanded.includes(row.id)}
-                        onClick={() =>
-                          setExpanded((current) =>
-                            current.includes(row.id)
-                              ? current.filter((key) => key !== row.id)
-                              : [...current, row.id],
-                          )
-                        }
-                      >
-                        <span aria-hidden="true">
-                          {expanded.includes(row.id) ? '−' : '+'}{' '}
-                        </span>
-                        {row.label}
-                      </Button>
-                    ) : (
-                      <span title={row.label}>{row.label}</span>
-                    )}
-                  </div>
-                )}
-                renderTrack={(row, { firstDate, lastDate, position }) => {
-                  const cells = cellsByResource.get(row.id)
-                  const result = []
-                  for (
-                    let date = capacityPeriodStart(
-                      firstDate,
-                      scale,
-                      weekStartsOn,
-                    );
-                    date <= lastDate;
-                  ) {
-                    const next = nextCapacityPeriod(date, scale)
-                    const from = date < startDate ? startDate : date
-                    const to = next > endDate ? endDate : addDays(next, -1)
-                    const cellPeriod = { startDate: from, endDate: to }
-                    const left = position(from)
-                    const width = position(addDays(to, 1)) - left
-                    const bucket = cells?.get(date)
-                    const label = `${row.label} · ${periodLabel(cellPeriod)}`
-                    result.push(
-                      <div
-                        key={date}
-                        className={styles.bucket}
-                        style={{ left, width }}
-                      >
-                        {bucket?.length ? (
-                          bucket.map((item) => {
-                            const { status, ratio } = statusOf(item)
-                            const value =
-                              ratio === null ? t(status) : ratioLabel(ratio)
-                            const accessibleLabel = `${label} · ${item.unit} · ${value}${ratio === null ? '' : ` · ${t(status)}`}`
-                            const cellText =
-                              ratio === null
-                                ? (statusMarks[status] ?? '·')
-                                : capacityCellLabel(ratio)
-                            const tooltipKey = `${row.id}|${date}|${item.unit}`
-                            const tooltipLines = [
-                              `${label} · ${item.unit}`,
-                              `${t('ratio')}: ${ratioLabel(ratio)}`,
-                              `${t('demand')}: ${number(item.demand)}`,
-                              `${t('capacity')}: ${number(item.capacity)}`,
-                              `${t('status')}: ${t(status)}`,
-                            ]
-                            const tint =
-                              ratio === null
-                                ? 16
-                                : 8 + Math.min(150, Math.max(0, ratio)) * 0.19
-                            return (
-                              <button
-                                key={item.unit}
-                                type="button"
-                                data-load={status}
-                                className={styles.cell}
-                                style={
-                                  { '--load-tint': `${tint}%` } as CSSProperties
-                                }
-                                data-long={cellText.length > 4 ? '' : undefined}
-                                aria-label={accessibleLabel}
-                                aria-describedby={
-                                  tooltip?.key === tooltipKey
-                                    ? tooltipId
-                                    : undefined
-                                }
-                                onMouseEnter={(event) =>
-                                  showTooltip(
-                                    event.currentTarget,
-                                    tooltipKey,
-                                    tooltipLines,
-                                  )
-                                }
-                                onMouseLeave={(event) => {
-                                  if (
-                                    !(
-                                      event.relatedTarget instanceof Node &&
-                                      tooltipRef.current?.contains(
-                                        event.relatedTarget,
-                                      )
-                                    ) &&
-                                    document.activeElement !==
-                                      event.currentTarget
-                                  )
-                                    hideSoon()
-                                }}
-                                onFocus={(event) =>
-                                  showTooltip(
-                                    event.currentTarget,
-                                    tooltipKey,
-                                    tooltipLines,
-                                  )
-                                }
-                                onBlur={(event) => {
-                                  if (!event.currentTarget.matches(':hover'))
-                                    setTooltip(null)
-                                }}
-                                onClick={() => {
-                                  cancelHide()
+            <Timeline
+              rows={timelineRows}
+              fill
+              rowHeight={display.rowHeight}
+              regionLabel={t('title')}
+              start={startDate}
+              end={endDate}
+              scale={scale}
+              locale={display.locale}
+              dateFormat={display.dateFormat}
+              weekStartsOn={weekStartsOn}
+              density={display.density}
+              allowIsoWeekLabels={weekStartsOn === 1}
+              labelColumnsId="capacity-gantt"
+              labelColumns={[{ id: 'resource', label: t('resource') }]}
+              renderRowLabel={(row) => (
+                <div
+                  className={styles.resource}
+                  style={{
+                    paddingInlineStart: (depths.get(row.id) ?? 0) * 16,
+                  }}
+                >
+                  {childrenByParent.has(row.id) ? (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-expanded={expanded.includes(row.id)}
+                      onClick={() =>
+                        setExpanded((current) =>
+                          current.includes(row.id)
+                            ? current.filter((key) => key !== row.id)
+                            : [...current, row.id],
+                        )
+                      }
+                    >
+                      <span aria-hidden="true">
+                        {expanded.includes(row.id) ? '−' : '+'}{' '}
+                      </span>
+                      {row.label}
+                    </Button>
+                  ) : (
+                    <span title={row.label}>{row.label}</span>
+                  )}
+                </div>
+              )}
+              renderTrack={(row, { firstDate, lastDate, position }) => {
+                const cells = cellsByResource.get(row.id)
+                const result = []
+                for (
+                  let date = capacityPeriodStart(
+                    firstDate,
+                    scale,
+                    weekStartsOn,
+                  );
+                  date <= lastDate;
+                ) {
+                  const next = nextCapacityPeriod(date, scale)
+                  const from = date < startDate ? startDate : date
+                  const to = next > endDate ? endDate : addDays(next, -1)
+                  const cellPeriod = { startDate: from, endDate: to }
+                  const left = position(from)
+                  const width = position(addDays(to, 1)) - left
+                  const bucket = cells?.get(date)
+                  const label = `${row.label} · ${periodLabel(cellPeriod)}`
+                  result.push(
+                    <div
+                      key={date}
+                      className={styles.bucket}
+                      style={{ left, width }}
+                    >
+                      {bucket?.length ? (
+                        bucket.map((item) => {
+                          const { status, ratio } = statusOf(item)
+                          const value =
+                            ratio === null ? t(status) : ratioLabel(ratio)
+                          const accessibleLabel = `${label} · ${item.unit} · ${value}${ratio === null ? '' : ` · ${t(status)}`}`
+                          const cellText =
+                            ratio === null
+                              ? (statusMarks[status] ?? '·')
+                              : capacityCellLabel(ratio)
+                          const tooltipKey = `${row.id}|${date}|${item.unit}`
+                          const tooltipLines = [
+                            `${label} · ${item.unit}`,
+                            `${t('ratio')}: ${ratioLabel(ratio)}`,
+                            `${t('demand')}: ${number(item.demand)}`,
+                            `${t('capacity')}: ${number(item.capacity)}`,
+                            `${t('status')}: ${t(status)}`,
+                          ]
+                          const tint =
+                            ratio === null
+                              ? 16
+                              : 8 + Math.min(150, Math.max(0, ratio)) * 0.19
+                          return (
+                            <button
+                              key={item.unit}
+                              type="button"
+                              data-load={status}
+                              className={styles.cell}
+                              style={
+                                { '--load-tint': `${tint}%` } as CSSProperties
+                              }
+                              data-long={cellText.length > 4 ? '' : undefined}
+                              aria-label={accessibleLabel}
+                              aria-describedby={
+                                tooltip?.key === tooltipKey
+                                  ? tooltipId
+                                  : undefined
+                              }
+                              onMouseEnter={(event) =>
+                                showTooltip(
+                                  event.currentTarget,
+                                  tooltipKey,
+                                  tooltipLines,
+                                )
+                              }
+                              onMouseLeave={(event) => {
+                                if (
+                                  !(
+                                    event.relatedTarget instanceof Node &&
+                                    tooltipRef.current?.contains(
+                                      event.relatedTarget,
+                                    )
+                                  ) &&
+                                  document.activeElement !== event.currentTarget
+                                )
+                                  hideSoon()
+                              }}
+                              onFocus={(event) =>
+                                showTooltip(
+                                  event.currentTarget,
+                                  tooltipKey,
+                                  tooltipLines,
+                                )
+                              }
+                              onBlur={(event) => {
+                                if (!event.currentTarget.matches(':hover'))
                                   setTooltip(null)
-                                  setContribution({
-                                    row: item,
-                                    period: cellPeriod,
-                                    resource: row.label,
-                                  })
-                                }}
-                              >
-                                {cellText}
-                              </button>
-                            )
-                          })
-                        ) : (
-                          <span
-                            className={styles.cell}
-                            data-load="noData"
-                            role="img"
-                            aria-label={`${label} · ${t('noData')}`}
-                          >
-                            {statusMarks.noData}
-                          </span>
-                        )}
-                      </div>,
-                    )
-                    date = next
-                  }
-                  return result
-                }}
-              />
-            </>
+                              }}
+                              onClick={() => {
+                                cancelHide()
+                                setTooltip(null)
+                                setContribution({
+                                  row: item,
+                                  period: cellPeriod,
+                                  resource: row.label,
+                                })
+                              }}
+                            >
+                              {cellText}
+                            </button>
+                          )
+                        })
+                      ) : (
+                        <span
+                          className={styles.cell}
+                          data-load="noData"
+                          role="img"
+                          aria-label={`${label} · ${t('noData')}`}
+                        >
+                          {statusMarks.noData}
+                        </span>
+                      )}
+                    </div>,
+                  )
+                  date = next
+                }
+                return result
+              }}
+            />
           )}
+          <div className={styles.footer}>
+            {timelineRows.length > 0 && <p>{t('cellValue')}</p>}
+            {query.data.calculatedAt && (
+              <p className={styles.calculatedAt}>
+                {t('calculatedAt')}:{' '}
+                {display.formatDateTime(query.data.calculatedAt)}
+              </p>
+            )}
+          </div>
         </Card>
       )}
       {tooltip &&
