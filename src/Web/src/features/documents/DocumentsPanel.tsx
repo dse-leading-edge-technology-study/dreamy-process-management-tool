@@ -1,6 +1,11 @@
 import { useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useApi, useCollection, useSession } from '../../shared/api'
+import {
+  refreshWorkspace,
+  useApi,
+  useCollection,
+  useSession,
+} from '../../shared/api'
 import type { Job } from '../../shared/api'
 import { registerNamespace, useTranslation } from '../../shared/i18n'
 import { useDisplayPreferences } from '../../shared/hooks'
@@ -65,7 +70,7 @@ export function DocumentsPanel({
     sort: 'updatedAt',
     direction: 'desc',
   })
-  const refresh = () => client.invalidateQueries({ queryKey: ['workspace'] })
+  const refresh = () => refreshWorkspace(client)
   const register = useMutation({
     mutationFn: async () => {
       const key = operationId || crypto.randomUUID()

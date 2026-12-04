@@ -131,6 +131,46 @@ describe('shared query contracts', () => {
     )
     hook.unmount()
   })
+  it('refetches a collection whose initial fetch started before the mutation', async () => {
+    const { api, wrapper } = setup()
+    const list = api.list.bind(api)
+    let finishStale: () => void = () => {}
+    vi.spyOn(api, 'list').mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishStale = () =>
+            resolve({
+              items: [],
+              nextCursor: null,
+              total: 0,
+              calculatedAt: new Date().toISOString(),
+            })
+        }),
+    )
+    vi.mocked(api.list).mockImplementation(list)
+    const hook = renderHook(
+      () => ({
+        query: useCollection('processes', { projectId: 'project-1' }),
+        save: useSave('processes'),
+      }),
+      { wrapper },
+    )
+    await waitFor(() => expect(api.list).toHaveBeenCalledTimes(1))
+    const row = (await list('processes', { projectId: 'project-1' })).items[0]
+    await act(async () => {
+      await hook.result.current.save.mutateAsync({
+        id: row.id,
+        input: { version: row.version, name: 'Edited' },
+      })
+    })
+    await act(async () => finishStale())
+    await waitFor(() =>
+      expect(
+        hook.result.current.query.data?.items.find((item) => item.id === row.id)
+          ?.name,
+      ).toBe('Edited'),
+    )
+  })
   it('follows collection cursors until every page is loaded', async () => {
     const { api, wrapper } = setup()
     const all = await api.list('projects')

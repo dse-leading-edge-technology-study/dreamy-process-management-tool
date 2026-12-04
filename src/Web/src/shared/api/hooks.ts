@@ -1,5 +1,10 @@
 import { useContext, useEffect, useReducer, useRef } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  type QueryClient,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
 import type {
   CreateInput,
   ListFilters,
@@ -81,6 +86,19 @@ export function useEntity<K extends ResourceName>(
         : false,
   })
 }
+/**
+ * Refetches workspace data after a write. Invalidation alone reuses an initial
+ * fetch that is still in flight (cancelRefetch only applies to queries that
+ * already have data), so a list requested before the write could be shown as
+ * the fresh result. Cancel those fetches first so the refetch sees the write.
+ */
+export async function refreshWorkspace(client: QueryClient) {
+  await client.cancelQueries({
+    queryKey: ['workspace'],
+    predicate: (query) => query.state.data === undefined,
+  })
+  await client.invalidateQueries({ queryKey: ['workspace'] })
+}
 export type SaveVariables<K extends ResourceName> =
   | { id?: undefined; input: CreateInput<K> }
   | { id: string; input: UpdateInput<K> }
@@ -92,7 +110,7 @@ export function useSave<K extends ResourceName>(resource: K) {
       variables.id === undefined
         ? api.create(resource, variables.input as CreateInput<K>)
         : api.update(resource, variables.id, variables.input as UpdateInput<K>),
-    onSuccess: () => client.invalidateQueries({ queryKey: ['workspace'] }),
+    onSuccess: () => refreshWorkspace(client),
     retry: false,
   })
 }
@@ -102,7 +120,7 @@ export function useDelete<K extends ResourceName>(resource: K) {
   return useMutation({
     mutationFn: ({ id, version }: { id: string; version: number }) =>
       api.delete(resource, id, version),
-    onSuccess: () => client.invalidateQueries({ queryKey: ['workspace'] }),
+    onSuccess: () => refreshWorkspace(client),
     retry: false,
   })
 }
