@@ -104,6 +104,7 @@ describe('summary preferences and export', () => {
         processes: expect.any(Array),
         alerts: expect.any(Array),
         wbs: expect.any(Array),
+        missingEffortCount: 1,
       }),
       expect.objectContaining({ locale: 'ja', format: 'xlsx' }),
     )
@@ -117,6 +118,26 @@ describe('summary preferences and export', () => {
       }),
     )
     expect(downloadJob).toHaveBeenCalledOnce()
+  })
+  it('shows the unset leaf count with English pluralization', async () => {
+    await i18n.changeLanguage('en')
+    const api = createStubApi({ databaseName: crypto.randomUUID() })
+    clients.push(api)
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ApiProvider api={api}>
+          <MemoryRouter initialEntries={['/projects/project-1']}>
+            <Routes>
+              <Route path="/projects/:id" element={<SummaryPage />} />
+            </Routes>
+          </MemoryRouter>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    // Seed leaves without effort in project-1: process-1-5 only.
+    expect(
+      await screen.findByText('Excludes 1 leaf process without effort'),
+    ).toBeInTheDocument()
   })
   it('identifies the process, planned end and delay of each alert', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })

@@ -1,3 +1,4 @@
+import { processProgressText } from './progressText'
 import { useContext, useEffect, useRef, useState } from 'react'
 import { Circle, Flag, Square } from 'lucide-react'
 import { Controller, useForm } from 'react-hook-form'
@@ -34,6 +35,7 @@ import { ActualReleaseDialog } from './ActualReleaseDialog'
 export { ProcessDocumentsContext } from './documentsSlot'
 export type { ProcessDocumentsSlot } from './documentsSlot'
 import styles from './processes.module.css'
+import { AggregatedMark } from './AggregatedMark'
 
 function ProcessDocuments(props: Parameters<ProcessDocumentsSlot>[0]) {
   const renderer = useContext(ProcessDocumentsContext)
@@ -220,6 +222,9 @@ export function ProcessDetail({
               : t(`statuses.${process.status}`, { ns: 'processes' })
           }
         />
+        {process.aggregated && !process.deletedAt && (
+          <AggregatedMark label={t('aggregated')} />
+        )}
         <span>
           {t('version')} {formats.formatNumber(process.version)}
         </span>
@@ -279,7 +284,10 @@ export function ProcessDetail({
             : '—'}
         </dd>
         <dt>{t('progress')}</dt>
-        <dd>{formats.formatNumber(process.progress)}%</dd>
+        <dd>
+          {processProgressText(process, formats)}
+          {process.aggregated && <AggregatedMark label={t('aggregated')} />}
+        </dd>
         <dt>{t('effort')}</dt>
         <dd>
           {process.effort == null
