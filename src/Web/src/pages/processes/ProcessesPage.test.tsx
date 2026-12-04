@@ -9,7 +9,7 @@ import {
 } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { ApiProvider, type ListFilters } from '../../shared/api'
 import { createStubApi } from '../../shared/api/stub'
 import { i18n, registerNamespace } from '../../shared/i18n'
@@ -32,6 +32,9 @@ afterEach(async () => {
   cleanup()
   await api.dispose()
 })
+function LocationProbe() {
+  return <output data-testid="location">{useLocation().search}</output>
+}
 function setup(path = '/projects/project-1/processes', actions?: HTMLElement) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -41,6 +44,7 @@ function setup(path = '/projects/project-1/processes', actions?: HTMLElement) {
       <ApiProvider api={api}>
         <MemoryRouter initialEntries={[path]}>
           <ProjectHeaderActionsContext.Provider value={actions ?? null}>
+            <LocationProbe />
             <Routes>
               <Route
                 path="/projects/:id/processes"
@@ -773,6 +777,37 @@ describe('integrated process workspace', () => {
     await waitFor(() =>
       expect(screen.getByText('No matching processes')).toBeVisible(),
     )
+  })
+  it('shows clear filters only for real filters and clears the keyword', async () => {
+    setup()
+    const opener = await screen.findByRole('button', {
+      name: 'Search & display',
+    })
+    await userEvent.click(opener)
+    await userEvent.click(screen.getByRole('button', { name: 'Apply' }))
+    await waitFor(() =>
+      expect(screen.getByTestId('location')).toHaveTextContent('join=and'),
+    )
+    expect(
+      screen.queryByRole('button', { name: 'Clear filters' }),
+    ).not.toBeInTheDocument()
+
+    await userEvent.click(opener)
+    await userEvent.type(screen.getByLabelText('Process name'), 'design')
+    await userEvent.click(screen.getByRole('button', { name: 'Apply' }))
+    await waitFor(() =>
+      expect(screen.getByTestId('location')).toHaveTextContent('q=design'),
+    )
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Clear filters' }),
+    )
+    await waitFor(() =>
+      expect(screen.getByTestId('location')).not.toHaveTextContent('q='),
+    )
+    expect(
+      screen.queryByRole('button', { name: 'Clear filters' }),
+    ).not.toBeInTheDocument()
+    expect(opener).toHaveFocus()
   })
   it('validates a saved view and retains its values before persisting', async () => {
     setup()

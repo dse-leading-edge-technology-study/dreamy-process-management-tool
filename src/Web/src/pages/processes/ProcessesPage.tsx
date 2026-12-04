@@ -1015,14 +1015,30 @@ export default function ProcessesPage() {
       {t('new')}
     </Button>
   )
-  const filtersActive = Object.entries(state.filters).some(
-    ([key, value]) =>
-      key !== 'conjunction' && (Array.isArray(value) ? value.length : value),
-  )
+  // Sorting and the baseline version are display settings, not filters.
+  const baselineConditions =
+    state.filters.conditions?.filter(isBaselineCondition) ?? []
+  const filtersActive =
+    Boolean(
+      state.filters.search || state.filters.status || state.filters.assigneeId,
+    ) || (state.filters.conditions?.length ?? 0) > baselineConditions.length
   const clearFilters = () => {
-    dispatch({ type: 'apply', filters: {} })
+    dispatch({
+      type: 'apply',
+      filters: {
+        ...state.filters,
+        search: undefined,
+        status: undefined,
+        assigneeId: undefined,
+        conditions: baselineConditions.length ? baselineConditions : undefined,
+        cursor: undefined,
+      },
+    })
     const next = new URLSearchParams(search)
-    for (const key of ['q', 'conditions', 'join']) next.delete(key)
+    next.delete('q')
+    if (baselineConditions.length)
+      next.set('conditions', JSON.stringify(baselineConditions))
+    else for (const key of ['conditions', 'join']) next.delete(key)
     setSearch(next, { replace: true })
   }
   return (
