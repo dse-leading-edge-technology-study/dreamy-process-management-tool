@@ -741,13 +741,13 @@ export function DataTable<T>({
           {t('columnWidthHint')}
         </span>
       </div>
-      {(store?.failed ||
+      {(stored.failed ||
         columns.some((item) => savedWidths[item.key] !== undefined)) && (
         <div className={styles.tableTools}>
-          {store?.failed && (
+          {stored.failed && (
             <p role="alert">
               {t('columnWidthSaveFailed')}
-              <Button size="sm" variant="ghost" onClick={store.retry}>
+              <Button size="sm" variant="ghost" onClick={store?.retry}>
                 {t('retry')}
               </Button>
             </p>

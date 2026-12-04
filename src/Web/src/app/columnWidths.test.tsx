@@ -356,7 +356,7 @@ describe('gantt label columns', () => {
     expect(separators[0]).toHaveAttribute('aria-valuenow', '600')
     expect(separators[0]).toHaveAttribute('aria-valuetext', 'Codeの列幅 600px')
     // The pane grows so the changed columns stay visible.
-    expect(region.style.getPropertyValue('--label-width')).toBe('722px')
+    expect(region.style.getPropertyValue('--label-width')).toBe('706px')
     fireEvent.keyDown(separators[1], { key: 'Delete' })
     expect(region.style.getPropertyValue('--label-columns')).toBe(
       '600px minmax(48px, 1fr)',
@@ -367,5 +367,93 @@ describe('gantt label columns', () => {
     expect(region.style.getPropertyValue('--label-columns')).toBe(
       'minmax(0px, 1fr) minmax(0px, 1fr)',
     )
+  })
+  it('limits the label columns to what the widest pane can show', () => {
+    render(
+      <Timeline
+        rows={[]}
+        start="2026-11-01"
+        end="2026-11-10"
+        labelColumns={['a', 'b', 'c', 'd'].map((id) => ({ id, label: id }))}
+        labelColumnsId="gantt"
+      />,
+    )
+    const region = screen.getByRole('region')
+    for (const separator of screen.getAllByRole('separator'))
+      fireEvent.keyDown(separator, { key: 'End' })
+    expect(region.style.getPropertyValue('--label-columns')).toBe(
+      '600px 200px 48px 48px',
+    )
+    expect(region.style.getPropertyValue('--label-width')).toBe('960px')
+    expect(screen.getAllByRole('separator')[1]).toHaveAttribute(
+      'aria-valuemax',
+      '200',
+    )
+  })
+})
+
+describe('column width save failures', () => {
+  it('shows the failure only for the table or gantt whose widths failed', async () => {
+    const { api, state } = await fakeApi()
+    const client = newClient()
+    render(
+      <AppProviders queryClient={client}>
+        <ApiProvider api={api}>
+          <PreferenceColumnWidthsProvider>
+            <section aria-label="first">
+              <DataTable
+                tableId="sample"
+                rows={rows}
+                rowKey={(row) => row.id}
+                columns={columns}
+              />
+            </section>
+            <section aria-label="second">
+              <DataTable
+                tableId="other"
+                rows={rows}
+                rowKey={(row) => row.id}
+                columns={columns}
+              />
+            </section>
+            <section aria-label="gantt">
+              <Timeline
+                rows={[]}
+                start="2026-11-01"
+                end="2026-11-10"
+                labelColumns={[{ id: 'code', label: 'Code' }]}
+                labelColumnsId="gantt"
+              />
+            </section>
+          </PreferenceColumnWidthsProvider>
+        </ApiProvider>
+      </AppProviders>,
+    )
+    await waitFor(() =>
+      expect(client.getQueryData(['preferences'])).toBeTruthy(),
+    )
+    state.failure = true
+    const first = screen.getByRole('region', { name: 'first' })
+    fireEvent.keyDown(
+      within(
+        within(first).getByRole('columnheader', { name: 'Amount' }),
+      ).getByRole('separator'),
+      { key: 'Home' },
+    )
+    expect(await within(first).findByRole('alert')).toHaveTextContent(
+      '列幅を保存できませんでした。',
+    )
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+    const gantt = screen.getByRole('region', { name: 'gantt' })
+    fireEvent.keyDown(within(gantt).getByRole('separator'), { key: 'End' })
+    expect(await within(gantt).findByRole('alert')).toBeInTheDocument()
+    expect(
+      within(screen.getByRole('region', { name: 'second' })).queryByRole(
+        'alert',
+      ),
+    ).toBeNull()
+    state.failure = false
+    await userEvent.click(within(gantt).getByRole('button', { name: '再試行' }))
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
   })
 })

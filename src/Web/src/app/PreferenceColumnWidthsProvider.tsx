@@ -67,7 +67,11 @@ export function PreferenceColumnWidthsProvider({
   const preferences = usePreferences()
   const session = useSession()
   const user = session.data?.user?.id ?? ''
-  const [failedUser, setFailedUser] = useState<string | null>(null)
+  // Tables whose latest widths could not be saved, for the current user.
+  const [failed, setFailed] = useState<{
+    user: string
+    tables: ReadonlySet<string>
+  } | null>(null)
   const state = useRef({
     user,
     // Changes whenever unsaved widths are dropped for a user change.
@@ -116,6 +120,7 @@ export function PreferenceColumnWidthsProvider({
       const pending = current.pending
       current.saving = true
       let saved = false
+      let sent: Pending = new Map()
       try {
         for (let attempt = 0; ; attempt++) {
           const latest =
@@ -130,7 +135,7 @@ export function PreferenceColumnWidthsProvider({
               staleTime: 0,
             }))
           if (current.generation !== owner) return
-          const sent = new Map(pending)
+          sent = new Map(pending)
           try {
             const result = await api.savePreferences({
               ...base,
@@ -156,9 +161,24 @@ export function PreferenceColumnWidthsProvider({
             throw error
           }
         }
-        setFailedUser(null)
+        setFailed((previous) => {
+          if (!previous) return previous
+          const tables = new Set(previous.tables)
+          for (const id of sent.keys()) tables.delete(id)
+          return tables.size ? { ...previous, tables } : null
+        })
       } catch {
-        if (current.generation === owner) setFailedUser(current.user)
+        if (current.generation === owner) {
+          const user = current.user
+          setFailed((previous) => ({
+            user,
+            tables: new Set([
+              ...(previous?.user === user ? previous.tables : []),
+              ...sent.keys(),
+              ...pending.keys(),
+            ]),
+          }))
+        }
       } finally {
         if (current.generation === owner) {
           current.saving = false
@@ -178,13 +198,13 @@ export function PreferenceColumnWidthsProvider({
         show()
         schedule()
       },
-      failed: failedUser !== null && failedUser === user,
+      failed: (tableId) => failed?.user === user && failed.tables.has(tableId),
       retry: () => {
-        setFailedUser(null)
+        setFailed(null)
         void save()
       },
     }
-  }, [api, client, preferences.data, failedUser, user])
+  }, [api, client, preferences.data, failed, user])
   return (
     <ColumnWidthsContext.Provider value={store}>
       {children}

@@ -6,8 +6,8 @@ export interface ColumnWidthStore {
   get: (tableId: string) => ColumnWidths | undefined
   // `undefined` restores the initial widths.
   set: (tableId: string, widths: ColumnWidths | undefined) => void
-  // Set while the latest widths could not be saved.
-  failed?: boolean
+  // True while the table's latest widths could not be saved.
+  failed?: (tableId: string) => boolean
   retry?: () => void
 }
 
@@ -54,5 +54,10 @@ export function useColumnWidths(tableId: string) {
     if (store) store.set(tableId, Object.keys(next).length ? next : undefined)
     else setOwn(next)
   }
-  return { widths, save, store }
+  return {
+    widths,
+    save,
+    store,
+    failed: store?.failed?.(tableId) ?? false,
+  }
 }

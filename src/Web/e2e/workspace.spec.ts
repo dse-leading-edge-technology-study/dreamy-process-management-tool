@@ -50,7 +50,7 @@ test('gantt names fit inside or outside bars and task pane width survives reload
     })
   }
   expect(outsideLabels).toBeGreaterThan(0)
-  const separator = timeline.getByRole('separator')
+  const separator = timeline.getByRole('separator', { name: '工程列の幅' })
   const width = Number(await separator.getAttribute('aria-valuenow'))
   const box = (await separator.boundingBox())!
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
@@ -64,10 +64,9 @@ test('gantt names fit inside or outside bars and task pane width survives reload
     path: join(screenshotFolder, '02-resized.png'),
   })
   await page.reload()
-  await expect(timeline.getByRole('separator')).toHaveAttribute(
-    'aria-valuenow',
-    String(width + 120),
-  )
+  await expect(
+    timeline.getByRole('separator', { name: '工程列の幅' }),
+  ).toHaveAttribute('aria-valuenow', String(width + 120))
   await page.screenshot({
     path: join(screenshotFolder, '03-reloaded.png'),
   })
@@ -93,10 +92,9 @@ test('gantt names fit inside or outside bars and task pane width survives reload
   ).toBeEnabled()
   await page.reload()
   await expect(timeline.getByText('担当者', { exact: true })).toBeVisible()
-  await expect(timeline.getByRole('separator')).toHaveAttribute(
-    'aria-valuenow',
-    String(width + 120),
-  )
+  await expect(
+    timeline.getByRole('separator', { name: '工程列の幅' }),
+  ).toHaveAttribute('aria-valuenow', String(width + 120))
   await page.screenshot({
     path: join(screenshotFolder, '04-columns-reloaded.png'),
   })

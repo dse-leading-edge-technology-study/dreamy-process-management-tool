@@ -127,3 +127,59 @@ test('resizes gantt label columns and keeps them after reload', async ({
   await region.getByRole('button', { name: '列幅を元に戻す' }).click()
   await expect.poll(() => width(header)).toBeCloseTo(initial, 0)
 })
+
+test('keeps gantt header and row label columns aligned and within the pane', async ({
+  page,
+}) => {
+  await page.goto('/projects/project-1/gantt')
+  const region = page.getByRole('region', { name: 'ガント', exact: true })
+  const headers = region.locator('[class*="labelHeader"]')
+  const handles = headers.locator('[role="separator"]')
+  await expect(handles.first()).toBeVisible()
+  const cells = region
+    .locator('[class*="labelText"] > [class*="labelColumns"]')
+    .first()
+    .locator(':scope > span')
+  const edges = async () => {
+    const result: number[][] = []
+    for (const locator of [headers, cells]) {
+      const boxes = await locator.evaluateAll((elements) =>
+        elements.map((element) => {
+          const box = element.getBoundingClientRect()
+          return [Math.round(box.left), Math.round(box.right)]
+        }),
+      )
+      result.push(boxes.flat())
+    }
+    return result
+  }
+  await dragBy(page, handles.first(), 80)
+  // The reset button appears in front of the header columns.
+  await expect(
+    region.getByRole('button', { name: '列幅を元に戻す' }),
+  ).toBeVisible()
+  await expect
+    .poll(async () => {
+      const [header, row] = await edges()
+      return header.every((edge, index) => Math.abs(edge - row[index]) <= 1)
+    })
+    .toBe(true)
+  // Widening every column keeps the last column and its handle in the pane.
+  const count = await handles.count()
+  for (let index = 0; index < count; index++) {
+    await handles.nth(index).focus()
+    await page.keyboard.press('End')
+  }
+  const corner = region.locator('[class*="corner"]').first()
+  const paneRight = await corner.evaluate(
+    (element) => element.getBoundingClientRect().right,
+  )
+  const lastHandleRight = await handles
+    .last()
+    .evaluate((element) => element.getBoundingClientRect().right)
+  expect(lastHandleRight).toBeLessThanOrEqual(paneRight)
+  const [header, row] = await edges()
+  expect(header.every((edge, index) => Math.abs(edge - row[index]) <= 1)).toBe(
+    true,
+  )
+})

@@ -346,3 +346,43 @@
   background: var(--surface);
   pointer-events: none;
 }
+/* Header and row columns start after a lead slot of the same width. */
+.corner[data-label-columns] {
+  padding-left: 12px;
+}
+.labelHead {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.labelLead {
+  display: flex;
+  flex: none;
+  align-items: center;
+  min-width: var(--label-lead, 0);
+}
+.labelLead > span {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+}
+.label > .labelLead {
+  width: var(--label-lead, auto);
+}
+.labelText > .labelColumns {
+  width: var(--label-grid-width, auto);
+  max-width: 100%;
+}
+.saveError {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  padding-top: 4px;
+  color: var(--danger);
+  font-size: var(--font-sm);
+}
