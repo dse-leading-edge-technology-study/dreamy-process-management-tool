@@ -1,7 +1,12 @@
 import { useCallback, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useApi, useCollection, useSession } from '../../shared/api'
+import {
+  useApi,
+  useCollection,
+  useSession,
+  invalidateFresh,
+} from '../../shared/api'
 import type { Alert } from '../../shared/api'
 import { registerNamespace, useTranslation } from '../../shared/i18n'
 import {
@@ -101,7 +106,7 @@ export default function AlertsPage() {
   if (session.data?.user)
     userNames.set(session.data.user.id, session.data.user.name)
   const refresh = () =>
-    queryClient.invalidateQueries({ queryKey: ['workspace'] })
+    invalidateFresh(queryClient, { queryKey: ['workspace'] })
   const transition = useMutation({
     mutationFn: () =>
       api.transitionAlert(selected!.id, selected!.version, status),

@@ -134,20 +134,14 @@ describe('shared query contracts', () => {
   it('refetches a collection whose initial fetch started before the mutation', async () => {
     const { api, wrapper } = setup()
     const list = api.list.bind(api)
+    const before = await list('processes', { projectId: 'project-1' })
+    const row = before.items[0]
     let finishStale: () => void = () => {}
     vi.spyOn(api, 'list').mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          finishStale = () =>
-            resolve({
-              items: [],
-              nextCursor: null,
-              total: 0,
-              calculatedAt: new Date().toISOString(),
-            })
-        }),
+      () => new Promise((resolve) => (finishStale = () => resolve(before))),
     )
     vi.mocked(api.list).mockImplementation(list)
+    const update = vi.spyOn(api, 'update')
     const hook = renderHook(
       () => ({
         query: useCollection('processes', { projectId: 'project-1' }),
@@ -156,20 +150,24 @@ describe('shared query contracts', () => {
       { wrapper },
     )
     await waitFor(() => expect(api.list).toHaveBeenCalledTimes(1))
-    const row = (await list('processes', { projectId: 'project-1' })).items[0]
-    await act(async () => {
-      await hook.result.current.save.mutateAsync({
+    let saving!: Promise<unknown>
+    act(() => {
+      saving = hook.result.current.save.mutateAsync({
         id: row.id,
         input: { version: row.version, name: 'Edited' },
       })
     })
-    await act(async () => finishStale())
-    await waitFor(() =>
-      expect(
-        hook.result.current.query.data?.items.find((item) => item.id === row.id)
-          ?.name,
-      ).toBe('Edited'),
-    )
+    await waitFor(() => expect(update).toHaveBeenCalled())
+    await act(async () => {
+      await update.mock.results[0].value
+      finishStale()
+      await saving
+    })
+    expect(api.list).toHaveBeenCalledTimes(2)
+    expect(
+      hook.result.current.query.data?.items.find((item) => item.id === row.id)
+        ?.name,
+    ).toBe('Edited')
   })
   it('follows collection cursors until every page is loaded', async () => {
     const { api, wrapper } = setup()

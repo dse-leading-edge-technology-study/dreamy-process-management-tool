@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useApi } from '../../shared/api'
+import { useApi, invalidateFresh } from '../../shared/api'
 import type {
   AttributeValue,
   Process,
@@ -97,7 +97,7 @@ export function InlineProcessEdit({
       return api.update('processes', process.id, input)
     },
     onSuccess: async () => {
-      await client.invalidateQueries({ queryKey: ['workspace'] })
+      await invalidateFresh(client, { queryKey: ['workspace'] })
       onClose()
     },
     retry: false,

@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import {
-  refreshWorkspace,
+  invalidateFresh,
   useApi,
   useCollection,
   useSession,
@@ -70,7 +70,7 @@ export function DocumentsPanel({
     sort: 'updatedAt',
     direction: 'desc',
   })
-  const refresh = () => refreshWorkspace(client)
+  const refresh = () => invalidateFresh(client, { queryKey: ['workspace'] })
   const register = useMutation({
     mutationFn: async () => {
       const key = operationId || crypto.randomUUID()

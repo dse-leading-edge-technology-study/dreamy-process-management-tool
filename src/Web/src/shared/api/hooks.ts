@@ -1,5 +1,6 @@
 import { useContext, useEffect, useReducer, useRef } from 'react'
 import {
+  type InvalidateQueryFilters,
   type QueryClient,
   useMutation,
   useQuery,
@@ -87,17 +88,23 @@ export function useEntity<K extends ResourceName>(
   })
 }
 /**
- * Refetches workspace data after a write. Invalidation alone reuses an initial
+ * Invalidates queries after a write. Invalidation alone reuses an initial
  * fetch that is still in flight (cancelRefetch only applies to queries that
- * already have data), so a list requested before the write could be shown as
- * the fresh result. Cancel those fetches first so the refetch sees the write.
+ * already have data), so a response requested before the write could be shown
+ * as the fresh result. Cancel those fetches first so the refetch sees the
+ * write. Use this instead of calling `invalidateQueries` directly.
  */
-export async function refreshWorkspace(client: QueryClient) {
+export async function invalidateFresh(
+  client: QueryClient,
+  filters: InvalidateQueryFilters,
+) {
   await client.cancelQueries({
-    queryKey: ['workspace'],
-    predicate: (query) => query.state.data === undefined,
+    ...filters,
+    predicate: (query) =>
+      query.state.data === undefined && (filters.predicate?.(query) ?? true),
   })
-  await client.invalidateQueries({ queryKey: ['workspace'] })
+  // eslint-disable-next-line no-restricted-syntax -- the single allowed call site
+  await client.invalidateQueries(filters)
 }
 export type SaveVariables<K extends ResourceName> =
   | { id?: undefined; input: CreateInput<K> }
@@ -110,7 +117,7 @@ export function useSave<K extends ResourceName>(resource: K) {
       variables.id === undefined
         ? api.create(resource, variables.input as CreateInput<K>)
         : api.update(resource, variables.id, variables.input as UpdateInput<K>),
-    onSuccess: () => refreshWorkspace(client),
+    onSuccess: () => invalidateFresh(client, { queryKey: ['workspace'] }),
     retry: false,
   })
 }
@@ -120,7 +127,7 @@ export function useDelete<K extends ResourceName>(resource: K) {
   return useMutation({
     mutationFn: ({ id, version }: { id: string; version: number }) =>
       api.delete(resource, id, version),
-    onSuccess: () => refreshWorkspace(client),
+    onSuccess: () => invalidateFresh(client, { queryKey: ['workspace'] }),
     retry: false,
   })
 }
@@ -180,7 +187,7 @@ export function useTerminologySync(apply: (terminology: Terminology) => void) {
     if (!data) return
     apply(data)
     if (applied.current !== undefined && applied.current !== data.version)
-      void client.invalidateQueries({
+      void invalidateFresh(client, {
         predicate: (query) => query.queryKey[0] !== 'terminology',
       })
     applied.current = data.version

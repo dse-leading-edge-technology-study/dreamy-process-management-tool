@@ -6,6 +6,7 @@ import {
   useApi,
   type PlanDraft,
   type PlanDraftPolicy,
+  invalidateFresh,
 } from '../../shared/api'
 import { useDisplayPreferences } from '../../shared/hooks'
 import { useTranslation } from '../../shared/i18n'
@@ -264,7 +265,7 @@ function DraftEditor({
   const [receiptMessage, setReceiptMessage] = useState('')
   const [refreshAllowed, setRefreshAllowed] = useState(false)
   const changed = async () => {
-    await client.invalidateQueries({ queryKey: ['workspace'] })
+    await invalidateFresh(client, { queryKey: ['workspace'] })
     onClose()
   }
   const save = useMutation({

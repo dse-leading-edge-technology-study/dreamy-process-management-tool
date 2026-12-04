@@ -6,6 +6,7 @@ import {
   useCollection,
   type AttributeValue,
   type Job,
+  invalidateFresh,
 } from '../../shared/api'
 import { useTranslation } from '../../shared/i18n'
 import { useDisplayPreferences } from '../../shared/hooks'
@@ -69,7 +70,7 @@ export function IntegrationHistory({
     onSuccess: async (job) => {
       setSelected(job)
       setError(null)
-      await client.invalidateQueries({ queryKey: ['workspace'] })
+      await invalidateFresh(client, { queryKey: ['workspace'] })
     },
     onError: setError,
     retry: false,
