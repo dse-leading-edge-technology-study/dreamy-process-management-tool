@@ -217,7 +217,9 @@ export default function AlertsPage() {
           <FilterBar
             active={
               [...params.keys()].some((key) => key !== 'selected') ||
-              Object.values(draft).some((value) => value)
+              Object.entries(draft).some(
+                ([key, value]) => key !== 'selected' && value,
+              )
             }
             onClear={() => {
               const linked = params.get('selected')
