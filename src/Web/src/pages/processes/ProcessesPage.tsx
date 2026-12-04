@@ -11,7 +11,6 @@ import {
   useState,
   type CSSProperties,
   type MouseEvent,
-  type SetStateAction,
 } from 'react'
 import {
   Link,
@@ -29,6 +28,7 @@ import {
   useEntity,
   usePreferences,
   useSavePreferences,
+  usePreferencesSaving,
   useSession,
 } from '../../shared/api'
 import type {
@@ -219,7 +219,11 @@ export default function ProcessesPage() {
     initial.filters = readSearchFilters(search)
     return initial
   })
-  const [settingsOverride, setSettingsOverride] = useState<DisplaySettings>()
+  // Only fields the user changed on this screen; the rest follow the saved
+  // preferences and the width-dependent default columns.
+  const [settingsOverride, setSettingsOverride] = useState<
+    Partial<DisplaySettings>
+  >({})
   const columnWidthStore = useContext(ColumnWidthsContext)
   const savedColumnWidths = columnWidthStore?.get('processes')
   const tabletColumns = useMediaQuery(tabletColumnsQuery)
@@ -231,16 +235,16 @@ export default function ProcessesPage() {
     [tabletColumns],
   )
   const settings = useMemo<DisplaySettings>(
-    () =>
-      settingsOverride ?? {
-        columns: preferences.data?.columns.processes ?? defaultColumns,
-        columnWidths: savedColumnWidths ?? {},
-        timeline: preferences.data?.timeline,
-        groupBy: '',
-        aggregate: 'none',
-        sorts: [],
-        expandedIds: [],
-      },
+    () => ({
+      columns: preferences.data?.columns.processes ?? defaultColumns,
+      columnWidths: savedColumnWidths ?? {},
+      timeline: preferences.data?.timeline,
+      groupBy: '',
+      aggregate: 'none',
+      sorts: [],
+      expandedIds: [],
+      ...settingsOverride,
+    }),
     [
       settingsOverride,
       preferences.data?.columns,
@@ -249,15 +253,10 @@ export default function ProcessesPage() {
       savedColumnWidths,
     ],
   )
-  function setSettings(update: SetStateAction<DisplaySettings>) {
-    setSettingsOverride((current) =>
-      typeof update === 'function' ? update(current ?? settings) : update,
-    )
-  }
   // Widths typed in the display settings and widths dragged in the table share
   // one saved value.
   function changeColumnWidths(columnWidths: ColumnWidths) {
-    setSettings((current) => ({ ...current, columnWidths }))
+    setSettingsOverride((current) => ({ ...current, columnWidths }))
     columnWidthStore?.set(
       'processes',
       Object.keys(columnWidths).length ? columnWidths : undefined,
@@ -335,8 +334,7 @@ export default function ProcessesPage() {
   const [inlineDirty, setInlineDirty] = useState(false)
   const [accepted, setAccepted] = useState<Change>()
   const fallbackFocus = useRef<HTMLButtonElement>(null)
-  const savePreferences = useSavePreferences(),
-    session = useSession()
+  const session = useSession()
   const timelineSave = useSavePreferences()
   const timelineSettings = settings.timeline ?? {
     labelWidth: 420,
@@ -347,26 +345,54 @@ export default function ProcessesPage() {
     ? timelineSettings.columns
     : [...timelineSettings.columns, 'name']
   const columnSave = useSavePreferences()
-  // Column choices apply to the table at once and are saved per user.
+  // All preference saves send the same version, so only one may run at a time
+  // (otherwise the later one fails with 412).
+  const { saving: preferencesSaving, latest: latestPreferences } =
+    usePreferencesSaving()
+  const preferencesReason = !preferences.data
+    ? t('common:disabledReasons.loading')
+    : undefined
+  // Column choices and order apply to the table at once and are saved per user.
   function saveProcessColumns(columns: string[]) {
-    setSettings((current) => ({ ...current, columns }))
-    if (!preferences.data) return
-    const others = { ...preferences.data.columns }
+    const saved = latestPreferences()
+    if (!saved) return
+    setSettingsOverride((current) => ({ ...current, columns }))
+    const others = { ...saved.columns }
     delete others.processes
     // Choosing the width-dependent default clears the saved columns, so the
     // default keeps following the screen width.
-    columnSave.mutate({
-      ...preferences.data,
-      columns:
-        columns.join() === defaultColumns.join()
-          ? others
-          : { ...others, processes: columns },
-    })
+    columnSave.mutate(
+      {
+        ...saved,
+        columns:
+          columns.join() === defaultColumns.join()
+            ? others
+            : { ...others, processes: columns },
+      },
+      {
+        // Once saved, the columns follow the saved preferences again.
+        onSuccess: () =>
+          setSettingsOverride((current) => {
+            const next = { ...current }
+            delete next.columns
+            return next
+          }),
+      },
+    )
+  }
+  function moveProcessColumn(id: string, offset: -1 | 1) {
+    const columns = [...settings.columns],
+      index = columns.indexOf(id)
+    ;[columns[index + offset], columns[index]] = [
+      columns[index],
+      columns[index + offset],
+    ]
+    setSettingsOverride((current) => ({ ...current, columns }))
   }
   function saveTimelineSettings(next: typeof timelineSettings) {
-    setSettings((current) => ({ ...current, timeline: next }))
-    if (preferences.data)
-      timelineSave.mutate({ ...preferences.data, timeline: next })
+    setSettingsOverride((current) => ({ ...current, timeline: next }))
+    const saved = latestPreferences()
+    if (saved) timelineSave.mutate({ ...saved, timeline: next })
   }
   const projects = useCollection('projects')
   const resources = useProcessOptions(
@@ -589,7 +615,7 @@ export default function ProcessesPage() {
   function apply(filters: ListFilters, display: DisplaySettings) {
     dispatch({ type: 'apply', filters })
     dispatch({ type: 'expand', ids: display.expandedIds })
-    setSettings(display)
+    setSettingsOverride(display)
     const next = new URLSearchParams(search)
     if (filters.search) next.set('q', filters.search)
     else next.delete('q')
@@ -605,7 +631,7 @@ export default function ProcessesPage() {
       dispatch({ type: 'mode', mode: view.mode as WorkspaceMode })
     dispatch({ type: 'apply', filters: view.filters })
     dispatch({ type: 'expand', ids: view.expandedIds ?? [] })
-    setSettings({
+    setSettingsOverride({
       columns: view.columns,
       groupBy: view.groupBy ?? '',
       aggregate: view.aggregate ?? 'none',
@@ -1266,6 +1292,8 @@ export default function ProcessesPage() {
                 ]}
                 value={settings.columns}
                 defaultValue={defaultColumns}
+                disabled={!preferences.data || preferencesSaving}
+                disabledReason={preferencesReason}
                 onChange={saveProcessColumns}
                 actions={[
                   {
@@ -1704,9 +1732,7 @@ export default function ProcessesPage() {
                   weekLabelMode={weekLabelMode}
                   onWeekLabelModeChange={setWeekLabelMode}
                   labelWidth={timelineSettings.labelWidth}
-                  labelResizeDisabled={
-                    timelineSave.isPending || !preferences.data
-                  }
+                  labelResizeDisabled={preferencesSaving || !preferences.data}
                   onLabelWidthChange={(labelWidth) =>
                     saveTimelineSettings({ ...timelineSettings, labelWidth })
                   }
@@ -1730,7 +1756,8 @@ export default function ProcessesPage() {
                         timelineColumns.includes(column),
                       )}
                       defaultValue={defaultTimelineColumns}
-                      disabled={timelineSave.isPending || !preferences.data}
+                      disabled={preferencesSaving || !preferences.data}
+                      disabledReason={preferencesReason}
                       onChange={(columns) =>
                         saveTimelineSettings({ ...timelineSettings, columns })
                       }
@@ -1859,21 +1886,12 @@ export default function ProcessesPage() {
                 {t('close')}
               </Button>
               <Button
-                pending={savePreferences.isPending}
-                onClick={() => {
-                  if (!preferences.data) return
-                  const { processes: saved, ...others } =
-                    preferences.data.columns
-                  // An unchanged width-dependent default stays unsaved so it never leaks to another width.
-                  const keepDefault =
-                    !saved && settings.columns.join() === defaultColumns.join()
-                  savePreferences.mutate({
-                    ...preferences.data,
-                    columns: keepDefault
-                      ? others
-                      : { ...others, processes: settings.columns },
-                  })
-                }}
+                pending={columnSave.isPending}
+                disabled={!preferences.data || timelineSave.isPending}
+                disabledReason={
+                  preferencesReason ?? t('common:disabledReasons.pending')
+                }
+                onClick={() => saveProcessColumns(settings.columns)}
               >
                 {t('save')}
               </Button>
@@ -1893,17 +1911,7 @@ export default function ProcessesPage() {
                     })}
                     disabled={settings.columns.indexOf(column.id) <= 0}
                     disabledReason={t('common:disabledReasons.first')}
-                    onClick={() =>
-                      setSettings((current) => {
-                        const columns = [...current.columns],
-                          index = columns.indexOf(column.id)
-                        ;[columns[index - 1], columns[index]] = [
-                          columns[index],
-                          columns[index - 1],
-                        ]
-                        return { ...current, columns }
-                      })
-                    }
+                    onClick={() => moveProcessColumn(column.id, -1)}
                   >
                     ←
                   </Button>
@@ -1916,17 +1924,7 @@ export default function ProcessesPage() {
                       settings.columns.length - 1
                     }
                     disabledReason={t('common:disabledReasons.last')}
-                    onClick={() =>
-                      setSettings((current) => {
-                        const columns = [...current.columns],
-                          index = columns.indexOf(column.id)
-                        ;[columns[index + 1], columns[index]] = [
-                          columns[index],
-                          columns[index + 1],
-                        ]
-                        return { ...current, columns }
-                      })
-                    }
+                    onClick={() => moveProcessColumn(column.id, 1)}
                   >
                     →
                   </Button>
@@ -1952,7 +1950,10 @@ export default function ProcessesPage() {
               )}
             </div>
           ))}
-          <ApiFeedback error={savePreferences.error} />
+          <ApiFeedback
+            error={columnSave.error}
+            onRetry={() => saveProcessColumns(settings.columns)}
+          />
         </Dialog>
       )}
       {contextProcess && (

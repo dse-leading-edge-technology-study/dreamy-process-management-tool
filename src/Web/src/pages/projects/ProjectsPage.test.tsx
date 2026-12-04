@@ -349,6 +349,35 @@ describe('project list controls', () => {
     ).toBeVisible()
     expect(screen.queryByText('/projects/project-1')).not.toBeInTheDocument()
   })
+  it('clears the saved columns when reset so later attribute columns appear', async () => {
+    const api = createStubApi({
+      databaseName: crypto.randomUUID(),
+      scenario: { projectIds: ['project-1', 'project-2'] },
+    })
+    const preferences = await api.getPreferences()
+    await api.savePreferences({
+      ...preferences,
+      columns: { ...preferences.columns, projects: ['status'] },
+    })
+    setup('/projects', api)
+    const project = await api.get('projects', 'project-1')
+    await screen.findByRole('checkbox', { name: `${project.names.ja}を選択` })
+    expect(
+      screen.queryByRole('columnheader', { name: '顧客' }),
+    ).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '表示列' }))
+    const reset = screen.getByRole('menuitem', { name: '初期の表示に戻す' })
+    await waitFor(() => expect(reset).not.toHaveAttribute('aria-disabled'))
+    await userEvent.click(reset)
+    expect(
+      await screen.findByRole('columnheader', { name: '顧客' }),
+    ).toBeVisible()
+    await waitFor(async () =>
+      expect((await api.getPreferences()).columns).not.toHaveProperty(
+        'projects',
+      ),
+    )
+  })
   it('persists direct column choices and shows a filtered empty state', async () => {
     const { api } = setup()
     const project = await api.get('projects', 'project-1')

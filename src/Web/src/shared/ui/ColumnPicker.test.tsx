@@ -101,6 +101,39 @@ describe('ColumnPicker', () => {
     expect(screen.queryByRole('menu')).toBeNull()
   })
 
+  it('moves to the last item with End and closes on Tab', async () => {
+    const user = userEvent.setup()
+    render(
+      <Picker actions={[{ label: 'Order and width', onSelect: vi.fn() }]} />,
+    )
+    const trigger = screen.getByRole('button', { name: '表示列' })
+    await user.click(trigger)
+    expect(
+      await screen.findByRole('menuitemcheckbox', { name: 'Name' }),
+    ).toHaveFocus()
+    await user.keyboard('{End}')
+    expect(
+      screen.getByRole('menuitem', { name: 'Order and width' }),
+    ).toHaveFocus()
+    await user.keyboard('{Tab}')
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Outside' })).toHaveFocus()
+  })
+
+  it('exposes why items cannot be used as visible text and descriptions', async () => {
+    const user = userEvent.setup()
+    render(<Picker />)
+    await user.click(screen.getByRole('button', { name: '表示列' }))
+    const name = screen.getByRole('menuitemcheckbox', { name: 'Name' })
+    expect(name).toHaveAccessibleDescription('常に表示')
+    expect(name).toHaveTextContent('常に表示')
+    const reset = screen.getByRole('menuitem', { name: '初期の表示に戻す' })
+    expect(reset).toHaveAccessibleDescription('初期の表示です')
+    expect(reset).toHaveTextContent('初期の表示です')
+    await user.click(screen.getByRole('menuitemcheckbox', { name: 'Start' }))
+    expect(reset).not.toHaveAccessibleDescription()
+  })
+
   it('does not change columns while disabled', async () => {
     const user = userEvent.setup()
     const onChange = vi.fn()
@@ -108,6 +141,10 @@ describe('ColumnPicker', () => {
     await user.click(screen.getByRole('button', { name: '表示列' }))
     const start = screen.getByRole('menuitemcheckbox', { name: 'Start' })
     expect(start).toHaveAttribute('aria-disabled', 'true')
+    expect(start).toHaveAccessibleDescription(
+      '処理中です。完了するまでお待ちください。',
+    )
+    expect(screen.getByRole('menu')).toHaveTextContent('処理中です')
     await user.click(start)
     expect(onChange).not.toHaveBeenCalled()
   })

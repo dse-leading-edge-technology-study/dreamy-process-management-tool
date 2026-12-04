@@ -6,6 +6,7 @@ import {
   useCollection,
   usePreferences,
   useSavePreferences,
+  usePreferencesSaving,
   type Project,
 } from '../../shared/api'
 import { useTranslation } from '../../shared/i18n'
@@ -53,6 +54,7 @@ export default function ProjectsPage() {
   const preferences = usePreferences()
   const display = useDisplayPreferences()
   const savePreferences = useSavePreferences()
+  const preferencesSaving = usePreferencesSaving()
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState('')
   const [attributeConditions, setAttributeConditions] = useState<
@@ -306,13 +308,26 @@ export default function ProjectsPage() {
               ]}
               value={optional.filter((key) => shown.includes(key))}
               defaultValue={optional}
-              disabled={!preferences.data || savePreferences.isPending}
+              disabled={!preferences.data || preferencesSaving.saving}
+              disabledReason={
+                preferences.data
+                  ? undefined
+                  : t('common:disabledReasons.loading')
+              }
               onChange={(projects) => {
-                if (preferences.data)
-                  savePreferences.mutate({
-                    ...preferences.data,
-                    columns: { ...preferences.data.columns, projects },
-                  })
+                const saved = preferencesSaving.latest()
+                if (!saved) return
+                const others = { ...saved.columns }
+                delete others.projects
+                // Showing every column clears the saved setting, so attribute
+                // columns added later are shown as for other users.
+                const isDefault =
+                  projects.length === optional.length &&
+                  optional.every((key) => projects.includes(key))
+                savePreferences.mutate({
+                  ...saved,
+                  columns: isDefault ? others : { ...others, projects },
+                })
               }}
             />
             <Button

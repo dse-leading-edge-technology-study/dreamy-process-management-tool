@@ -33,6 +33,8 @@ export interface ColumnPickerProps {
   // Show only the icon on the trigger (the label stays as its accessible name).
   compact?: boolean
   disabled?: boolean
+  // Why the columns cannot be changed while disabled (defaults to "processing").
+  disabledReason?: string
   // Extra commands below the reset item, e.g. opening column order and width settings.
   actions?: ColumnPickerAction[]
 }
@@ -48,6 +50,7 @@ export function ColumnPicker({
   label,
   compact,
   disabled,
+  disabledReason,
   actions = [],
 }: ColumnPickerProps) {
   const { t } = useTranslation('common')
@@ -150,6 +153,14 @@ export function ColumnPicker({
   const isDefault =
     value.length === defaultValue.length &&
     value.every((id, index) => id === defaultValue[index])
+  // Reasons are visible text tied to the items with aria-describedby, so they
+  // reach keyboard, touch and screen reader users (not only a hover title).
+  const disabledId = `${menuId}-disabled`
+  const requiredId = `${menuId}-required`
+  const defaultId = `${menuId}-default`
+  const reason = disabledReason ?? t('disabledReasons.pending')
+  const describe = (...ids: (string | false | undefined)[]) =>
+    ids.filter(Boolean).join(' ') || undefined
   return (
     <>
       <Button
@@ -196,6 +207,11 @@ export function ColumnPicker({
               } else if (event.key === 'Tab') close(true)
             }}
           >
+            {disabled && (
+              <p className={styles.columnPickerNote} aria-hidden="true">
+                {reason}
+              </p>
+            )}
             {/* Only the columns scroll; reset and extra commands stay visible. */}
             <div
               role="group"
@@ -213,7 +229,10 @@ export function ColumnPicker({
                     tabIndex={-1}
                     aria-checked={checked}
                     aria-disabled={unavailable || undefined}
-                    title={option.required ? t('requiredColumn') : undefined}
+                    aria-describedby={describe(
+                      option.required && requiredId,
+                      disabled && disabledId,
+                    )}
                     className={styles.columnPickerItem}
                     onClick={() => toggle(option)}
                   >
@@ -224,6 +243,14 @@ export function ColumnPicker({
                       {checked && <Check size={12} />}
                     </span>
                     {option.label}
+                    {option.required && (
+                      <span
+                        className={styles.columnPickerReason}
+                        aria-hidden="true"
+                      >
+                        {t('requiredColumn')}
+                      </span>
+                    )}
                   </button>
                 )
               })}
@@ -234,13 +261,32 @@ export function ColumnPicker({
               role="menuitem"
               tabIndex={-1}
               aria-disabled={isDefault || disabled || undefined}
+              aria-describedby={describe(
+                isDefault && defaultId,
+                disabled && disabledId,
+              )}
               className={styles.columnPickerItem}
               onClick={() => {
                 if (!isDefault && !disabled) onChange([...defaultValue])
               }}
             >
               {t('resetColumns')}
+              {isDefault && (
+                <span className={styles.columnPickerReason} aria-hidden="true">
+                  {t('columnsAtDefault')}
+                </span>
+              )}
             </button>
+            {/* Shared descriptions referenced by aria-describedby. */}
+            <span id={requiredId} hidden>
+              {t('requiredColumn')}
+            </span>
+            <span id={defaultId} hidden>
+              {t('columnsAtDefault')}
+            </span>
+            <span id={disabledId} hidden>
+              {reason}
+            </span>
             {actions.map((action) => (
               <button
                 key={action.label}

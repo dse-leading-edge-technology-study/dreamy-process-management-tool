@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -835,6 +836,98 @@ describe('integrated process workspace', () => {
     expect(
       screen.queryByRole('columnheader', { name: 'Progress' }),
     ).not.toBeInTheDocument()
+  })
+
+  it('serializes rapid column toggles so no save fails with a version conflict', async () => {
+    const save = api.savePreferences.bind(api)
+    let release = () => {}
+    const spy = vi
+      .spyOn(api, 'savePreferences')
+      .mockImplementation(async (input) => {
+        await new Promise<void>((resolve) => (release = resolve))
+        return save(input)
+      })
+    setup()
+    const user = userEvent.setup()
+    await screen.findByRole('columnheader', { name: 'Progress' })
+    await user.click(screen.getByRole('button', { name: 'Columns' }))
+    const progress = screen.getByRole('menuitemcheckbox', { name: 'Progress' })
+    await waitFor(() => expect(progress).not.toHaveAttribute('aria-disabled'))
+    await user.click(progress)
+    const start = screen.getByRole('menuitemcheckbox', {
+      name: 'Planned start',
+    })
+    await waitFor(() => expect(start).toHaveAttribute('aria-disabled', 'true'))
+    expect(start).toHaveAccessibleDescription(/Processing/)
+    await user.click(start)
+    expect(spy).toHaveBeenCalledOnce()
+    release()
+    await waitFor(() => expect(start).not.toHaveAttribute('aria-disabled'))
+    await user.click(start)
+    await waitFor(() => expect(spy).toHaveBeenCalledTimes(2))
+    release()
+    await waitFor(async () =>
+      expect((await api.getPreferences()).columns.processes).toEqual([
+        'status',
+        'endDate',
+      ]),
+    )
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('follows the width-dependent default again after resetting the columns', async () => {
+    const preferences = await api.getPreferences()
+    await api.savePreferences({
+      ...preferences,
+      columns: { ...preferences.columns, processes: ['progress'] },
+    })
+    const matchMedia = window.matchMedia
+    const listeners = new Set<() => void>()
+    let tablet = false
+    window.matchMedia = vi.fn((query: string) => ({
+      ...matchMedia(query),
+      matches: query === '(max-width: 1279px)' && tablet,
+      addEventListener: (_type: string, listener: () => void) =>
+        listeners.add(listener),
+      removeEventListener: (_type: string, listener: () => void) =>
+        listeners.delete(listener),
+    })) as typeof window.matchMedia
+    try {
+      setup()
+      const user = userEvent.setup()
+      await screen.findByRole('columnheader', { name: 'Progress' })
+      expect(
+        screen.queryByRole('columnheader', { name: 'Status' }),
+      ).not.toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: 'Columns' }))
+      const reset = screen.getByRole('menuitem', { name: 'Reset to default' })
+      await waitFor(() => expect(reset).not.toHaveAttribute('aria-disabled'))
+      await user.click(reset)
+      await waitFor(async () =>
+        expect((await api.getPreferences()).columns).not.toHaveProperty(
+          'processes',
+        ),
+      )
+      expect(
+        screen.getByRole('columnheader', { name: 'Planned start' }),
+      ).toBeVisible()
+      tablet = true
+      act(() => listeners.forEach((listener) => listener()))
+      await waitFor(() =>
+        expect(
+          screen.queryByRole('columnheader', { name: 'Progress' }),
+        ).not.toBeInTheDocument(),
+      )
+      expect(screen.getByRole('columnheader', { name: 'Status' })).toBeVisible()
+      expect(
+        screen.queryByRole('columnheader', { name: 'Planned start' }),
+      ).not.toBeInTheDocument()
+      expect(
+        screen.getByRole('columnheader', { name: 'Planned end' }),
+      ).toBeVisible()
+    } finally {
+      window.matchMedia = matchMedia
+    }
   })
 
   describe('at tablet width', () => {

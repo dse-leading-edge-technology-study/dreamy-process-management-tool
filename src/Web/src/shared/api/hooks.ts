@@ -2,6 +2,7 @@ import { useContext, useEffect, useReducer, useRef } from 'react'
 import {
   type InvalidateQueryFilters,
   type QueryClient,
+  useIsMutating,
   useMutation,
   useQuery,
   useQueryClient,
@@ -138,15 +139,34 @@ export function usePreferences() {
     queryFn: ({ signal }) => api.getPreferences(signal),
   })
 }
+const savePreferencesKey = ['save-preferences']
 export function useSavePreferences() {
   const api = useApi(),
     client = useQueryClient()
   return useMutation({
+    mutationKey: savePreferencesKey,
     mutationFn: (input: Preferences) => api.savePreferences(input),
     onSuccess: (preferences) =>
       client.setQueryData(['preferences'], preferences),
     retry: false,
   })
+}
+/**
+ * Every preference save sends the same version, so a save started while another
+ * is in flight fails with 412. `saving` disables the controls; `latest()` reads
+ * the current preferences at the moment of saving and is undefined while
+ * another save is still running.
+ */
+export function usePreferencesSaving() {
+  const client = useQueryClient()
+  const saving = useIsMutating({ mutationKey: savePreferencesKey }) > 0
+  return {
+    saving,
+    latest: () =>
+      client.isMutating({ mutationKey: savePreferencesKey })
+        ? undefined
+        : client.getQueryData<Preferences>(['preferences']),
+  }
 }
 const terminologyRefreshMs = 5 * 60_000
 const terminologyQuery = (api: ReturnType<typeof useApi>) => ({

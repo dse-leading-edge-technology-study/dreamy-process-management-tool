@@ -937,6 +937,20 @@ textarea.input {
 [aria-checked='true'][aria-disabled='true'] > .columnPickerCheck {
   opacity: 0.55;
 }
+.columnPickerReason {
+  margin-inline-start: auto;
+  padding-inline-start: 12px;
+  color: var(--muted);
+  font-size: 0.85em;
+}
+.columnPickerNote {
+  flex-shrink: 0;
+  margin: 0;
+  padding: 4px 8px;
+  color: var(--muted);
+  font-size: 0.85em;
+  white-space: normal;
+}
 .columnPickerSeparator {
   flex-shrink: 0;
   height: 1px;
