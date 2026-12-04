@@ -156,7 +156,7 @@ export default function AlertsPage() {
   const projectLabel = (projectId: string) => {
     const project = projectById.get(projectId)
     return project
-      ? `${project.code} ${project.names[locale] || project.name}`
+      ? `${project.code} ${project.names[locale] || project.name}${project.deletedAt ? ` [${t('deleted')}]` : ''}`
       : projectId
   }
   const projectOptions = [
@@ -240,18 +240,24 @@ export default function AlertsPage() {
               placeholder={t('all')}
               value={draft.projectId ?? ''}
               onChange={(value) => {
-                const processId =
-                  draft.processId &&
-                  value &&
-                  processById.get(draft.processId)?.projectId !== value
-                    ? ''
-                    : (draft.processId ?? '')
+                // Keep processes whose project is still unknown (not yet loaded).
+                const mismatch = (processId?: string | null) =>
+                  !!processId &&
+                  !!value &&
+                  processById.has(processId) &&
+                  processById.get(processId)!.projectId !== value
+                const appliedProcessId = params.get('processId') ?? ''
                 setDraft((current) => ({
                   ...current,
                   projectId: value,
-                  processId,
+                  processId: mismatch(current.processId)
+                    ? ''
+                    : (current.processId ?? ''),
                 }))
-                applyParams({ projectId: value, processId })
+                applyParams({
+                  projectId: value,
+                  processId: mismatch(appliedProcessId) ? '' : appliedProcessId,
+                })
               }}
               options={projectOptions}
             />
@@ -404,14 +410,17 @@ export default function AlertsPage() {
               key: 'project',
               label: t('project'),
               kind: 'name',
-              render: (alert) => (
-                <Link
-                  className={styles.link}
-                  to={`/projects/${encodeURIComponent(alert.projectId)}`}
-                >
-                  {projectLabel(alert.projectId)}
-                </Link>
-              ),
+              render: (alert) =>
+                projectById.get(alert.projectId)?.deletedAt ? (
+                  projectLabel(alert.projectId)
+                ) : (
+                  <Link
+                    className={styles.link}
+                    to={`/projects/${encodeURIComponent(alert.projectId)}`}
+                  >
+                    {projectLabel(alert.projectId)}
+                  </Link>
+                ),
             },
             {
               key: 'process',

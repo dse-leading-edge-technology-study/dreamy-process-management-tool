@@ -151,6 +151,38 @@ describe('summary preferences and export', () => {
       vi.useRealTimers()
     }
   })
+  it('labels alerts without a process as project-level', async () => {
+    const api = createStubApi({ databaseName: crypto.randomUUID() })
+    clients.push(api)
+    const original = api.list.bind(api)
+    vi.spyOn(api, 'list').mockImplementation(
+      async (resource, query, signal) => {
+        const result = await original(resource, query, signal)
+        return resource === 'alerts'
+          ? {
+              ...result,
+              items: result.items.map((item) => ({ ...item, processId: null })),
+            }
+          : result
+      },
+    )
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ApiProvider api={api}>
+          <MemoryRouter initialEntries={['/projects/project-1']}>
+            <Routes>
+              <Route path="/projects/:id" element={<SummaryPage />} />
+            </Routes>
+          </MemoryRouter>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    const link = await screen.findByRole('link', {
+      name: '案件全体 日程の確認',
+    })
+    expect(link).toHaveTextContent(/^案件全体$/)
+    expect(link.closest('tr')).toHaveTextContent('—')
+  })
   it('saves indicator visibility without altering alert rules or states', async () => {
     const api = createStubApi({ databaseName: crypto.randomUUID() })
     clients.push(api)

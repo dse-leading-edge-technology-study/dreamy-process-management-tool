@@ -353,13 +353,23 @@ export default function SummaryPage() {
                     const process = alert.processId
                       ? processById.get(alert.processId)
                       : undefined
+                    if (!alert.processId) {
+                      const name =
+                        alert.names[locale] || alert.names.ja || alert.message
+                      return (
+                        <Link
+                          to={alertLink(alert)}
+                          aria-label={`${t('projectLevel')} ${name}`}
+                        >
+                          {t('projectLevel')}
+                        </Link>
+                      )
+                    }
                     return (
                       <Link to={alertLink(alert)}>
                         {process
                           ? `${process.code} ${process.names[locale] || process.names.ja}`
-                          : alert.names[locale] ||
-                            alert.names.ja ||
-                            alert.message}
+                          : alert.processId}
                       </Link>
                     )
                   },
