@@ -437,6 +437,27 @@ textarea.input {
   width: 99%;
   min-width: 200px;
 }
+.table th[data-kind='code'],
+.table td[data-kind='code'] {
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.codeTooltip {
+  position: fixed;
+  z-index: 100;
+  max-width: min(320px, 80vw);
+  max-height: 60vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-raised);
+  color: var(--text);
+  box-shadow: var(--shadow);
+}
 .table th[data-kind='number'],
 .table td[data-kind='number'] {
   text-align: right;

@@ -234,21 +234,59 @@ test('honors a configured process column width', async ({ page }) => {
   expect((await header.boundingBox())!.width).toBeGreaterThanOrEqual(400)
 })
 
-test('shows long code values without clipping', async ({ page }) => {
-  await page.goto('/alerts')
+test('limits long code columns and exposes the full value on hover and focus', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 749 })
+  await page.goto('/jobs')
   const cell = page.locator('main tbody td[data-kind="code"]').first()
   await expect(cell).toBeVisible()
-  const dimensions = await cell.evaluate((element) => {
-    element.textContent = 'long-condition-'.repeat(30)
+  const value = 'long-file-name-'.repeat(12) + '.xlsx'
+  const dimensions = await cell.evaluate((element, text) => {
+    element.textContent = text
     return {
-      width: element.clientWidth,
+      width: element.getBoundingClientRect().width,
       contentWidth: element.scrollWidth,
       overflow: getComputedStyle(element).overflowX,
     }
-  })
-  expect(dimensions.width).toBeGreaterThan(200)
-  expect(dimensions.contentWidth).toBeLessThanOrEqual(dimensions.width + 1)
-  expect(dimensions.overflow).not.toBe('hidden')
+  }, value)
+  expect(dimensions.width).toBeLessThanOrEqual(200)
+  expect(dimensions.contentWidth).toBeGreaterThan(dimensions.width)
+  expect(dimensions.overflow).toBe('hidden')
+  await cell.hover()
+  await expect(page.getByRole('tooltip')).toHaveText(value)
+  await page.mouse.move(0, 0)
+  await expect(page.getByRole('tooltip')).toHaveCount(0)
+  await cell.focus()
+  await expect(page.getByRole('tooltip')).toHaveText(value)
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('tooltip')).toHaveCount(0)
+})
+
+test('confirms before discarding terminology edits from escape or outside click', async ({
+  page,
+}) => {
+  await page.goto('/admin')
+  await page.getByRole('button', { name: '呼び方', exact: true }).click()
+  const input = page.getByLabel('呼び方（日本語）')
+  await input.fill('工事')
+  await page.keyboard.press('Escape')
+  let confirmation = page.getByRole('dialog', { name: '変更を破棄しますか？' })
+  await expect(confirmation).toBeVisible()
+  await confirmation.getByRole('button', { name: '編集を続ける' }).click()
+  await expect(input).toHaveValue('工事')
+  await page.mouse.click(5, 5)
+  confirmation = page.getByRole('dialog', { name: '変更を破棄しますか？' })
+  await expect(confirmation).toBeVisible()
+  await confirmation.getByRole('button', { name: '編集を続ける' }).click()
+  await expect(input).toHaveValue('工事')
+  await page.getByRole('button', { name: '保存', exact: true }).click()
+  await expect(page.getByText('呼び方を保存しました。')).toBeVisible()
+  await page
+    .getByRole('dialog', { name: '呼び方' })
+    .getByRole('button', { name: '閉じる' })
+    .click()
+  await expect(page.getByRole('dialog', { name: '呼び方' })).toHaveCount(0)
 })
 
 for (const height of [600, 749, 1100]) {

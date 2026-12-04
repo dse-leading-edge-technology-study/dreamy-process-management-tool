@@ -14,7 +14,6 @@ import {
   CheckboxField,
   ConfirmDialog,
   DataTable,
-  Dialog,
   ErrorState,
   MoreMenu,
   PageHeader,
@@ -224,13 +223,10 @@ export default function AdminPage() {
       )}
       {(restore.error || remove.error) && <ErrorState title={t('error')} />}
       {terminologyOpen && (
-        <Dialog
-          open
-          title={t('terminology.title')}
+        <TerminologySettings
+          canEdit={adminFallback}
           onClose={() => setTerminologyOpen(false)}
-        >
-          <TerminologySettings canEdit={adminFallback} />
-        </Dialog>
+        />
       )}
       {editing !== undefined && editorDefinition && (
         <MasterEditor

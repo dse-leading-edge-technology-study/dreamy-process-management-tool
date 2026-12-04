@@ -1,11 +1,13 @@
 import {
   type MouseEvent,
   useEffect,
+  useId,
   useRef,
   useState,
   type CSSProperties,
   type ReactNode,
 } from 'react'
+import { createPortal } from 'react-dom'
 import { useTranslation } from '../i18n'
 import styles from './ui.module.css'
 export type RowId = string | number
@@ -62,6 +64,45 @@ export function DataTable<T>({
 }: DataTableProps<T>) {
   const { t } = useTranslation('common')
   const container = useRef<HTMLDivElement>(null)
+  const tooltipRef = useRef<HTMLDivElement>(null)
+  const tooltipId = useId()
+  const [tooltip, setTooltip] = useState<{
+    rowId: RowId
+    key: string
+    text: string
+    left: number
+    top: number
+    above: boolean
+    target: HTMLElement
+  } | null>(null)
+  function showTooltip(target: HTMLElement, rowId: RowId, key: string) {
+    if (
+      target.scrollWidth <= target.clientWidth &&
+      target.scrollHeight <= target.clientHeight
+    )
+      return
+    const rect = target.getBoundingClientRect()
+    const above = rect.bottom + 120 > window.innerHeight
+    setTooltip({
+      rowId,
+      key,
+      text: target.textContent?.trim() ?? '',
+      left: Math.max(8, Math.min(rect.left, window.innerWidth - 328)),
+      top: above ? rect.top + 1 : rect.bottom - 1,
+      above,
+      target,
+    })
+  }
+  useEffect(() => {
+    if (!tooltip) return
+    const hide = () => setTooltip(null)
+    window.addEventListener('scroll', hide, true)
+    window.addEventListener('resize', hide)
+    return () => {
+      window.removeEventListener('scroll', hide, true)
+      window.removeEventListener('resize', hide)
+    }
+  }, [tooltip])
   useEffect(() => {
     const element = container.current
     if (!element) return
@@ -248,6 +289,65 @@ export function DataTable<T>({
                   <td
                     key={item.key}
                     data-kind={item.kind}
+                    tabIndex={item.kind === 'code' ? 0 : undefined}
+                    aria-describedby={
+                      tooltip?.rowId === id && tooltip.key === item.key
+                        ? tooltipId
+                        : undefined
+                    }
+                    onMouseEnter={
+                      item.kind === 'code'
+                        ? (event) =>
+                            showTooltip(event.currentTarget, id, item.key)
+                        : undefined
+                    }
+                    onMouseLeave={
+                      item.kind === 'code'
+                        ? (event) => {
+                            if (
+                              !(
+                                event.relatedTarget instanceof Node &&
+                                tooltipRef.current?.contains(
+                                  event.relatedTarget,
+                                )
+                              ) &&
+                              !event.currentTarget.contains(
+                                document.activeElement,
+                              )
+                            )
+                              setTooltip(null)
+                          }
+                        : undefined
+                    }
+                    onFocus={
+                      item.kind === 'code'
+                        ? (event) =>
+                            showTooltip(event.currentTarget, id, item.key)
+                        : undefined
+                    }
+                    onBlur={
+                      item.kind === 'code'
+                        ? (event) => {
+                            if (
+                              !event.currentTarget.contains(
+                                event.relatedTarget,
+                              ) &&
+                              !event.currentTarget.matches(':hover')
+                            )
+                              setTooltip(null)
+                          }
+                        : undefined
+                    }
+                    onKeyDown={
+                      item.kind === 'code'
+                        ? (event) => {
+                            if (event.key === 'Escape' && tooltip) {
+                              event.stopPropagation()
+                              setTooltip(null)
+                            }
+                          }
+                        : undefined
+                    }
                     style={{
                       width: item.width,
                       minWidth: item.width,
@@ -282,6 +382,27 @@ export function DataTable<T>({
           {t('empty')}
         </div>
       )}
+      {tooltip &&
+        createPortal(
+          <div
+            ref={tooltipRef}
+            id={tooltipId}
+            role="tooltip"
+            className={styles.codeTooltip}
+            style={{
+              left: tooltip.left,
+              top: tooltip.top,
+              transform: tooltip.above ? 'translateY(-100%)' : undefined,
+            }}
+            onMouseLeave={() => {
+              if (!tooltip.target.contains(document.activeElement))
+                setTooltip(null)
+            }}
+          >
+            {tooltip.text}
+          </div>,
+          document.body,
+        )}
     </div>
   )
 }
