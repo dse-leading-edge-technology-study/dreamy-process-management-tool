@@ -347,38 +347,44 @@ export default function ProcessesPage() {
   const columnSave = useSavePreferences()
   // All preference saves send the same version, so only one may run at a time
   // (otherwise the later one fails with 412).
-  const { saving: preferencesSaving, latest: latestPreferences } =
-    usePreferencesSaving()
+  // Separate queues so a pending column save and a pending Gantt save both run.
+  const columnQueue = usePreferencesSaving()
+  const timelineQueue = usePreferencesSaving()
+  const preferencesSaving = columnQueue.saving
   const preferencesReason = !preferences.data
     ? t('common:disabledReasons.loading')
     : undefined
   // Column choices and order apply to the table at once and are saved per user.
   function saveProcessColumns(columns: string[]) {
-    const saved = latestPreferences()
-    if (!saved) return
     setSettingsOverride((current) => ({ ...current, columns }))
-    const others = { ...saved.columns }
-    delete others.processes
-    // Choosing the width-dependent default clears the saved columns, so the
-    // default keeps following the screen width.
-    columnSave.mutate(
-      {
-        ...saved,
-        columns:
-          columns.join() === defaultColumns.join()
-            ? others
-            : { ...others, processes: columns },
-      },
-      {
-        // Once saved, the columns follow the saved preferences again.
-        onSuccess: () =>
-          setSettingsOverride((current) => {
-            const next = { ...current }
-            delete next.columns
-            return next
-          }),
-      },
-    )
+    // Saves requested while another preference save runs (including retries
+    // and the layout dialog) wait for it instead of being dropped.
+    columnQueue.run((saved) => {
+      const others = { ...saved.columns }
+      delete others.processes
+      // Choosing the width-dependent default clears the saved columns, so the
+      // default keeps following the screen width.
+      columnSave.mutate(
+        {
+          ...saved,
+          columns:
+            columns.join() === defaultColumns.join()
+              ? others
+              : { ...others, processes: columns },
+        },
+        {
+          // Once saved, the columns follow the saved preferences again (unless
+          // a later choice is still waiting to be saved).
+          onSuccess: () =>
+            setSettingsOverride((current) => {
+              if (current.columns !== columns) return current
+              const next = { ...current }
+              delete next.columns
+              return next
+            }),
+        },
+      )
+    })
   }
   function moveProcessColumn(id: string, offset: -1 | 1) {
     const columns = [...settings.columns],
@@ -391,8 +397,9 @@ export default function ProcessesPage() {
   }
   function saveTimelineSettings(next: typeof timelineSettings) {
     setSettingsOverride((current) => ({ ...current, timeline: next }))
-    const saved = latestPreferences()
-    if (saved) timelineSave.mutate({ ...saved, timeline: next })
+    timelineQueue.run((saved) =>
+      timelineSave.mutate({ ...saved, timeline: next }),
+    )
   }
   const projects = useCollection('projects')
   const resources = useProcessOptions(
@@ -1886,11 +1893,9 @@ export default function ProcessesPage() {
                 {t('close')}
               </Button>
               <Button
-                pending={columnSave.isPending}
-                disabled={!preferences.data || timelineSave.isPending}
-                disabledReason={
-                  preferencesReason ?? t('common:disabledReasons.pending')
-                }
+                pending={preferencesSaving}
+                disabled={!preferences.data}
+                disabledReason={preferencesReason}
                 onClick={() => saveProcessColumns(settings.columns)}
               >
                 {t('save')}

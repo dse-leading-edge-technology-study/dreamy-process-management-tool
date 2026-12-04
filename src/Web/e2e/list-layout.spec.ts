@@ -257,13 +257,18 @@ for (const { route, column } of [
     await trigger.click()
     const menu = page.getByRole('menu', { name: '表示列' })
     const item = menu.getByRole('menuitemcheckbox', { name: column })
+    // Items stay aria-disabled while preferences save, and Playwright clicks
+    // them anyway; wait until they can be used.
+    await expect(item).not.toHaveAttribute('aria-disabled', 'true')
     await item.click()
     await expect(
       page.getByRole('columnheader', { name: column, exact: true }),
     ).toHaveCount(0)
     await expect(item).toHaveAttribute('aria-checked', 'false')
     expect((await table.boundingBox())!.y).toBe(before)
-    await menu.getByRole('menuitem', { name: '初期の表示に戻す' }).click()
+    const reset = menu.getByRole('menuitem', { name: '初期の表示に戻す' })
+    await expect(reset).not.toHaveAttribute('aria-disabled', 'true')
+    await reset.click()
     await expect(
       page.getByRole('columnheader', { name: column, exact: true }),
     ).toBeVisible()

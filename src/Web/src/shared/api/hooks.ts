@@ -171,19 +171,34 @@ export function isSavingPreferences(client: QueryClient) {
 }
 /**
  * Every preference save sends the same version, so a save started while another
- * is in flight fails with 412. `saving` disables the controls; `latest()` reads
- * the current preferences at the moment of saving and is undefined while
- * another save is still running.
+ * is in flight fails with 412. `saving` disables the controls, and `run` starts
+ * a save with the latest preferences once no other save is running (only the
+ * last queued save is kept, as it reflects the latest choice).
  */
 export function usePreferencesSaving() {
   const client = useQueryClient()
   const saving = useIsMutating({ mutationKey: savePreferencesKey }) > 0
+  // Re-render (and flush the queue) once the preferences have loaded.
+  usePreferences()
+  const queued = useRef<(preferences: Preferences) => void>(undefined)
+  const latest = () =>
+    isSavingPreferences(client)
+      ? undefined
+      : client.getQueryData<Preferences>(['preferences'])
+  const flush = () => {
+    const action = queued.current
+    const preferences = latest()
+    if (!action || !preferences) return
+    queued.current = undefined
+    action(preferences)
+  }
+  useEffect(flush)
   return {
     saving,
-    latest: () =>
-      isSavingPreferences(client)
-        ? undefined
-        : client.getQueryData<Preferences>(['preferences']),
+    run: (action: (preferences: Preferences) => void) => {
+      queued.current = action
+      flush()
+    },
   }
 }
 const terminologyRefreshMs = 5 * 60_000

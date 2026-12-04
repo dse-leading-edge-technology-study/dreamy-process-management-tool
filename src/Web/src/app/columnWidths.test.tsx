@@ -480,15 +480,19 @@ describe('column width saves in the preference save queue', () => {
   // Saves another preference the way the column pickers do.
   function OtherSave() {
     const save = useSavePreferences()
-    const { saving, latest } = usePreferencesSaving()
+    const { saving, run } = usePreferencesSaving()
     return (
       <button
         type="button"
         data-saving={saving}
-        onClick={() => {
-          const preferences = latest()
-          if (preferences) save.mutate({ ...preferences, locale: 'en' })
-        }}
+        onClick={() =>
+          run((preferences) =>
+            save.mutate({
+              ...preferences,
+              locale: preferences.locale === 'en' ? 'ja' : 'en',
+            }),
+          )
+        }
       >
         Other save
       </button>
@@ -525,18 +529,18 @@ describe('column width saves in the preference save queue', () => {
     await act(() => new Promise((resolve) => setTimeout(resolve, 500)))
     expect(saves).toHaveLength(1)
     await waitFor(() => expect(saves).toHaveLength(2), { timeout: 2000 })
-    // While the width save runs, other saves are held back.
+    // A save requested while the width save runs waits for it.
     expect(other).toHaveAttribute('data-saving', 'true')
     fireEvent.click(other)
-    await waitFor(
-      () =>
-        expect(store.get('user-1')!.tableColumnWidths?.sample).toMatchObject({
-          amount: 64,
-        }),
-      { timeout: 2000 },
-    )
-    expect(saves.map((save) => save.version)).toEqual([1, 2])
-    expect(store.get('user-1')!.locale).toBe('en')
+    expect(saves).toHaveLength(2)
+    await waitFor(() => expect(store.get('user-1')!.version).toBe(4), {
+      timeout: 2000,
+    })
+    expect(saves.map((save) => save.version)).toEqual([1, 2, 3])
+    expect(store.get('user-1')!.tableColumnWidths?.sample).toMatchObject({
+      amount: 64,
+    })
+    expect(store.get('user-1')!.locale).toBe('ja')
     await waitFor(() => expect(other).toHaveAttribute('data-saving', 'false'))
   })
 })

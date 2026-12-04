@@ -89,6 +89,8 @@ test('gantt names fit inside or outside bars and task pane width survives reload
   const assignees = page
     .getByRole('menu', { name: 'ガントの表示列' })
     .getByRole('menuitemcheckbox', { name: '担当者', exact: true })
+  // Wait for the pane width save, which keeps the items aria-disabled.
+  await expect(assignees).not.toHaveAttribute('aria-disabled', 'true')
   await assignees.click()
   await expect(assignees).toHaveAttribute('aria-checked', 'true')
   await expect(assignees).not.toHaveAttribute('aria-disabled', 'true')

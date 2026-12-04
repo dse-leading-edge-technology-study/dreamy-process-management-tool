@@ -875,6 +875,54 @@ describe('integrated process workspace', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
+  it('keeps the layout dialog save waiting while another preference save runs', async () => {
+    const save = api.savePreferences.bind(api)
+    let release = () => {}
+    const spy = vi
+      .spyOn(api, 'savePreferences')
+      .mockImplementation(async (input) => {
+        await new Promise<void>((resolve) => (release = resolve))
+        return save(input)
+      })
+    setup()
+    const user = userEvent.setup()
+    await screen.findByRole('columnheader', { name: 'Progress' })
+    await user.click(screen.getByRole('button', { name: 'Columns' }))
+    await user.click(
+      screen.getByRole('menuitem', { name: 'Column order and width' }),
+    )
+    const dialog = within(
+      screen.getByRole('dialog', { name: 'Column order and width' }),
+    )
+    const saveButton = dialog.getByRole('button', { name: 'Save' })
+    await waitFor(() => expect(saveButton).toBeEnabled())
+    await user.click(
+      dialog.getByRole('button', { name: 'Move Planned end left' }),
+    )
+    await user.click(saveButton)
+    await waitFor(() => expect(saveButton).toBeDisabled())
+    expect(saveButton).toHaveAttribute('aria-busy', 'true')
+    expect(saveButton).toHaveAccessibleDescription(/Processing/)
+    await user.click(
+      dialog.getByRole('button', { name: 'Move Planned end left' }),
+    )
+    expect(spy).toHaveBeenCalledOnce()
+    release()
+    await waitFor(() => expect(saveButton).toBeEnabled())
+    await user.click(saveButton)
+    await waitFor(() => expect(spy).toHaveBeenCalledTimes(2))
+    release()
+    await waitFor(async () =>
+      expect((await api.getPreferences()).columns.processes).toEqual([
+        'status',
+        'endDate',
+        'progress',
+        'startDate',
+      ]),
+    )
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
   it('follows the width-dependent default again after resetting the columns', async () => {
     const preferences = await api.getPreferences()
     await api.savePreferences({

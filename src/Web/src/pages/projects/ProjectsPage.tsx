@@ -314,21 +314,21 @@ export default function ProjectsPage() {
                   ? undefined
                   : t('common:disabledReasons.loading')
               }
-              onChange={(projects) => {
-                const saved = preferencesSaving.latest()
-                if (!saved) return
-                const others = { ...saved.columns }
-                delete others.projects
-                // Showing every column clears the saved setting, so attribute
-                // columns added later are shown as for other users.
-                const isDefault =
-                  projects.length === optional.length &&
-                  optional.every((key) => projects.includes(key))
-                savePreferences.mutate({
-                  ...saved,
-                  columns: isDefault ? others : { ...others, projects },
+              onChange={(projects) =>
+                preferencesSaving.run((saved) => {
+                  const others = { ...saved.columns }
+                  delete others.projects
+                  // Showing every column clears the saved setting, so attribute
+                  // columns added later are shown as for other users.
+                  const isDefault =
+                    projects.length === optional.length &&
+                    optional.every((key) => projects.includes(key))
+                  savePreferences.mutate({
+                    ...saved,
+                    columns: isDefault ? others : { ...others, projects },
+                  })
                 })
-              }}
+              }
             />
             <Button
               pending={opening}
