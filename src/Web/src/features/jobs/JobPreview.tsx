@@ -1,7 +1,12 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useApi, useCollection, useEntity } from '../../shared/api'
+import {
+  useApi,
+  useCollection,
+  useEntity,
+  invalidateFresh,
+} from '../../shared/api'
 import type { AttributeValue, JobRow, Process } from '../../shared/api'
 import { registerNamespace, useTranslation } from '../../shared/i18n'
 import {
@@ -45,7 +50,7 @@ export function JobPreview({
   const [numberDrafts, setNumberDrafts] = useState<Record<string, string>>({})
   const [operationId, setOperationId] = useState('')
   const [confirming, setConfirming] = useState(false)
-  const refresh = () => client.invalidateQueries({ queryKey: ['workspace'] })
+  const refresh = () => invalidateFresh(client, { queryKey: ['workspace'] })
   const commit = useMutation({
     mutationFn: () => api.commitImport(id, job.data!.version),
     onSuccess: refresh,

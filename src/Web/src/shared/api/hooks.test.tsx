@@ -131,6 +131,53 @@ describe('shared query contracts', () => {
     )
     hook.unmount()
   })
+  it('refetches a collection whose initial fetch started before the mutation', async () => {
+    const { api, client, wrapper } = setup()
+    const list = api.list.bind(api)
+    const filters = { projectId: 'project-1' }
+    const before = await list('processes', filters)
+    const row = before.items[0]
+    let finishStale: () => void = () => {}
+    let finishFresh: (page: typeof before) => void = () => {}
+    vi.spyOn(api, 'list')
+      .mockImplementationOnce(
+        () => new Promise((resolve) => (finishStale = () => resolve(before))),
+      )
+      .mockImplementationOnce(
+        () => new Promise((resolve) => (finishFresh = resolve)),
+      )
+    const invalidate = vi.spyOn(client, 'invalidateQueries')
+    const hook = renderHook(
+      () => ({
+        query: useCollection('processes', filters),
+        save: useSave('processes'),
+      }),
+      { wrapper },
+    )
+    await waitFor(() => expect(api.list).toHaveBeenCalledTimes(1))
+    let saving!: Promise<unknown>
+    act(() => {
+      saving = hook.result.current.save.mutateAsync({
+        id: row.id,
+        input: { version: row.version, name: 'Edited' },
+      })
+    })
+    // The write has committed and the refresh has started; only now does the
+    // fetch that began before the write deliver its outdated page.
+    await waitFor(() => expect(invalidate).toHaveBeenCalled())
+    await act(async () => finishStale())
+    expect(api.list).toHaveBeenCalledTimes(2)
+    await act(async () => {
+      finishFresh(await list('processes', filters))
+      await saving
+    })
+    await waitFor(() =>
+      expect(
+        hook.result.current.query.data?.items.find((item) => item.id === row.id)
+          ?.name,
+      ).toBe('Edited'),
+    )
+  })
   it('follows collection cursors until every page is loaded', async () => {
     const { api, wrapper } = setup()
     const all = await api.list('projects')

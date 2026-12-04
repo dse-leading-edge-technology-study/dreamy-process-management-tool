@@ -16,6 +16,15 @@ export default tseslint.config(
         'warn',
         { allowConstantExport: true },
       ],
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector:
+            "CallExpression > MemberExpression.callee[property.name='invalidateQueries']",
+          message:
+            'Use invalidateFresh() from shared/api so in-flight initial fetches cannot keep pre-write results.',
+        },
+      ],
     },
   },
 )

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import type { Change, RestoreInput } from '../../shared/api'
-import { ApiError, useApi, useEntity } from '../../shared/api'
+import { ApiError, useApi, useEntity, invalidateFresh } from '../../shared/api'
 import { useTranslation } from '../../shared/i18n'
 import { Button, Dialog, SelectField, TextAreaField } from '../../shared/ui'
 import { Failure } from '../governance/Failure'
@@ -50,7 +50,7 @@ export function RestoreDialog({
     mutationFn: () => requestRestore(api, preview!, reason, operationId!),
     onSuccess: async (result) => {
       setAccepted(result)
-      await cache.invalidateQueries({ queryKey: ['workspace'] })
+      await invalidateFresh(cache, { queryKey: ['workspace'] })
     },
     retry: false,
   })
@@ -180,7 +180,7 @@ export function RestoreDialog({
               onAccepted={(receipt) => {
                 if (receipt.result && 'diffs' in receipt.result) {
                   setAccepted(receipt.result)
-                  void cache.invalidateQueries({ queryKey: ['workspace'] })
+                  void invalidateFresh(cache, { queryKey: ['workspace'] })
                 }
               }}
             />

@@ -7,6 +7,7 @@ import {
   useApi,
   useCollection,
   useEntity,
+  invalidateFresh,
 } from '../../shared/api'
 import type {
   AttributeValue,
@@ -301,7 +302,7 @@ export function ProcessEditor({
       return api.create('processes', input)
     },
     onSuccess: async (saved) => {
-      await client.invalidateQueries({ queryKey: ['workspace'] })
+      await invalidateFresh(client, { queryKey: ['workspace'] })
       if (
         base &&
         (values.startDate !== base.startDate || values.endDate !== base.endDate)
