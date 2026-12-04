@@ -74,6 +74,7 @@ import {
   readSearchFilters,
   resolveBarColor,
   isBaselineCondition,
+  summarizeGroup,
 } from '../../features/processes/workspace'
 import type { WorkspaceMode } from '../../features/processes/workspace'
 import { SearchDrawer } from '../../features/processes/SearchDrawer'
@@ -1028,6 +1029,24 @@ export default function ProcessesPage() {
               : row.assigneeIds.join(', '),
         )
       : undefined
+  const groupAggregate = (groupRows: Process[]) => {
+    if (settings.aggregate === 'count')
+      return ` · ${display.formatNumber(groupRows.length)}`
+    const summary = summarizeGroup(groupRows)
+    if (settings.aggregate === 'progress')
+      return ` · ${processProgressText(
+        {
+          progress: summary.progress ?? 0,
+          progressUnset: summary.progress === null,
+        },
+        display,
+      )}`
+    if (settings.aggregate === 'effort')
+      return [...summary.effort]
+        .map(([unit, effort]) => ` · ${display.formatNumber(effort)} ${unit}`)
+        .join('')
+    return ''
+  }
   // Side by side (unless stacked on narrow screens), the list already shows each row, so the Gantt shows bars only and both panes share one row grid.
   const alignedPanes =
     state.mode === 'horizontal' && !cross && !groupedRows && !narrowPanes
@@ -1525,17 +1544,7 @@ export default function ProcessesPage() {
                                       }),
                                   )
                                   .join(', ')}
-                        {settings.aggregate === 'count' &&
-                          ` · ${display.formatNumber(groupRows.length)}`}
-                        {settings.aggregate === 'progress' &&
-                          ` · ${display.formatNumber(groupRows.reduce((sum, row) => sum + row.progress, 0) / groupRows.length)}%`}
-                        {settings.aggregate === 'effort' &&
-                          [...groupProcesses(groupRows, (row) => row.unit)]
-                            .map(
-                              ([unit, rows]) =>
-                                ` · ${display.formatNumber(rows.reduce((sum, row) => sum + (row.effort ?? 0), 0))} ${unit}`,
-                            )
-                            .join('')}
+                        {groupAggregate(groupRows)}
                       </div>
                       {table(groupRows)}
                     </div>
