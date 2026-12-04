@@ -33,7 +33,8 @@ export interface ColumnPickerProps {
   // Show only the icon on the trigger (the label stays as its accessible name).
   compact?: boolean
   disabled?: boolean
-  // Why the columns cannot be changed while disabled (defaults to "processing").
+  // Why the columns cannot be changed while disabled, shown above the columns.
+  // Without it the menu is only marked busy (for brief saves between toggles).
   disabledReason?: string
   // Extra commands below the reset item, e.g. opening column order and width settings.
   actions?: ColumnPickerAction[]
@@ -94,9 +95,13 @@ export function ColumnPicker({
       )
     }
     place()
+    // Keep the menu inside the viewport when its content changes size.
+    const observer = new ResizeObserver(place)
+    if (panel.current) observer.observe(panel.current)
     window.addEventListener('resize', place)
     window.addEventListener('scroll', place, true)
     return () => {
+      observer.disconnect()
       window.removeEventListener('resize', place)
       window.removeEventListener('scroll', place, true)
     }
@@ -192,6 +197,7 @@ export function ColumnPicker({
             id={menuId}
             role="menu"
             aria-label={name}
+            aria-busy={(disabled && !disabledReason) || undefined}
             className={styles.columnPickerMenu}
             style={{
               top: position?.top ?? 0,
@@ -207,7 +213,10 @@ export function ColumnPicker({
               } else if (event.key === 'Tab') close(true)
             }}
           >
-            {disabled && (
+            {/* Saving between toggles is brief and only described to assistive
+                technology, so items never move under the pointer. Longer states
+                (such as loading) pass a reason and show it. */}
+            {disabled && disabledReason && (
               <p className={styles.columnPickerNote} aria-hidden="true">
                 {reason}
               </p>

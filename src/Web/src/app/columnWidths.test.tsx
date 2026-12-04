@@ -15,6 +15,8 @@ import {
   type Preferences,
   type Session,
   type WorkspaceApi,
+  usePreferencesSaving,
+  useSavePreferences,
 } from '../shared/api'
 import { problem } from '../shared/api/errors'
 import { DataTable, Timeline } from '../shared/ui'
@@ -47,11 +49,11 @@ async function fakeApi() {
     ['user-1', { ...initial, version: 1 }],
     ['user-2', { ...initial, version: 1 }],
   ])
-  const state = { user: 'user-1', failure: false }
+  const state = { user: 'user-1', failure: false, delay: 20 }
   const saves: Preferences[] = []
   const save = async (input: Preferences) => {
     saves.push(input)
-    await new Promise((resolve) => setTimeout(resolve, 20))
+    await new Promise((resolve) => setTimeout(resolve, state.delay))
     if (state.failure) throw problem(500, 'server-error')
     const previous = store.get(state.user)!
     if (input.version !== previous.version)
@@ -471,5 +473,70 @@ describe('column width save failures', () => {
     await waitFor(() =>
       expect(store.get('user-1')!.tableColumnWidths?.gantt).toBeDefined(),
     )
+  })
+})
+
+describe('column width saves in the preference save queue', () => {
+  // Saves another preference the way the column pickers do.
+  function OtherSave() {
+    const save = useSavePreferences()
+    const { saving, latest } = usePreferencesSaving()
+    return (
+      <button
+        type="button"
+        data-saving={saving}
+        onClick={() => {
+          const preferences = latest()
+          if (preferences) save.mutate({ ...preferences, locale: 'en' })
+        }}
+      >
+        Other save
+      </button>
+    )
+  }
+
+  it('saves widths and other preferences one at a time with the latest version', async () => {
+    const { api, store, state, saves } = await fakeApi()
+    const client = newClient()
+    render(
+      <AppProviders queryClient={client}>
+        <ApiProvider api={api}>
+          <PreferenceColumnWidthsProvider>
+            <OtherSave />
+            <DataTable
+              tableId="sample"
+              rows={rows}
+              rowKey={(row) => row.id}
+              columns={columns}
+            />
+          </PreferenceColumnWidthsProvider>
+        </ApiProvider>
+      </AppProviders>,
+    )
+    await waitFor(() =>
+      expect(client.getQueryData(['preferences'])).toBeTruthy(),
+    )
+    const other = screen.getByRole('button', { name: 'Other save' })
+    state.delay = 600
+    // A width change waits for a preference save already in flight.
+    fireEvent.click(other)
+    fireEvent.keyDown(resizer('Amount'), { key: 'Home' })
+    await waitFor(() => expect(other).toHaveAttribute('data-saving', 'true'))
+    await act(() => new Promise((resolve) => setTimeout(resolve, 500)))
+    expect(saves).toHaveLength(1)
+    await waitFor(() => expect(saves).toHaveLength(2), { timeout: 2000 })
+    // While the width save runs, other saves are held back.
+    expect(other).toHaveAttribute('data-saving', 'true')
+    fireEvent.click(other)
+    await waitFor(
+      () =>
+        expect(store.get('user-1')!.tableColumnWidths?.sample).toMatchObject({
+          amount: 64,
+        }),
+      { timeout: 2000 },
+    )
+    expect(saves.map((save) => save.version)).toEqual([1, 2])
+    expect(store.get('user-1')!.locale).toBe('en')
+    await waitFor(() => expect(other).toHaveAttribute('data-saving', 'false'))
   })
 })

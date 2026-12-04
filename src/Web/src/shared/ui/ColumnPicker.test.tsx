@@ -144,8 +144,32 @@ describe('ColumnPicker', () => {
     expect(start).toHaveAccessibleDescription(
       '処理中です。完了するまでお待ちください。',
     )
-    expect(screen.getByRole('menu')).toHaveTextContent('処理中です')
     await user.click(start)
     expect(onChange).not.toHaveBeenCalled()
+  })
+
+  it('marks brief saves as busy without adding lines that move the items', async () => {
+    const user = userEvent.setup()
+    const view = render(<Picker />)
+    await user.click(screen.getByRole('button', { name: '表示列' }))
+    const menu = screen.getByRole('menu')
+    const items = () =>
+      Array.from(menu.children, (child) => child.getAttribute('role'))
+    const before = items()
+    view.rerender(<Picker disabled />)
+    expect(menu).toHaveAttribute('aria-busy', 'true')
+    expect(items()).toEqual(before)
+    expect(within(menu).queryByText(/処理中です/, { selector: 'p' })).toBeNull()
+    expect(
+      screen.getByRole('menuitemcheckbox', { name: 'Start' }),
+    ).toHaveAccessibleDescription('処理中です。完了するまでお待ちください。')
+    view.rerender(<Picker disabled disabledReason="読み込み中です" />)
+    expect(menu).not.toHaveAttribute('aria-busy')
+    expect(
+      within(menu).getByText('読み込み中です', { selector: 'p' }),
+    ).toBeVisible()
+    expect(
+      screen.getByRole('menuitemcheckbox', { name: 'Start' }),
+    ).toHaveAccessibleDescription('読み込み中です')
   })
 })

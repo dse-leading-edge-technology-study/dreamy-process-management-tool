@@ -884,14 +884,16 @@ describe('integrated process workspace', () => {
     const matchMedia = window.matchMedia
     const listeners = new Set<() => void>()
     let tablet = false
-    window.matchMedia = vi.fn((query: string) => ({
+    window.matchMedia = vi.fn((query: string): MediaQueryList => ({
       ...matchMedia(query),
       matches: query === '(max-width: 1279px)' && tablet,
-      addEventListener: (_type: string, listener: () => void) =>
-        listeners.add(listener),
-      removeEventListener: (_type: string, listener: () => void) =>
-        listeners.delete(listener),
-    })) as typeof window.matchMedia
+      addEventListener: (_type: string, listener: unknown) => {
+        listeners.add(listener as () => void)
+      },
+      removeEventListener: (_type: string, listener: unknown) => {
+        listeners.delete(listener as () => void)
+      },
+    }))
     try {
       setup()
       const user = userEvent.setup()

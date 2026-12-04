@@ -9,6 +9,8 @@ import {
 import { useQueryClient } from '@tanstack/react-query'
 import {
   ApiError,
+  isSavingPreferences,
+  savePreferencesInQueue,
   useApi,
   usePreferences,
   useSession,
@@ -122,6 +124,11 @@ export function PreferenceColumnWidthsProvider({
       const current = state.current
       current.timer = undefined
       if (current.saving || !current.pending.size) return
+      // Another preference save sends the same version; wait for it to finish.
+      if (isSavingPreferences(client)) {
+        schedule()
+        return
+      }
       const owner = current.generation
       const pending = current.pending
       current.saving = true
@@ -143,10 +150,12 @@ export function PreferenceColumnWidthsProvider({
           if (current.generation !== owner) return
           sent = new Map(pending)
           try {
-            const result = await api.savePreferences({
-              ...base,
-              tableColumnWidths: applyWidths(base.tableColumnWidths, sent),
-            })
+            const result = await savePreferencesInQueue(client, () =>
+              api.savePreferences({
+                ...base,
+                tableColumnWidths: applyWidths(base.tableColumnWidths, sent),
+              }),
+            )
             if (current.generation !== owner) return
             for (const [id, widths] of sent)
               if (pending.get(id) === widths) pending.delete(id)

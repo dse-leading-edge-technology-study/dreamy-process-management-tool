@@ -18,6 +18,8 @@ export {
   usePreferences,
   useSavePreferences,
   usePreferencesSaving,
+  savePreferencesInQueue,
+  isSavingPreferences,
   useTerminology,
   useTerminologySync,
   useSaveTerminology,

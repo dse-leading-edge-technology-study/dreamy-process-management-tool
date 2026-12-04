@@ -2,6 +2,7 @@ import { useContext, useEffect, useReducer, useRef } from 'react'
 import {
   type InvalidateQueryFilters,
   type QueryClient,
+  MutationObserver,
   useIsMutating,
   useMutation,
   useQuery,
@@ -152,6 +153,23 @@ export function useSavePreferences() {
   })
 }
 /**
+ * Runs a preference save that bypasses `useSavePreferences` (such as the
+ * debounced column width save) as part of the same one-at-a-time queue.
+ */
+export function savePreferencesInQueue(
+  client: QueryClient,
+  save: () => Promise<Preferences>,
+) {
+  return new MutationObserver<Preferences, unknown, void>(client, {
+    mutationKey: savePreferencesKey,
+    mutationFn: save,
+    retry: false,
+  }).mutate()
+}
+export function isSavingPreferences(client: QueryClient) {
+  return client.isMutating({ mutationKey: savePreferencesKey }) > 0
+}
+/**
  * Every preference save sends the same version, so a save started while another
  * is in flight fails with 412. `saving` disables the controls; `latest()` reads
  * the current preferences at the moment of saving and is undefined while
@@ -163,7 +181,7 @@ export function usePreferencesSaving() {
   return {
     saving,
     latest: () =>
-      client.isMutating({ mutationKey: savePreferencesKey })
+      isSavingPreferences(client)
         ? undefined
         : client.getQueryData<Preferences>(['preferences']),
   }
