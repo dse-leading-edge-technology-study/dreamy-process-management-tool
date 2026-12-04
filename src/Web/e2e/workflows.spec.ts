@@ -78,32 +78,64 @@ test('unavailable actions explain prerequisites and selected projects open the a
   ).toBeVisible()
   await shot('cross-project-gantt')
 
-  for (const [route, action] of [
-    ['processes', '工程詳細'],
-    ['wbs', 'タスクを編集'],
-    ['generation', '試算・差分表示'],
-    ['versions', '比較する'],
-  ]) {
+  const dataRow = page.getByRole('row').filter({
+    has: page.getByRole('checkbox', { name: /を選択$/ }),
+  })
+  // Each route's readiness signal: the snapshot below must see the settled
+  // page, including disabled actions rendered only after data arrives.
+  for (const [route, action, ready] of [
+    ['processes', '工程詳細', () => expect(deliveryRow(page)).toBeVisible()],
+    [
+      'wbs',
+      'タスクを編集',
+      async () => {
+        await expect(dataRow.first()).toBeVisible()
+        await expect(
+          page.getByRole('button', { name: 'タスクを追加', exact: true }),
+        ).toBeEnabled()
+      },
+    ],
+    [
+      'generation',
+      '試算・差分表示',
+      () =>
+        expect(
+          page.getByRole('combobox', { name: '利用するテンプレート版' }),
+        ).toBeVisible(),
+    ],
+    [
+      'versions',
+      '比較する',
+      () =>
+        expect(
+          page.getByRole('cell', { name: '初期計画', exact: true }),
+        ).toBeVisible(),
+    ],
+  ] as const) {
     await page.goto(`/projects/project-1/${route}`)
+    await ready()
+    await expect(
+      page.getByRole('status').filter({ hasText: /^(読み込み中|読込中)$/ }),
+    ).toHaveCount(0)
     if (route === 'processes')
       await page.locator('summary', { hasText: /^表示$/ }).click()
     await expect(
       page.getByRole('button', { name: action, exact: true }).first(),
     ).toBeDisabled()
-    const missing = await page
-      .locator('button:disabled')
-      .evaluateAll((buttons) =>
-        buttons
-          .filter(
-            (button) =>
-              !(button.getAttribute('aria-describedby') ?? '')
-                .split(/\s+/)
-                .some((id) => document.getElementById(id)?.textContent?.trim()),
-          )
-          .map(
-            (button) => button.getAttribute('aria-label') || button.textContent,
-          ),
-      )
+    // Query inside one evaluation: evaluateAll resolves its selector in a
+    // separate round trip, so a button changed meanwhile would be misjudged.
+    const missing = await page.evaluate(() =>
+      [...document.querySelectorAll<HTMLButtonElement>('button:disabled')]
+        .filter(
+          (button) =>
+            !(button.getAttribute('aria-describedby') ?? '')
+              .split(/\s+/)
+              .some((id) => document.getElementById(id)?.textContent?.trim()),
+        )
+        .map(
+          (button) => button.getAttribute('aria-label') || button.textContent,
+        ),
+    )
     expect(missing, `${route}: disabled actions without explanations`).toEqual(
       [],
     )
