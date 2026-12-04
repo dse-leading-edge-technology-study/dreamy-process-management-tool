@@ -105,6 +105,13 @@ function GenerationForm({
     return () => window.clearTimeout(timer)
   }, [preview])
   const language = i18n.resolvedLanguage === 'en' ? 'en' : 'ja'
+  // Project attributes with the same ID prefill template inputs.
+  const projectValue = (key: string) => {
+    const value = project.attributes?.[key]
+    return value === null || value === undefined || value === ''
+      ? undefined
+      : value
+  }
   const definitions = template?.inputDefinitions ?? template?.definitions ?? []
   const policyDefinition = definitions.find((field) => field.id === 'policy')
   const policyCodes =
@@ -247,7 +254,9 @@ function GenerationForm({
         key={key}
         name={key}
         control={form.control}
-        defaultValue={String(definition?.defaultValue ?? '')}
+        defaultValue={String(
+          projectValue(key) ?? definition?.defaultValue ?? '',
+        )}
         render={({ field, fieldState }) =>
           definition?.type === 'boolean' ? (
             <CheckboxField
@@ -337,15 +346,14 @@ function GenerationForm({
                   for (const definition of selectedTemplate?.inputDefinitions ??
                     selectedTemplate?.definitions ??
                     []) {
+                    const initial =
+                      projectValue(definition.id) ?? definition.defaultValue
                     if (
                       definition.id !== 'policy' &&
                       !form.getValues(definition.id) &&
-                      definition.defaultValue !== null
+                      initial !== null
                     )
-                      form.setValue(
-                        definition.id,
-                        String(definition.defaultValue),
-                      )
+                      form.setValue(definition.id, String(initial))
                   }
                 }}
                 required

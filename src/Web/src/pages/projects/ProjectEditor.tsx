@@ -9,6 +9,8 @@ import {
   type ProjectMetadata,
 } from '../../shared/api'
 import { useTranslation } from '../../shared/i18n'
+import { AttributeField } from '../../features/processes/AttributeField'
+import { validateDefinition } from '../../features/processes/validateDefinition'
 import {
   Button,
   Card,
@@ -54,7 +56,10 @@ function ProjectForm({
     calendarId: project?.calendarId ?? metadata.defaults.calendarId ?? '',
     memberIds: project?.memberIds ?? metadata.defaults.memberIds ?? [],
     tags: project?.tags ?? metadata.defaults.tags ?? [],
-    attributes: project?.attributes ?? metadata.defaults.attributes ?? {},
+    attributes: {
+      ...(project ? {} : metadata.defaults.attributes),
+      ...project?.attributes,
+    },
     orderNumbers: [
       ...(project?.orderNumbers ?? metadata.defaults.orderNumbers ?? []),
     ],
@@ -89,6 +94,10 @@ function ProjectForm({
     productionNumbers !== (initial.productionNumbers?.join('\n') ?? '')
   const definition = (id: string) =>
     metadata.fields.find((field) => field.id === id)
+  const attributes = metadata.attributes ?? []
+  const [invalidAttributes, setInvalidAttributes] = useState<
+    Record<string, boolean>
+  >({})
   const permitted = project ? metadata.canEdit : metadata.canCreate
   const disabled = (id: string) =>
     save.isPending || !permitted || definition(id)?.editable === false
@@ -151,6 +160,20 @@ function ProjectForm({
       nextErrors.progress = t('invalidNumber')
     if (draft.startDate && draft.endDate && draft.endDate < draft.startDate)
       nextErrors.endDate = t('reversedDates')
+    for (const attribute of attributes) {
+      const value = draft.attributes[attribute.id]
+      const key = `attributes.${attribute.id}`
+      if (
+        attribute.required &&
+        (value === null || value === undefined || value === '')
+      )
+        nextErrors[key] = t('required')
+      else if (
+        invalidAttributes[attribute.id] ||
+        !validateDefinition(value, attribute)
+      )
+        nextErrors[key] = t('invalidField')
+    }
     setErrors(nextErrors)
     if (Object.keys(nextErrors).length || !permitted) return
     try {
@@ -355,6 +378,39 @@ function ProjectForm({
             error={errors.productionNumbers}
           />
         </Toolbar>
+        {attributes.length > 0 && (
+          <Card title={t('attributes')}>
+            <Toolbar>
+              {attributes.map((attribute) => (
+                <AttributeField
+                  key={attribute.id}
+                  definition={attribute}
+                  value={draft.attributes[attribute.id] ?? null}
+                  onChange={(value) => {
+                    change('attributes', {
+                      ...draft.attributes,
+                      [attribute.id]: value,
+                    })
+                    setErrors((current) => ({
+                      ...current,
+                      [`attributes.${attribute.id}`]: '',
+                    }))
+                  }}
+                  onInvalidChange={(invalid) =>
+                    setInvalidAttributes((current) => ({
+                      ...current,
+                      [attribute.id]: invalid,
+                    }))
+                  }
+                  disabled={
+                    save.isPending || !permitted || attribute.editable === false
+                  }
+                  error={errors[`attributes.${attribute.id}`]}
+                />
+              ))}
+            </Toolbar>
+          </Card>
+        )}
         <Card title={t('translations')}>
           <Toolbar>
             {(['ja', 'en'] as const).map((language) => (

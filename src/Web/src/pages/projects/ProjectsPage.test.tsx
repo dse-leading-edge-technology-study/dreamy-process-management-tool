@@ -374,4 +374,57 @@ describe('project list controls', () => {
       }),
     ).toBeVisible()
   })
+  it('shows and filters published project attributes', async () => {
+    const api = createStubApi({ databaseName: crypto.randomUUID() })
+    const metadata = await api.getProjectMetadata()
+    vi.spyOn(api, 'getProjectMetadata').mockResolvedValue({
+      ...metadata,
+      attributes: [
+        {
+          id: 'machineModel',
+          names: { ja: '機種', en: 'Model' },
+          type: 'select',
+          required: false,
+          editable: true,
+          searchable: true,
+          defaultValue: null,
+          target: 'project',
+          options: [
+            { code: 'mx', names: { ja: 'MX 型', en: 'MX' } },
+            { code: 'lx', names: { ja: 'LX 型', en: 'LX' } },
+          ],
+        },
+      ],
+    })
+    const [first, second] = await Promise.all(
+      ['project-1', 'project-2'].map((id) => api.get('projects', id)),
+    )
+    for (const [project, model] of [
+      [first, 'mx'],
+      [second, 'lx'],
+    ] as const)
+      await api.update('projects', project.id, {
+        version: project.version,
+        attributes: { ...project.attributes, machineModel: model },
+      })
+    setup('/projects', api)
+    await screen.findByRole('link', { name: first.names.ja })
+    expect(
+      await screen.findByRole('columnheader', { name: /機種/ }),
+    ).toBeVisible()
+    expect(screen.getByRole('cell', { name: 'MX 型' })).toBeVisible()
+    expect(
+      screen.queryByRole('button', { name: '条件を解除' }),
+    ).not.toBeInTheDocument()
+    await userEvent.selectOptions(screen.getByLabelText('機種'), 'lx')
+    expect(
+      screen.queryByRole('link', { name: first.names.ja }),
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: second.names.ja })).toBeVisible()
+    await userEvent.click(screen.getByRole('button', { name: '条件を解除' }))
+    expect(screen.getByLabelText('機種')).toHaveValue('')
+    expect(
+      await screen.findByRole('link', { name: first.names.ja }),
+    ).toBeVisible()
+  })
 })

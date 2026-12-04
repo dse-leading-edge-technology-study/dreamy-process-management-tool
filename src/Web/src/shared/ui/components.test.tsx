@@ -223,8 +223,8 @@ describe('controlled foundation components', () => {
     const amountHeader = screen.getByRole('columnheader', { name: 'Amount' })
     expect(id).toHaveTextContent(/^ID$/)
     expect(amount).toHaveTextContent(/^Amount$/)
-    expect(idHeader).toHaveAttribute('aria-sort', 'none')
-    expect(amountHeader).toHaveAttribute('aria-sort', 'none')
+    expect(idHeader).not.toHaveAttribute('aria-sort')
+    expect(amountHeader).not.toHaveAttribute('aria-sort')
     expect(
       screen.getByRole('columnheader', { name: 'Other' }),
     ).not.toHaveAttribute('aria-sort')
@@ -242,7 +242,7 @@ describe('controlled foundation components', () => {
 
     await user.click(amount)
     expect(id).toHaveTextContent(/^ID$/)
-    expect(idHeader).toHaveAttribute('aria-sort', 'none')
+    expect(idHeader).not.toHaveAttribute('aria-sort')
     expect(amount).toHaveTextContent('Amount ▲')
     expect(amountHeader).toHaveAttribute('aria-sort', 'ascending')
     expect(screen.getAllByRole('row')[1]).toHaveTextContent('b')

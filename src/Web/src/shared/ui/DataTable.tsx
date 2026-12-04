@@ -506,11 +506,7 @@ export function DataTable<T>({
                     index === 0 ? pinnedLeft : undefined,
                   )}
                   aria-sort={
-                    sort?.key === item.key
-                      ? sort.direction
-                      : item.sortable
-                        ? 'none'
-                        : undefined
+                    sort?.key === item.key ? sort.direction : undefined
                   }
                 >
                   {item.sortable ? (

@@ -280,14 +280,11 @@ export function IntegrationEditor({
       footer={
         <Toolbar>
           <Button
-            pending={save.isPending || secretPending}
-            variant="primary"
             disabled={busy}
             disabledReason={t('common:disabledReasons.pending')}
-            onClick={() => void submit()}
-            data-control="integrations.T02"
+            onClick={() => (unsaved ? setDiscard(true) : onClose())}
           >
-            {t('save')}
+            {t('close')}
           </Button>
           <Button
             disabled={busy || !base || unsaved}
@@ -324,11 +321,14 @@ export function IntegrationEditor({
             {t('run')}
           </Button>
           <Button
+            pending={save.isPending || secretPending}
+            variant="primary"
             disabled={busy}
             disabledReason={t('common:disabledReasons.pending')}
-            onClick={() => (unsaved ? setDiscard(true) : onClose())}
+            onClick={() => void submit()}
+            data-control="integrations.T02"
           >
-            {t('close')}
+            {t('save')}
           </Button>
         </Toolbar>
       }
@@ -657,18 +657,18 @@ export function IntegrationEditor({
         footer={
           <Toolbar>
             <Button
-              pending={mappingTrial.isPending}
-              variant="primary"
-              onClick={() => mappingTrial.mutate()}
-            >
-              {t('runTrial')}
-            </Button>
-            <Button
               disabled={mappingTrial.isPending}
               disabledReason={t('common:disabledReasons.pending')}
               onClick={() => setTrialOpen(false)}
             >
               {t('close')}
+            </Button>
+            <Button
+              pending={mappingTrial.isPending}
+              variant="primary"
+              onClick={() => mappingTrial.mutate()}
+            >
+              {t('runTrial')}
             </Button>
           </Toolbar>
         }
