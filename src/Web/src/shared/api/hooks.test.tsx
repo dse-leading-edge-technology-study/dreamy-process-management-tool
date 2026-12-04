@@ -132,19 +132,24 @@ describe('shared query contracts', () => {
     hook.unmount()
   })
   it('refetches a collection whose initial fetch started before the mutation', async () => {
-    const { api, wrapper } = setup()
+    const { api, client, wrapper } = setup()
     const list = api.list.bind(api)
-    const before = await list('processes', { projectId: 'project-1' })
+    const filters = { projectId: 'project-1' }
+    const before = await list('processes', filters)
     const row = before.items[0]
     let finishStale: () => void = () => {}
-    vi.spyOn(api, 'list').mockImplementationOnce(
-      () => new Promise((resolve) => (finishStale = () => resolve(before))),
-    )
-    vi.mocked(api.list).mockImplementation(list)
-    const update = vi.spyOn(api, 'update')
+    let finishFresh: (page: typeof before) => void = () => {}
+    vi.spyOn(api, 'list')
+      .mockImplementationOnce(
+        () => new Promise((resolve) => (finishStale = () => resolve(before))),
+      )
+      .mockImplementationOnce(
+        () => new Promise((resolve) => (finishFresh = resolve)),
+      )
+    const invalidate = vi.spyOn(client, 'invalidateQueries')
     const hook = renderHook(
       () => ({
-        query: useCollection('processes', { projectId: 'project-1' }),
+        query: useCollection('processes', filters),
         save: useSave('processes'),
       }),
       { wrapper },
@@ -157,17 +162,21 @@ describe('shared query contracts', () => {
         input: { version: row.version, name: 'Edited' },
       })
     })
-    await waitFor(() => expect(update).toHaveBeenCalled())
+    // The write has committed and the refresh has started; only now does the
+    // fetch that began before the write deliver its outdated page.
+    await waitFor(() => expect(invalidate).toHaveBeenCalled())
+    await act(async () => finishStale())
+    expect(api.list).toHaveBeenCalledTimes(2)
     await act(async () => {
-      await update.mock.results[0].value
-      finishStale()
+      finishFresh(await list('processes', filters))
       await saving
     })
-    expect(api.list).toHaveBeenCalledTimes(2)
-    expect(
-      hook.result.current.query.data?.items.find((item) => item.id === row.id)
-        ?.name,
-    ).toBe('Edited')
+    await waitFor(() =>
+      expect(
+        hook.result.current.query.data?.items.find((item) => item.id === row.id)
+          ?.name,
+      ).toBe('Edited'),
+    )
   })
   it('follows collection cursors until every page is loaded', async () => {
     const { api, wrapper } = setup()
