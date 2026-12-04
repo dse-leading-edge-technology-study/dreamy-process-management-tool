@@ -126,6 +126,22 @@ test('stretches the list table to the bottom of its pane', async ({ page }) => {
   ).toBeLessThanOrEqual(2)
 })
 
+test('keeps the list pane readable when narrow screens stack the side-by-side panes', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 700, height: 600 })
+  await page.goto('/projects/project-1/processes')
+  const list = page.getByRole('region', { name: '工程一覧のみ', exact: true })
+  await expect(list.locator('tbody tr').first()).toBeVisible()
+  await page.locator('summary', { hasText: /^表示$/ }).click()
+  await page.getByRole('button', { name: '左右分割' }).click()
+  const gantt = page.getByRole('region', { name: 'ガントのみ', exact: true })
+  await expect(gantt).toBeVisible()
+  const listHeight = (await list.boundingBox())!.height
+  const ganttHeight = (await gantt.boundingBox())!.height
+  expect(listHeight).toBeGreaterThan(ganttHeight / 2)
+})
+
 test('keeps the timeline scale label on one line', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/projects/project-1/processes')

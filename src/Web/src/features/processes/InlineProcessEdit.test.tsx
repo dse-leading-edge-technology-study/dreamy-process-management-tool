@@ -103,6 +103,19 @@ describe('authorized inline editing', () => {
   })
   it('saves a row color and can restore the default without changing type color', async () => {
     const { process, close } = await setup('barColor')
+    const actions = screen
+      .getAllByRole('button')
+      .map((button) => button.textContent)
+      .filter((name) =>
+        ['Cancel', i18n.t('processes:defaultColor'), 'Save'].includes(
+          name ?? '',
+        ),
+      )
+    expect(actions).toEqual([
+      'Cancel',
+      i18n.t('processes:defaultColor'),
+      'Save',
+    ])
     fireEvent.change(
       screen.getByLabelText(i18n.t('processes:barColor'), {
         selector: 'input',

@@ -138,15 +138,6 @@ export function InlineProcessEdit({
           error={validation}
         />
       )}
-      {field === 'barColor' && (
-        <Button
-          disabled={mutation.isPending}
-          disabledReason={t('common:disabledReasons.pending')}
-          onClick={() => setValue(null)}
-        >
-          {t('defaultColor')}
-        </Button>
-      )}
       <Button
         disabled={mutation.isPending}
         disabledReason={t('common:disabledReasons.pending')}
@@ -157,6 +148,15 @@ export function InlineProcessEdit({
       >
         {t('cancel')}
       </Button>
+      {field === 'barColor' && (
+        <Button
+          disabled={mutation.isPending}
+          disabledReason={t('common:disabledReasons.pending')}
+          onClick={() => setValue(null)}
+        >
+          {t('defaultColor')}
+        </Button>
+      )}
       <Button
         variant="primary"
         pending={mutation.isPending}
