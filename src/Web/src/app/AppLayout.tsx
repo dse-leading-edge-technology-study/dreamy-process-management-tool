@@ -27,7 +27,7 @@ import {
   useEntity,
   useCollectionPages,
 } from '../shared/api'
-import { useTheme } from '../shared/hooks'
+import { useMediaQuery, useTheme } from '../shared/hooks'
 import { ErrorState, IconButton, SelectField } from '../shared/ui'
 import {
   AppHeaderTitleContext,
@@ -219,6 +219,18 @@ export function AppLayout({
       ? new URLSearchParams(location.search).get('projectId')
       : null)
   const [collapsed, setCollapsed] = useState(false)
+  // Below 1280px the menu stays an icon rail and opens over the content.
+  const tablet = useMediaQuery('(max-width: 1279px)')
+  const [overlayOpen, setOverlayOpen] = useState(false)
+  const menuOpen = tablet ? overlayOpen : !collapsed
+  useEffect(() => {
+    if (!tablet || !overlayOpen) return
+    const close = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOverlayOpen(false)
+    }
+    window.addEventListener('keydown', close)
+    return () => window.removeEventListener('keydown', close)
+  }, [tablet, overlayOpen])
   const [projectActions, setProjectActions] = useState<HTMLDivElement | null>(
     null,
   )
@@ -229,7 +241,11 @@ export function AppLayout({
     location.pathname !== '/jobs' &&
     !/\/processes\/[^/]+/.test(location.pathname)
   return (
-    <div className={styles.shell} data-collapsed={collapsed}>
+    <div
+      className={styles.shell}
+      data-collapsed={!tablet && collapsed}
+      data-overlay={tablet && overlayOpen}
+    >
       <a href="#main-content" className={styles.skip}>
         {t('skip')}
       </a>
@@ -238,9 +254,12 @@ export function AppLayout({
           <IconButton
             variant="ghost"
             label={t('menu')}
-            onClick={() => setCollapsed(!collapsed)}
+            aria-expanded={menuOpen}
+            onClick={() =>
+              tablet ? setOverlayOpen(!overlayOpen) : setCollapsed(!collapsed)
+            }
           >
-            {collapsed ? <Menu size={18} /> : <PanelLeftClose size={18} />}
+            {menuOpen ? <PanelLeftClose size={18} /> : <Menu size={18} />}
           </IconButton>
           <span className={styles.brandMark} aria-hidden="true">
             P
@@ -280,6 +299,7 @@ export function AppLayout({
               aria-label={t(key)}
               title={t(key)}
               end={to === '/admin'}
+              onClick={() => setOverlayOpen(false)}
               className={({ isActive }) =>
                 `${styles.navLink} ${isActive ? styles.active : ''}`
               }
@@ -290,6 +310,13 @@ export function AppLayout({
           ))}
         </nav>
       </aside>
+      {tablet && overlayOpen && (
+        <div
+          className={styles.backdrop}
+          aria-hidden="true"
+          onClick={() => setOverlayOpen(false)}
+        />
+      )}
       <div className={styles.workspace}>
         {projectId && (
           <ProjectNavigation

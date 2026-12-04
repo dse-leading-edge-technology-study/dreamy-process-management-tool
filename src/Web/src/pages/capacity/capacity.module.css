@@ -16,28 +16,39 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.legendBar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 16px;
-  margin: 0 0 8px;
+/* Narrower fields keep the conditions, refresh and legend on one row at 1440px. */
+.page .filters > :not(.scale) {
+  flex-basis: 150px;
+  width: 150px;
+}
+.page .filters > .scale {
+  flex: 0 0 88px;
+  width: 88px;
+  min-width: 88px;
 }
 .legend {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 4px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
-.cellValue {
-  margin: 0;
+.legend li {
+  padding: 1px 5px;
+  white-space: nowrap;
+}
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 16px;
+  margin-top: 6px;
   color: var(--muted);
   font-size: var(--font-sm);
 }
-.legend li {
-  padding: 2px 6px;
+.footer p {
+  margin: 0;
 }
 .bucket {
   position: absolute;
@@ -130,9 +141,4 @@ button.cell:focus-visible {
 }
 .details dd {
   margin: 0;
-}
-.timestamp {
-  margin: 0;
-  color: var(--muted);
-  font-size: var(--font-md);
 }

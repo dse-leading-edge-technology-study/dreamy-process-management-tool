@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
+import { RefreshCw } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate, useParams } from 'react-router-dom'
 import {
@@ -20,11 +21,12 @@ import {
   EmptyState,
   ErrorState,
   Field,
-  PageHeader,
+  FilterBar,
+  IconButton,
+  ListPageHeader,
   SelectField,
   StatusBadge,
   Timeline,
-  Toolbar,
 } from '../../shared/ui'
 import {
   capacityCellLabel,
@@ -256,79 +258,90 @@ function ProjectCapacity({ id }: { id: string }) {
 
   return (
     <div className={styles.page}>
-      <PageHeader
+      <ListPageHeader
         title={t('title')}
+        primaryAction={
+          session.data?.user?.roles.includes('admin') && (
+            <Button onClick={() => navigate('/admin?kind=resource')}>
+              {t('settings')}
+            </Button>
+          )
+        }
+        filters={
+          <FilterBar className={styles.filters}>
+            <SelectField
+              label={t('resource')}
+              value={resourceId || 'all'}
+              onChange={(value) => setResourceId(value === 'all' ? '' : value)}
+              options={[
+                { value: 'all', label: t('all') },
+                ...activeResources.map((resource) => ({
+                  value: resource.id,
+                  label: localeName(resource),
+                })),
+              ]}
+            />
+            <SelectField
+              className={styles.scale}
+              label={t('scale')}
+              value={scale}
+              onChange={(value) => {
+                if (value === 'day' || value === 'week' || value === 'month')
+                  setScale(value)
+              }}
+              options={(['day', 'week', 'month'] as const).map((value) => ({
+                value,
+                label: t(value),
+              }))}
+            />
+            <Field
+              label={t('startDate')}
+              type="date"
+              value={startDate}
+              onChange={(startDate) =>
+                setEditedPeriod({ ...period, startDate })
+              }
+              error={editedPeriod && !startDate ? t('requiredDate') : undefined}
+            />
+            <Field
+              label={t('endDate')}
+              type="date"
+              value={endDate}
+              onChange={(endDate) => setEditedPeriod({ ...period, endDate })}
+              error={
+                invalidDates
+                  ? t('invalidDates')
+                  : editedPeriod && !endDate
+                    ? t('requiredDate')
+                    : undefined
+              }
+            />
+          </FilterBar>
+        }
         actions={
           <>
-            {session.data?.user?.roles.includes('admin') && (
-              <Button onClick={() => navigate('/admin?kind=resource')}>
-                {t('settings')}
-              </Button>
-            )}
-            <Button
+            <IconButton
+              label={t('refresh')}
               onClick={() => void query.refetch()}
               pending={query.isFetching || project.isPending}
               disabled={!canLoad}
               disabledReason={t('common:disabledReasons.date')}
             >
-              {t('refresh')}
-            </Button>
+              <RefreshCw size={16} aria-hidden="true" />
+            </IconButton>
+            <ul className={styles.legend} aria-label={t('legend')}>
+              {capacityStates.map((status) => (
+                <li key={status} data-load={status}>
+                  {statusMarks[status] && (
+                    <strong aria-hidden="true">{statusMarks[status]} </strong>
+                  )}
+                  {t(status)}
+                </li>
+              ))}
+            </ul>
           </>
         }
       />
-      <Card>
-        <Toolbar>
-          <SelectField
-            label={t('resource')}
-            value={resourceId || 'all'}
-            onChange={(value) => setResourceId(value === 'all' ? '' : value)}
-            options={[
-              { value: 'all', label: t('all') },
-              ...activeResources.map((resource) => ({
-                value: resource.id,
-                label: localeName(resource),
-              })),
-            ]}
-          />
-          <SelectField
-            label={t('scale')}
-            value={scale}
-            onChange={(value) => {
-              if (value === 'day' || value === 'week' || value === 'month')
-                setScale(value)
-            }}
-            options={(['day', 'week', 'month'] as const).map((value) => ({
-              value,
-              label: t(value),
-            }))}
-          />
-          <Field
-            label={t('startDate')}
-            type="date"
-            value={startDate}
-            onChange={(startDate) => setEditedPeriod({ ...period, startDate })}
-            error={editedPeriod && !startDate ? t('requiredDate') : undefined}
-          />
-          <Field
-            label={t('endDate')}
-            type="date"
-            value={endDate}
-            onChange={(endDate) => setEditedPeriod({ ...period, endDate })}
-            error={
-              invalidDates
-                ? t('invalidDates')
-                : editedPeriod && !endDate
-                  ? t('requiredDate')
-                  : undefined
-            }
-          />
-        </Toolbar>
-      </Card>
-      {canLoad && query.data?.calculatedAt && (
-        <p className={styles.timestamp}>
-          {t('calculatedAt')}: {display.formatDateTime(query.data.calculatedAt)}
-        </p>
-      )}
       {!project.isError &&
         !resources.isError &&
         (project.isPending ||
@@ -349,21 +362,6 @@ function ProjectCapacity({ id }: { id: string }) {
             <EmptyState />
           ) : (
             <>
-              <div className={styles.legendBar}>
-                <ul className={styles.legend} aria-label={t('legend')}>
-                  {capacityStates.map((status) => (
-                    <li key={status} data-load={status}>
-                      {statusMarks[status] && (
-                        <strong aria-hidden="true">
-                          {statusMarks[status]}{' '}
-                        </strong>
-                      )}
-                      {t(status)}
-                    </li>
-                  ))}
-                </ul>
-                <p className={styles.cellValue}>{t('cellValue')}</p>
-              </div>
               <Timeline
                 rows={timelineRows}
                 fill
@@ -533,6 +531,15 @@ function ProjectCapacity({ id }: { id: string }) {
                   return result
                 }}
               />
+              <div className={styles.footer}>
+                <p>{t('cellValue')}</p>
+                {query.data.calculatedAt && (
+                  <p>
+                    {t('calculatedAt')}:{' '}
+                    {display.formatDateTime(query.data.calculatedAt)}
+                  </p>
+                )}
+              </div>
             </>
           )}
         </Card>

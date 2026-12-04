@@ -364,20 +364,26 @@ textarea.input {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+/* Keep the conditions on one line and move the actions below them when the
+   row is too narrow; wrap the conditions only when they alone exceed it. */
 .filterBar {
   display: flex;
-  flex: 1 1 auto;
+  flex: 1 0 auto;
+  max-width: 100%;
   flex-wrap: wrap;
   align-items: flex-end;
   gap: var(--space-2) var(--space-3);
   min-width: 0;
 }
+/* An explicit width lets the bar's intrinsic size include the full fields. */
 .filterBar > .field {
   flex: 0 1 180px;
+  width: 180px;
   min-width: 140px;
 }
 .filterBar > .field:has(> input[type='search']) {
   flex: 0 1 280px;
+  width: 280px;
   min-width: 240px;
   max-width: 320px;
 }

@@ -102,6 +102,8 @@ const minGanttPaneWidth = 320
 const paneSplitterWidth = 12
 // Matches the breakpoint where processes.module.css stacks the panes.
 const narrowPanesQuery = '(max-width: 760px)'
+// Below 1280px the default columns fit the tablet width without horizontal scroll.
+const tabletColumnsQuery = '(max-width: 1279px)'
 // The grid's minmax() minimums win over the ratio on narrow containers, so the reachable range depends on the width.
 function listPaneRange(width: number) {
   const available = width - paneSplitterWidth
@@ -208,15 +210,15 @@ export default function ProcessesPage() {
     return initial
   })
   const [settingsOverride, setSettingsOverride] = useState<DisplaySettings>()
+  const tabletColumns = useMediaQuery(tabletColumnsQuery)
   const settings = useMemo<DisplaySettings>(
     () =>
       settingsOverride ?? {
-        columns: preferences.data?.columns.processes ?? [
-          'status',
-          'progress',
-          'startDate',
-          'endDate',
-        ],
+        columns:
+          preferences.data?.columns.processes ??
+          (tabletColumns
+            ? ['status', 'endDate']
+            : ['status', 'progress', 'startDate', 'endDate']),
         columnWidths: {},
         timeline: preferences.data?.timeline,
         groupBy: '',
@@ -224,7 +226,12 @@ export default function ProcessesPage() {
         sorts: [],
         expandedIds: [],
       },
-    [settingsOverride, preferences.data?.columns, preferences.data?.timeline],
+    [
+      settingsOverride,
+      preferences.data?.columns,
+      preferences.data?.timeline,
+      tabletColumns,
+    ],
   )
   function setSettings(update: SetStateAction<DisplaySettings>) {
     setSettingsOverride((current) =>

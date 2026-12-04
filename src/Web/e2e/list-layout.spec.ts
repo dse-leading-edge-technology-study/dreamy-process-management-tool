@@ -486,3 +486,171 @@ test.describe('keyword and browser history', () => {
     })
   }
 })
+
+test.describe('capacity at 1440x749', () => {
+  test.use({ viewport: { width: 1440, height: 749 } })
+  test('keeps the page fixed with the legend beside the conditions', async ({
+    page,
+  }) => {
+    await page.goto('/projects/project-1/capacity')
+    const timeline = page.getByRole('region', { name: '資源負荷' })
+    await expect(timeline.getByText('作業班 1', { exact: true })).toBeVisible()
+    const metrics = await page.evaluate(() => {
+      const main = document.querySelector('main')!
+      const region = main.querySelector<HTMLElement>('[role="region"]')!
+      const axis = region.querySelector('[class*="_axis_"]')!
+      const row = region.querySelector('[class*="_row_"]')!
+      const legend = main.querySelector('ul[aria-label="負荷の凡例"]')!
+      const resource = main.querySelector('select, [class*="field"] button')!
+      const box = (element: Element) => element.getBoundingClientRect()
+      return {
+        mainOverflows: main.scrollHeight > main.clientHeight + 1,
+        regionTop: box(region).top,
+        mainTop: box(main).top,
+        rows: (box(region).bottom - box(axis).bottom) / box(row).height,
+        legend: { top: box(legend).top, bottom: box(legend).bottom },
+        resource: { top: box(resource).top, bottom: box(resource).bottom },
+        legendRight: box(legend).right,
+        mainRight: box(main).right,
+      }
+    })
+    expect(metrics.mainOverflows).toBe(false)
+    expect(metrics.regionTop).toBeGreaterThan(metrics.mainTop)
+    expect(metrics.rows).toBeGreaterThanOrEqual(10)
+    expect(metrics.legend.top).toBeLessThan(metrics.resource.bottom)
+    expect(metrics.legend.bottom).toBeGreaterThan(metrics.resource.top)
+    expect(metrics.mainRight - metrics.legendRight).toBeLessThanOrEqual(16)
+    const axis = await timeline.evaluate(async (element) => {
+      element.scrollTop = 200
+      element.scrollLeft = 600
+      await new Promise((resolve) => requestAnimationFrame(resolve))
+      return {
+        axisTop: element
+          .querySelector('[class*="_axis_"]')!
+          .getBoundingClientRect().top,
+        regionTop: element.getBoundingClientRect().top,
+      }
+    })
+    expect(Math.abs(axis.axisTop - axis.regionTop)).toBeLessThanOrEqual(1.5)
+  })
+})
+
+test.describe('tablet 1024x768', () => {
+  test.use({ viewport: { width: 1024, height: 768 } })
+
+  test('the menu is an icon rail that opens over the content', async ({
+    page,
+  }) => {
+    await page.goto('/alerts')
+    const sidebar = page.getByRole('complementary', { name: 'ナビゲーション' })
+    const main = page.locator('main')
+    await expect(main.locator('tbody tr').first()).toBeVisible()
+    expect((await sidebar.boundingBox())!.width).toBeLessThanOrEqual(64)
+    const mainWidth = (await main.boundingBox())!.width
+    const menu = page.getByRole('button', { name: 'メニュー' })
+    await menu.click()
+    await expect(menu).toHaveAttribute('aria-expanded', 'true')
+    await expect(sidebar.getByText('警告センター')).toBeVisible()
+    expect((await sidebar.boundingBox())!.width).toBeGreaterThan(64)
+    expect((await main.boundingBox())!.width).toBe(mainWidth)
+    await page.keyboard.press('Escape')
+    await expect(menu).toHaveAttribute('aria-expanded', 'false')
+    await expect(sidebar.getByText('警告センター')).toBeHidden()
+  })
+
+  test('process list shows ten rows and the default columns without horizontal scroll', async ({
+    page,
+  }) => {
+    await page.goto('/projects/project-1/processes')
+    await padRows(page, 40)
+    const metrics = await page.evaluate(() => {
+      const main = document.querySelector('main')!
+      const table = main.querySelector('table')!
+      const scroller = table.closest<HTMLElement>('[class*="tableScroll"]')!
+      const view = scroller.getBoundingClientRect()
+      const header = document.querySelector<HTMLElement>(
+        '[class*="compactProjectNav"]',
+      )!
+      return {
+        mainOverflows: main.scrollHeight > main.clientHeight + 1,
+        visibleRows: [...table.querySelectorAll('tbody tr')].filter((row) => {
+          const box = row.getBoundingClientRect()
+          return box.top >= view.top && box.bottom <= view.bottom
+        }).length,
+        scrollsX: scroller.scrollWidth > scroller.clientWidth + 1,
+        headers: [...table.querySelectorAll('thead th')].map((th) =>
+          th.textContent?.trim(),
+        ),
+        headerClipped: header.scrollWidth > header.clientWidth + 1,
+        headerHeight: header.getBoundingClientRect().height,
+      }
+    })
+    expect(metrics.mainOverflows).toBe(false)
+    expect(metrics.visibleRows).toBeGreaterThanOrEqual(10)
+    expect(metrics.scrollsX).toBe(false)
+    expect(metrics.headers).toEqual(
+      expect.arrayContaining(['工程番号', '工程名', '状態', '予定完了日']),
+    )
+    expect(metrics.headers).not.toContain('進捗')
+    expect(metrics.headerClipped).toBe(false)
+    expect(metrics.headerHeight).toBeLessThanOrEqual(56)
+  })
+
+  for (const route of ['/alerts', '/jobs', '/projects']) {
+    test(`${route} shows ten rows with the conditions in at most two rows`, async ({
+      page,
+    }) => {
+      await page.goto(route)
+      await padRows(page, 40)
+      const metrics = await page.evaluate(() => {
+        const main = document.querySelector('main')!
+        const scroller = main.querySelector<HTMLElement>(
+          '[class*="tableScroll"]',
+        )!
+        const view = scroller.getBoundingClientRect()
+        const fields = [
+          ...main.querySelectorAll('[class*="filterBar"] > *'),
+        ].map((field) => Math.round(field.getBoundingClientRect().top))
+        return {
+          mainOverflows: main.scrollHeight > main.clientHeight + 1,
+          visibleRows: [...scroller.querySelectorAll('tbody tr')].filter(
+            (row) => {
+              const box = row.getBoundingClientRect()
+              return box.top >= view.top && box.bottom <= view.bottom
+            },
+          ).length,
+          filterRows: new Set(fields).size,
+        }
+      })
+      expect(metrics.mainOverflows).toBe(false)
+      expect(metrics.visibleRows).toBeGreaterThanOrEqual(10)
+      expect(metrics.filterRows).toBeLessThanOrEqual(2)
+    })
+  }
+
+  for (const route of [
+    '/projects/project-1/capacity',
+    '/projects/project-1/wbs',
+  ]) {
+    test(`${route} keeps the page fixed and the project header on one row`, async ({
+      page,
+    }) => {
+      await page.goto(route)
+      await expect(page.getByRole('region').first()).toBeVisible()
+      const metrics = await page.evaluate(() => {
+        const main = document.querySelector('main')!
+        const header = document.querySelector<HTMLElement>(
+          '[class*="compactProjectNav"]',
+        )!
+        return {
+          mainOverflows: main.scrollHeight > main.clientHeight + 1,
+          headerClipped: header.scrollWidth > header.clientWidth + 1,
+          headerHeight: header.getBoundingClientRect().height,
+        }
+      })
+      expect(metrics.mainOverflows).toBe(false)
+      expect(metrics.headerClipped).toBe(false)
+      expect(metrics.headerHeight).toBeLessThanOrEqual(56)
+    })
+  }
+})
