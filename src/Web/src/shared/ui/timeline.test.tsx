@@ -158,6 +158,45 @@ describe('Timeline', () => {
     expect(screen.getByTitle('2026/12/28')).toHaveTextContent('12月 第5週')
     expect(screen.getByTitle('2027/01/04')).toHaveTextContent('1月 第2週')
   })
+  it('shows only the bars when row labels are shown elsewhere', () => {
+    const onWeekLabelModeChange = vi.fn()
+    const row = {
+      id: '1',
+      label: 'PJ-1 Task',
+      start: '2026-11-03',
+      end: '2026-11-05',
+    }
+    const { container } = render(
+      <Timeline
+        start="2026-11-01"
+        end="2026-11-30"
+        scale="week"
+        dateFormat="yyyy-MM-dd"
+        rows={[row]}
+        showLabels={false}
+        weekLabelMode="iso"
+        onWeekLabelModeChange={onWeekLabelModeChange}
+        labelColumns={[{ id: 'name', label: 'Name' }]}
+        onSelectionChange={() => {}}
+        onLabelWidthChange={() => {}}
+        onMove={() => {}}
+      />,
+    )
+    expect(container.querySelector(`.${styles.corner}`)).toBeNull()
+    expect(container.querySelector(`.${styles.label}`)).toBeNull()
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
+    expect(screen.queryByRole('separator')).not.toBeInTheDocument()
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
+    expect(screen.getByTitle('2026-11-02')).toHaveTextContent('第45週')
+    const bar = screen.getByRole('button', { name: /PJ-1 Task:/ })
+    expect(bar.parentElement).toHaveStyle({ left: '36px' })
+    fireEvent.pointerDown(bar, { pointerId: 1, clientX: 100 })
+    fireEvent.pointerMove(bar, { pointerId: 1, clientX: 136 })
+    expect(screen.getByRole('status')).toHaveTextContent(
+      '2026-11-05 – 2026-11-07',
+    )
+    fireEvent.pointerUp(bar, { pointerId: 1, clientX: 136 })
+  })
   it('groups ISO weeks from Monday even when the display week starts on Sunday', async () => {
     render(
       <Timeline

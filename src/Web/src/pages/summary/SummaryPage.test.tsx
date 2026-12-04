@@ -139,6 +139,71 @@ describe('summary preferences and export', () => {
       await screen.findByText('Excludes 1 leaf process without effort'),
     ).toBeInTheDocument()
   })
+  it('identifies the process, planned end and delay of each alert', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-11-20T03:00:00.000Z'))
+    try {
+      const api = createStubApi({ databaseName: crypto.randomUUID() })
+      clients.push(api)
+      render(
+        <QueryClientProvider client={new QueryClient()}>
+          <ApiProvider api={api}>
+            <MemoryRouter initialEntries={['/projects/project-1']}>
+              <Routes>
+                <Route path="/projects/:id" element={<SummaryPage />} />
+              </Routes>
+            </MemoryRouter>
+          </ApiProvider>
+        </QueryClientProvider>,
+      )
+      const process = await api.get('processes', 'process-1-3')
+      const link = await screen.findByRole('link', {
+        name: `${process.code} ${process.names.ja}`,
+      })
+      expect(link).toHaveAttribute(
+        'href',
+        `/projects/project-1/processes/${process.id}`,
+      )
+      const row = link.closest('tr')!
+      expect(row).toHaveTextContent('納期超過')
+      expect(row).toHaveTextContent('2026-11-13')
+      expect(row).toHaveTextContent('7 日')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+  it('labels alerts without a process as project-level', async () => {
+    const api = createStubApi({ databaseName: crypto.randomUUID() })
+    clients.push(api)
+    const original = api.list.bind(api)
+    vi.spyOn(api, 'list').mockImplementation(
+      async (resource, query, signal) => {
+        const result = await original(resource, query, signal)
+        return resource === 'alerts'
+          ? {
+              ...result,
+              items: result.items.map((item) => ({ ...item, processId: null })),
+            }
+          : result
+      },
+    )
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ApiProvider api={api}>
+          <MemoryRouter initialEntries={['/projects/project-1']}>
+            <Routes>
+              <Route path="/projects/:id" element={<SummaryPage />} />
+            </Routes>
+          </MemoryRouter>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    const link = await screen.findByRole('link', {
+      name: '案件全体 日程の確認',
+    })
+    expect(link).toHaveTextContent(/^案件全体$/)
+    expect(link.closest('tr')).toHaveTextContent('—')
+  })
   it('saves indicator visibility without altering alert rules or states', async () => {
     const api = createStubApi({ databaseName: crypto.randomUUID() })
     clients.push(api)

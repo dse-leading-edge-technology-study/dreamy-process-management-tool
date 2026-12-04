@@ -117,6 +117,10 @@ export interface TimelineProps {
   onLabelWidthChange?: (width: number) => void
   labelColumns?: readonly { id: string; label: string }[]
   labelControls?: ReactNode
+  // Hide the label pane when another view (such as a side-by-side list) already shows the rows.
+  showLabels?: boolean
+  weekLabelMode?: WeekLabelMode
+  onWeekLabelModeChange?: (mode: WeekLabelMode) => void
   regionLabel?: string
   allowIsoWeekLabels?: boolean
   renderRowLabel?: (row: TimelineRow) => ReactNode
@@ -183,6 +187,9 @@ export function Timeline({
   onLabelWidthChange,
   labelColumns,
   labelControls,
+  showLabels = true,
+  weekLabelMode: requestedWeekLabelMode,
+  onWeekLabelModeChange,
   regionLabel,
   allowIsoWeekLabels = true,
   renderRowLabel,
@@ -199,7 +206,13 @@ export function Timeline({
   const [gesturePreview, setGesturePreview] =
     useState<TimelineGesturePreview | null>(null)
   const [resizingWidth, setResizingWidth] = useState<number | null>(null)
-  const [weekLabelMode, setWeekLabelMode] = useState<WeekLabelMode>('start')
+  const [ownWeekLabelMode, setOwnWeekLabelMode] =
+    useState<WeekLabelMode>('start')
+  const weekLabelMode = requestedWeekLabelMode ?? ownWeekLabelMode
+  const setWeekLabelMode = (mode: WeekLabelMode) => {
+    setOwnWeekLabelMode(mode)
+    onWeekLabelModeChange?.(mode)
+  }
   const activeWeekLabelMode =
     weekLabelMode === 'iso' && !allowIsoWeekLabels ? 'start' : weekLabelMode
   const [viewportWidth, setViewportWidth] = useState(0)
@@ -207,7 +220,7 @@ export function Timeline({
     milestones.map((milestone) => milestone.rowId),
   )
   const clampWidth = (value: number) => Math.max(160, Math.min(960, value))
-  const paneWidth = clampWidth(resizingWidth ?? labelWidth)
+  const paneWidth = showLabels ? clampWidth(resizingWidth ?? labelWidth) : 0
   const rowHeight = requestedRowHeight
   const axisTierHeight = density === 'compact' ? 20 : 28
   const length = daysBetween(start, end) + 1
@@ -502,70 +515,76 @@ export function Timeline({
     >
       <div style={{ width: width + paneWidth, minWidth: '100%' }}>
         <div className={styles.axis} style={{ height: headerHeight }}>
-          <div className={styles.corner}>
-            {labelControls}
-            {labelColumns ? (
-              <div className={styles.labelColumns}>
-                {labelColumns.map((column) => (
-                  <span key={column.id} title={column.label}>
-                    {column.label}
-                  </span>
-                ))}
-              </div>
-            ) : (
-              t('timeline')
-            )}
-            {scale === 'week' && (
-              <SelectField
-                native
-                label={t('weekDisplay')}
-                value={activeWeekLabelMode}
-                onChange={(value) => {
-                  if (value === 'start' || value === 'iso' || value === 'month')
-                    setWeekLabelMode(value)
-                }}
-                options={[
-                  { value: 'start', label: t('weekStartDate') },
-                  ...(allowIsoWeekLabels
-                    ? [{ value: 'iso', label: t('isoWeekNumber') }]
-                    : []),
-                  { value: 'month', label: t('monthWeekNumber') },
-                ]}
-              />
-            )}
-            {onLabelWidthChange && (
-              <div
-                className={styles.paneHandle}
-                role="separator"
-                aria-label={t('timelineLabelWidth')}
-                aria-orientation="vertical"
-                aria-valuemin={160}
-                aria-valuemax={960}
-                aria-valuenow={paneWidth}
-                aria-disabled={labelResizeDisabled || undefined}
-                title={labelResizeDisabled ? t('loading') : undefined}
-                tabIndex={0}
-                onPointerDown={resizePane}
-                onKeyDown={(event) => {
-                  if (labelResizeDisabled) return
-                  const value =
-                    event.key === 'Home'
-                      ? 160
-                      : event.key === 'End'
-                        ? 960
-                        : event.key === 'ArrowLeft'
-                          ? paneWidth - 20
-                          : event.key === 'ArrowRight'
-                            ? paneWidth + 20
-                            : null
-                  if (value !== null) {
-                    event.preventDefault()
-                    onLabelWidthChange(clampWidth(value))
-                  }
-                }}
-              />
-            )}
-          </div>
+          {showLabels && (
+            <div className={styles.corner}>
+              {labelControls}
+              {labelColumns ? (
+                <div className={styles.labelColumns}>
+                  {labelColumns.map((column) => (
+                    <span key={column.id} title={column.label}>
+                      {column.label}
+                    </span>
+                  ))}
+                </div>
+              ) : (
+                t('timeline')
+              )}
+              {scale === 'week' && (
+                <SelectField
+                  native
+                  label={t('weekDisplay')}
+                  value={activeWeekLabelMode}
+                  onChange={(value) => {
+                    if (
+                      value === 'start' ||
+                      value === 'iso' ||
+                      value === 'month'
+                    )
+                      setWeekLabelMode(value)
+                  }}
+                  options={[
+                    { value: 'start', label: t('weekStartDate') },
+                    ...(allowIsoWeekLabels
+                      ? [{ value: 'iso', label: t('isoWeekNumber') }]
+                      : []),
+                    { value: 'month', label: t('monthWeekNumber') },
+                  ]}
+                />
+              )}
+              {onLabelWidthChange && (
+                <div
+                  className={styles.paneHandle}
+                  role="separator"
+                  aria-label={t('timelineLabelWidth')}
+                  aria-orientation="vertical"
+                  aria-valuemin={160}
+                  aria-valuemax={960}
+                  aria-valuenow={paneWidth}
+                  aria-disabled={labelResizeDisabled || undefined}
+                  title={labelResizeDisabled ? t('loading') : undefined}
+                  tabIndex={0}
+                  onPointerDown={resizePane}
+                  onKeyDown={(event) => {
+                    if (labelResizeDisabled) return
+                    const value =
+                      event.key === 'Home'
+                        ? 160
+                        : event.key === 'End'
+                          ? 960
+                          : event.key === 'ArrowLeft'
+                            ? paneWidth - 20
+                            : event.key === 'ArrowRight'
+                              ? paneWidth + 20
+                              : null
+                    if (value !== null) {
+                      event.preventDefault()
+                      onLabelWidthChange(clampWidth(value))
+                    }
+                  }}
+                />
+              )}
+            </div>
+          )}
           <div className={styles.axisDays} style={{ width }}>
             {[
               { unit: 'year' as const, periods: years },
@@ -748,63 +767,65 @@ export function Timeline({
                   width: width + paneWidth,
                 }}
               >
-                <div className={styles.label}>
-                  {onSelectionChange && !row.group && (
-                    <input
-                      type="checkbox"
-                      aria-label={t('selectRow', { label: row.label })}
-                      checked={selected}
-                      onChange={() =>
-                        onSelectionChange(
-                          selected
-                            ? selectedIds.filter((id) => id !== row.id)
-                            : [...selectedIds, row.id],
-                        )
-                      }
-                    />
-                  )}
-                  <div className={styles.labelText}>
-                    {renderRowLabel ? (
-                      renderRowLabel(row)
-                    ) : row.group ? (
-                      <strong title={row.label}>{row.label}</strong>
-                    ) : labelColumns && row.labelValues ? (
-                      <div className={styles.labelColumns}>
-                        {labelColumns.map((column) => (
-                          <span
-                            key={column.id}
-                            title={row.labelValues?.[column.id]}
-                          >
-                            {onRowClick && column.id === 'name' ? (
-                              <button
-                                onClick={(event) => onRowClick(row, event)}
-                              >
-                                {row.labelValues?.[column.id]}
-                              </button>
-                            ) : (
-                              row.labelValues?.[column.id]
-                            )}
-                          </span>
-                        ))}
-                      </div>
-                    ) : onRowClick ? (
-                      <button
-                        onClick={(event) => onRowClick?.(row, event)}
-                        title={row.label}
-                      >
-                        {row.label}
-                      </button>
-                    ) : (
-                      <span title={row.label}>{row.label}</span>
+                {showLabels && (
+                  <div className={styles.label}>
+                    {onSelectionChange && !row.group && (
+                      <input
+                        type="checkbox"
+                        aria-label={t('selectRow', { label: row.label })}
+                        checked={selected}
+                        onChange={() =>
+                          onSelectionChange(
+                            selected
+                              ? selectedIds.filter((id) => id !== row.id)
+                              : [...selectedIds, row.id],
+                          )
+                        }
+                      />
                     )}
-                    {preview && (
-                      <span className={styles.gestureDates} role="status">
-                        {t('datePreview')}: {displayDate(preview.start)} –{' '}
-                        {displayDate(preview.end)}
-                      </span>
-                    )}
+                    <div className={styles.labelText}>
+                      {renderRowLabel ? (
+                        renderRowLabel(row)
+                      ) : row.group ? (
+                        <strong title={row.label}>{row.label}</strong>
+                      ) : labelColumns && row.labelValues ? (
+                        <div className={styles.labelColumns}>
+                          {labelColumns.map((column) => (
+                            <span
+                              key={column.id}
+                              title={row.labelValues?.[column.id]}
+                            >
+                              {onRowClick && column.id === 'name' ? (
+                                <button
+                                  onClick={(event) => onRowClick(row, event)}
+                                >
+                                  {row.labelValues?.[column.id]}
+                                </button>
+                              ) : (
+                                row.labelValues?.[column.id]
+                              )}
+                            </span>
+                          ))}
+                        </div>
+                      ) : onRowClick ? (
+                        <button
+                          onClick={(event) => onRowClick?.(row, event)}
+                          title={row.label}
+                        >
+                          {row.label}
+                        </button>
+                      ) : (
+                        <span title={row.label}>{row.label}</span>
+                      )}
+                      {preview && (
+                        <span className={styles.gestureDates} role="status">
+                          {t('datePreview')}: {displayDate(preview.start)} –{' '}
+                          {displayDate(preview.end)}
+                        </span>
+                      )}
+                    </div>
                   </div>
-                </div>
+                )}
                 <div
                   className={styles.track}
                   style={{ width }}
@@ -973,6 +994,16 @@ export function Timeline({
                         width: previewRight - previewLeft,
                       }}
                     />
+                  )}
+                  {preview && !showLabels && (
+                    <span
+                      className={`${styles.gestureDates} ${styles.trackGestureDates}`}
+                      role="status"
+                      style={{ left: previewRight + 4 }}
+                    >
+                      {t('datePreview')}: {displayDate(preview.start)} –{' '}
+                      {displayDate(preview.end)}
+                    </span>
                   )}
                   {milestones
                     .filter(

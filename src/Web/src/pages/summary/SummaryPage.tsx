@@ -7,11 +7,14 @@ import {
   usePreferences,
   useSavePreferences,
   useSession,
+  type Alert,
   type Preferences,
   type Wbs,
 } from '../../shared/api'
 import { useTranslation } from '../../shared/i18n'
 import { useDisplayPreferences } from '../../shared/hooks'
+import { toDateOnly } from '../../shared/lib/dateOnly'
+import { processDelayDays } from '../../shared/lib/processDelay'
 import {
   Button,
   Card,
@@ -164,6 +167,14 @@ export default function SummaryPage() {
       alert.status !== 'resolved' &&
       preferences.data!.summaryAlerts.includes(alert.type),
   )
+  const processById = new Map(
+    (processes.data?.items ?? []).map((process) => [process.id, process]),
+  )
+  const today = toDateOnly(new Date(), display.timeZone)
+  const alertLink = (alert: Alert) =>
+    alert.processId
+      ? `${base}/processes/${encodeURIComponent(alert.processId)}`
+      : `/alerts?projectId=${encodeURIComponent(project.id)}&selected=${encodeURIComponent(alert.id)}`
   const metricOptions = summary.data.metrics.filter(
     (metric) =>
       metric.id !== 'remaining-effort' ||
@@ -325,25 +336,78 @@ export default function SummaryPage() {
       >
         {!warningsCollapsed &&
           (visibleWarnings.length ? (
-            <ul className={styles.warnings}>
-              {visibleWarnings.map((alert) => (
-                <li key={alert.id}>
-                  <StatusBadge
-                    status={alert.severity}
-                    label={t(`alertTypes.${alert.type}`)}
-                  />
-                  <Link
-                    to={
-                      alert.processId
-                        ? `${base}/processes/${encodeURIComponent(alert.processId)}`
-                        : `/alerts?projectId=${encodeURIComponent(project.id)}&selected=${encodeURIComponent(alert.id)}`
+            <DataTable
+              rows={visibleWarnings}
+              rowKey={(alert) => alert.id}
+              caption={t('warnings')}
+              columns={[
+                {
+                  key: 'type',
+                  label: t('alertType'),
+                  kind: 'status',
+                  render: (alert) => (
+                    <StatusBadge
+                      status={alert.severity}
+                      label={t(`alertTypes.${alert.type}`)}
+                    />
+                  ),
+                },
+                {
+                  key: 'process',
+                  label: t('process'),
+                  kind: 'name',
+                  render: (alert) => {
+                    const process = alert.processId
+                      ? processById.get(alert.processId)
+                      : undefined
+                    if (!alert.processId) {
+                      const name =
+                        alert.names[locale] || alert.names.ja || alert.message
+                      return (
+                        <Link
+                          to={alertLink(alert)}
+                          aria-label={`${t('projectLevel')} ${name}`}
+                        >
+                          {t('projectLevel')}
+                        </Link>
+                      )
                     }
-                  >
-                    {alert.names[locale] || alert.names.ja || alert.message}
-                  </Link>
-                </li>
-              ))}
-            </ul>
+                    return (
+                      <Link to={alertLink(alert)}>
+                        {process
+                          ? `${process.code} ${process.names[locale] || process.names.ja}`
+                          : alert.processId}
+                      </Link>
+                    )
+                  },
+                },
+                {
+                  key: 'endDate',
+                  label: t('plannedEnd'),
+                  kind: 'date',
+                  render: (alert) => {
+                    const process = alert.processId
+                      ? processById.get(alert.processId)
+                      : undefined
+                    return process ? display.formatDate(process.endDate) : '—'
+                  },
+                },
+                {
+                  key: 'delay',
+                  label: t('delayDays'),
+                  kind: 'number',
+                  render: (alert) => {
+                    const process = alert.processId
+                      ? processById.get(alert.processId)
+                      : undefined
+                    const days = process
+                      ? processDelayDays(process, today)
+                      : null
+                    return days === null ? '—' : t('days', { count: days })
+                  },
+                },
+              ]}
+            />
           ) : (
             <EmptyState title={t('none')} />
           ))}

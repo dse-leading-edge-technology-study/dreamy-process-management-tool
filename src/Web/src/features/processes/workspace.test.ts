@@ -4,6 +4,7 @@ import {
   workspaceReducer,
   shiftDate,
   getVisibleTree,
+  getProcessDepths,
   validateDates,
   readSearchFilters,
   resolveBarColor,
@@ -95,5 +96,28 @@ describe('process workspace state', () => {
     expect(resolveBarColor(colors)).toBe('row')
     expect(resolveBarColor({ ...colors, row: null })).toBe('condition')
     expect(resolveBarColor({ type: 'type' })).toBe('type')
+  })
+})
+
+describe('process depths', () => {
+  it('indents each generation of loaded rows one level deeper', () => {
+    const depths = getProcessDepths([
+      { id: 'grandchild', parentId: 'child' },
+      { id: 'child', parentId: 'parent' },
+      { id: 'parent', parentId: null },
+      { id: 'sibling', parentId: 'parent' },
+      { id: 'orphan', parentId: 'not-loaded' },
+      { id: 'loop-a', parentId: 'loop-b' },
+      { id: 'loop-b', parentId: 'loop-a' },
+    ])
+    expect(Object.fromEntries(depths)).toEqual({
+      parent: 0,
+      child: 1,
+      sibling: 1,
+      grandchild: 2,
+      orphan: 0,
+      'loop-a': 1,
+      'loop-b': 0,
+    })
   })
 })
