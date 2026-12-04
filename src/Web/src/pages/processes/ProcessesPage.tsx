@@ -1042,9 +1042,13 @@ export default function ProcessesPage() {
         display,
       )}`
     if (settings.aggregate === 'effort')
-      return [...summary.effort]
-        .map(([unit, effort]) => ` · ${display.formatNumber(effort)} ${unit}`)
-        .join('')
+      return summary.effort.size
+        ? [...summary.effort]
+            .map(
+              ([unit, effort]) => ` · ${display.formatNumber(effort)} ${unit}`,
+            )
+            .join('')
+        : ' · —'
     return ''
   }
   // Side by side (unless stacked on narrow screens), the list already shows each row, so the Gantt shows bars only and both panes share one row grid.

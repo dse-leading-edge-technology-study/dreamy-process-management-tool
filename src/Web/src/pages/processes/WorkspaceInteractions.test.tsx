@@ -748,6 +748,44 @@ describe('workspace display and scheduling interactions', () => {
     ).toHaveValue(220)
   })
 
+  it('shows a dash for effort in a group that contains only parents', async () => {
+    const records = (await api.list('processes', { projectId: 'project-1' }))
+      .items
+    const parent = records.find((row) => row.id === 'process-1-1')!
+    expect(parent.aggregated).toBe(true)
+    expect(records.every((row) => row.typeCode)).toBe(true)
+    // Only the parent lacks a process type, so its group has no leaves.
+    await api.update('processes', parent.id, {
+      version: parent.version,
+      typeCode: '',
+    })
+    const preferences = await api.getPreferences()
+    await api.savePreferences({
+      ...preferences,
+      views: [
+        ...preferences.views,
+        {
+          id: 'parent-only-view',
+          name: 'Parent only',
+          resource: 'processes',
+          mode: 'list',
+          filters: { projectId: 'project-1' },
+          columns: ['effort'],
+          groupBy: 'typeCode',
+          aggregate: 'effort',
+          sorts: [],
+          expandedIds: [],
+        },
+      ],
+    })
+    setup()
+    await screen.findByRole('button', { name: parent.code })
+    await choose('Saved views', 'Parent only')
+    expect(
+      await screen.findByText(`${i18n.t('processes:none')} · —`),
+    ).toBeVisible()
+  })
+
   it.each([
     ['status', 'count'],
     ['typeCode', 'progress'],
