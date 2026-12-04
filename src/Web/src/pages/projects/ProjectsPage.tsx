@@ -17,7 +17,8 @@ import {
   EmptyState,
   ErrorState,
   Field,
-  PageHeader,
+  FilterBar,
+  ListPageHeader,
   SelectField,
   StatusBadge,
   Toolbar,
@@ -204,21 +205,33 @@ export default function ProjectsPage() {
   }
   return (
     <>
-      <PageHeader
+      <ListPageHeader
         title={t('common:projects')}
+        onSubmit={(event) => {
+          event.preventDefault()
+        }}
+        onRefresh={() => {
+          void projects.refetch()
+          void metadata.refetch()
+        }}
+        summary={
+          projects.data && (
+            <>
+              <span>{t('count', { count: visible.length })}</span>
+              {' ・ '}
+              <span>{t('selection', { count: selectedIds.length })}</span>
+            </>
+          )
+        }
         actions={
           <>
             <Button
-              disabled={!metadata.data?.canCreate}
-              disabledReason={t(
-                `common:disabledReasons.${metadata.data ? 'permission' : 'loading'}`,
-              )}
-              onClick={() => setEditor({})}
+              aria-expanded={showColumns}
+              onClick={() => setShowColumns(!showColumns)}
             >
-              {t('addProject')}
+              {t('columns')}
             </Button>
             <Button
-              variant="primary"
               pending={opening}
               disabled={selectedIds.length === 0}
               disabledReason={t('common:disabledReasons.project')}
@@ -228,13 +241,26 @@ export default function ProjectsPage() {
             </Button>
           </>
         }
-      >
-        <form
-          onSubmit={(event) => {
-            event.preventDefault()
-          }}
-        >
-          <Toolbar>
+        primaryAction={
+          <Button
+            variant="primary"
+            disabled={!metadata.data?.canCreate}
+            disabledReason={t(
+              `common:disabledReasons.${metadata.data ? 'permission' : 'loading'}`,
+            )}
+            onClick={() => setEditor({})}
+          >
+            {t('addProject')}
+          </Button>
+        }
+        filters={
+          <FilterBar
+            active={Boolean(search || status)}
+            onClear={() => {
+              setSearch('')
+              setStatus('')
+            }}
+          >
             <Field
               label={t('searchName')}
               value={search}
@@ -253,26 +279,9 @@ export default function ProjectsPage() {
                 ),
               ]}
             />
-            <Button
-              variant="ghost"
-              onClick={() => {
-                setSearch('')
-                setStatus('')
-              }}
-            >
-              {t('reset')}
-            </Button>
-            <Button
-              aria-expanded={showColumns}
-              onClick={() => setShowColumns(!showColumns)}
-            >
-              {t('columns')}
-            </Button>
-            <span aria-live="polite">
-              {t('selection', { count: selectedIds.length })}
-            </span>
-          </Toolbar>
-        </form>
+          </FilterBar>
+        }
+      >
         {showColumns && (
           <Toolbar aria-label={t('columns')}>
             {optional.map((key) => (
@@ -297,7 +306,7 @@ export default function ProjectsPage() {
             ))}
           </Toolbar>
         )}
-      </PageHeader>
+      </ListPageHeader>
       {target &&
         ['overview', 'wbs', 'processes', 'capacity'].includes(target) && (
           <p role="status" className={styles.targetHint}>

@@ -4,10 +4,6 @@
   gap: 12px;
   align-items: end;
 }
-.form {
-  display: grid;
-  gap: 16px;
-}
 .time {
   white-space: nowrap;
   font-variant-numeric: tabular-nums;

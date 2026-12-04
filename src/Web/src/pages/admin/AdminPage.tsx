@@ -16,10 +16,10 @@ import {
   DataTable,
   ErrorState,
   MoreMenu,
-  PageHeader,
+  FilterBar,
+  ListPageHeader,
   SelectField,
   StatusBadge,
-  Toolbar,
 } from '../../shared/ui'
 import { MasterEditor } from '../../features/admin/MasterEditor'
 import { TerminologySettings } from '../../features/admin/TerminologySettings'
@@ -95,56 +95,55 @@ export default function AdminPage() {
   if (!allowed) return <ErrorState title={t('unauthorized')} />
   return (
     <div className={styles.page}>
-      <PageHeader
+      <ListPageHeader
         title={t('title')}
+        onRefresh={() => void collection.refetch()}
         actions={
-          <>
-            <Button onClick={() => setTerminologyOpen(true)}>
-              {t('terminology.title')}
-            </Button>
-            <Button
-              variant="primary"
-              disabled={!selected || !canCreate}
-              disabledReason={t(
-                `common:disabledReasons.${!selected ? 'master' : 'permission'}`,
-              )}
-              onClick={() => setEditing(null)}
-            >
-              {t('create')}
-            </Button>
-          </>
-        }
-      >
-        <Toolbar>
-          <SelectField
-            native
-            label={t('category')}
-            value={selected?.kind ?? ''}
-            required
-            data-control="admin.I01"
-            options={readable.map((definition) => ({
-              value: definition.kind,
-              label: definition.names[locale] || definition.names.ja,
-            }))}
-            onChange={(value) => {
-              setParams((previous) => {
-                const next = new URLSearchParams(previous)
-                next.set('kind', value)
-                return next
-              })
-              setCursor(undefined)
-            }}
-          />
-          <CheckboxField
-            label={t('showDeleted')}
-            checked={deleted}
-            onChange={setDeleted}
-          />
-          <Button onClick={() => void collection.refetch()}>
-            {t('refresh')}
+          <Button onClick={() => setTerminologyOpen(true)}>
+            {t('terminology.title')}
           </Button>
-        </Toolbar>
-      </PageHeader>
+        }
+        primaryAction={
+          <Button
+            variant="primary"
+            disabled={!selected || !canCreate}
+            disabledReason={t(
+              `common:disabledReasons.${!selected ? 'master' : 'permission'}`,
+            )}
+            onClick={() => setEditing(null)}
+          >
+            {t('create')}
+          </Button>
+        }
+        filters={
+          <FilterBar>
+            <SelectField
+              native
+              label={t('category')}
+              value={selected?.kind ?? ''}
+              required
+              data-control="admin.I01"
+              options={readable.map((definition) => ({
+                value: definition.kind,
+                label: definition.names[locale] || definition.names.ja,
+              }))}
+              onChange={(value) => {
+                setParams((previous) => {
+                  const next = new URLSearchParams(previous)
+                  next.set('kind', value)
+                  return next
+                })
+                setCursor(undefined)
+              }}
+            />
+            <CheckboxField
+              label={t('showDeleted')}
+              checked={deleted}
+              onChange={setDeleted}
+            />
+          </FilterBar>
+        }
+      />
       {collection.isPending ? (
         <p role="status">{t('loading')}</p>
       ) : collection.isError ? (

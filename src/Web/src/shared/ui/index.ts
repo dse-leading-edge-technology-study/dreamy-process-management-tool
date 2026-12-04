@@ -32,6 +32,8 @@ export type {
   StateProps,
   CardProps,
 } from './Primitives'
+export { ListPageHeader, FilterBar } from './ListPageHeader'
+export type { ListPageHeaderProps, FilterBarProps } from './ListPageHeader'
 export { Timeline } from './Timeline'
 export { timelineHeaderHeight } from './timelineAxis'
 export type { WeekLabelMode } from './timelineAxis'

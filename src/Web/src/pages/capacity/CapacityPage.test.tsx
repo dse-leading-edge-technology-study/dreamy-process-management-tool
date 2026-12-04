@@ -196,4 +196,127 @@ describe('CapacityPage', () => {
       }
     },
   )
+  it('shows rounded ratios without percent signs and details in an accessible tooltip', async () => {
+    const api = {
+      getCapacity: vi.fn().mockResolvedValue({
+        calculatedAt: '2026-11-26T00:00:00Z',
+        policy: {
+          warningThreshold: 90,
+          overloadThreshold: 100,
+          weekStartsOn: 0,
+        },
+        items: [
+          {
+            resourceId: 'r1',
+            date: '2026-11-26',
+            capacity: 3,
+            demand: 10,
+            remaining: -7,
+            unit: 'h',
+            processIds: [],
+          },
+          {
+            resourceId: 'r1',
+            date: '2026-11-27',
+            capacity: 3,
+            demand: 1,
+            remaining: 2,
+            unit: 'h',
+            processIds: [],
+          },
+          {
+            resourceId: 'r1',
+            date: '2026-11-28',
+            capacity: 1,
+            demand: 1000,
+            remaining: -999,
+            unit: 'h',
+            processIds: [],
+          },
+        ],
+      }),
+      get: vi.fn().mockResolvedValue({
+        id: 'project',
+        startDate: '2026-11-26',
+        endDate: '2026-11-28',
+      }),
+      getSession: vi.fn().mockResolvedValue({
+        authenticated: true,
+        user: { roles: ['employee'] },
+      }),
+      getPreferences: vi.fn().mockResolvedValue({ timeZone: 'Asia/Tokyo' }),
+      list: vi.fn(async (resource: string) => ({
+        items:
+          resource === 'resources'
+            ? [
+                {
+                  id: 'r1',
+                  parentId: null,
+                  name: 'Design',
+                  names: { ja: '設計', en: 'Design' },
+                  unit: 'h',
+                },
+              ]
+            : [],
+      })),
+    } as unknown as WorkspaceApi
+    render(
+      <MemoryRouter initialEntries={['/projects/project/capacity']}>
+        <QueryClientProvider
+          client={
+            new QueryClient({ defaultOptions: { queries: { retry: false } } })
+          }
+        >
+          <ApiProvider api={api}>
+            <Routes>
+              <Route path="/projects/:id/capacity" element={<CapacityPage />} />
+            </Routes>
+          </ApiProvider>
+        </QueryClientProvider>
+      </MemoryRouter>,
+    )
+    const overload = await screen.findByRole('button', {
+      name: /設計.*333\.33%.*過負荷/,
+    })
+    expect(overload).toHaveTextContent(/^333$/)
+    expect(
+      screen.getByRole('button', { name: /設計.*33\.33%.*通常/ }),
+    ).toHaveTextContent(/^33$/)
+    expect(
+      screen.getByRole('button', { name: /設計.*100,000%/ }),
+    ).toHaveTextContent(/^9999\+$/)
+    expect(screen.getByText('マスの数値は負荷率（%）')).toBeVisible()
+    expect(overload).not.toHaveAttribute('title')
+
+    const user = userEvent.setup()
+    await user.hover(overload)
+    const tooltip = screen.getByRole('tooltip')
+    expect(overload).toHaveAttribute('aria-describedby', tooltip.id)
+    expect(tooltip).toHaveTextContent('負荷率: 333.33%')
+    expect(tooltip).toHaveTextContent('需要工数: 10')
+    expect(tooltip).toHaveTextContent('有効工数: 3')
+    expect(tooltip).toHaveTextContent('状態: 過負荷')
+    await user.hover(tooltip)
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    expect(screen.getByRole('tooltip')).toBe(tooltip)
+    await user.unhover(tooltip)
+    await waitFor(() =>
+      expect(screen.queryByRole('tooltip')).not.toBeInTheDocument(),
+    )
+
+    act(() => overload.focus())
+    expect(screen.getByRole('tooltip')).toHaveTextContent('負荷率: 333.33%')
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+
+    await user.hover(overload)
+    expect(screen.getByRole('tooltip')).toBeInTheDocument()
+    await user.click(overload)
+    expect(
+      await screen.findByRole('dialog', { name: '寄与工程' }),
+    ).toBeVisible()
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+    act(() => overload.focus())
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+  })
 })
