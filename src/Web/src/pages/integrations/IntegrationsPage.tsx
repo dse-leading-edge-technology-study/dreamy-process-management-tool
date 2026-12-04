@@ -15,9 +15,9 @@ import {
   DataTable,
   ErrorState,
   MoreMenu,
-  PageHeader,
+  FilterBar,
+  ListPageHeader,
   StatusBadge,
-  Toolbar,
 } from '../../shared/ui'
 import { IntegrationEditor } from '../../features/integrations/IntegrationEditor'
 import styles from '../../features/integrations/integrations.module.css'
@@ -62,25 +62,24 @@ export default function IntegrationsPage() {
     return <ErrorState title={t('unauthorized')} />
   return (
     <div className={styles.page}>
-      <PageHeader
+      <ListPageHeader
         title={t('title')}
-        actions={
+        onRefresh={() => void collection.refetch()}
+        primaryAction={
           <Button variant="primary" onClick={() => setEditing(null)}>
             {t('create')}
           </Button>
         }
-      >
-        <Toolbar>
-          <CheckboxField
-            label={t('showDeleted')}
-            checked={deleted}
-            onChange={setDeleted}
-          />
-          <Button onClick={() => void collection.refetch()}>
-            {t('refresh')}
-          </Button>
-        </Toolbar>
-      </PageHeader>
+        filters={
+          <FilterBar>
+            <CheckboxField
+              label={t('showDeleted')}
+              checked={deleted}
+              onChange={setDeleted}
+            />
+          </FilterBar>
+        }
+      />
       {collection.isPending ? (
         <p role="status">{t('loading')}</p>
       ) : collection.isError ? (

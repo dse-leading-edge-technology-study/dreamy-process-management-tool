@@ -16,11 +16,11 @@ import {
   DataTable,
   Dialog,
   ErrorState,
-  PageHeader,
+  FilterBar,
+  ListPageHeader,
   SelectField,
   StatusBadge,
   TextAreaField,
-  Toolbar,
 } from '../../shared/ui'
 import { ProposalDetails } from '../../features/governance/ProposalDetails'
 import { useDisplayPreferences } from '../../shared/hooks'
@@ -233,57 +233,62 @@ export default function ApprovalsPage() {
   }
   return (
     <>
-      <PageHeader
+      <ListPageHeader
         title={t('title')}
-        actions={
-          <Button
-            onClick={() => {
-              void proposals.refetch()
+        onRefresh={() => {
+          void proposals.refetch()
+        }}
+        filters={
+          <FilterBar
+            active={
+              status !== 'pending' || kind !== 'all' || projectId !== 'all'
+            }
+            onClear={() => {
+              const next = new URLSearchParams(params)
+              for (const key of ['status', 'type', 'project', 'cursor'])
+                next.delete(key)
+              setParams(next)
             }}
           >
-            {t('refresh')}
-          </Button>
+            <SelectField
+              label={t('status')}
+              value={status}
+              onChange={(value) => changeFilter('status', value)}
+              options={['pending', 'all', 'approved', 'returned'].map(
+                (value) => ({ value, label: t(value) }),
+              )}
+            />
+            <SelectField
+              label={t('type')}
+              value={kind}
+              onChange={(value) => changeFilter('type', value)}
+              options={[
+                'all',
+                'schedule',
+                'generation',
+                'restore',
+                'master',
+                'actual-release',
+                'draft-promotion',
+              ].map((value) => ({ value, label: t(value) }))}
+            />
+            <SelectField
+              label={t('project')}
+              value={projectId}
+              onChange={(value) => changeFilter('project', value)}
+              options={[
+                { value: 'all', label: t('all') },
+                ...(projects.data?.items ?? []).map((project) => ({
+                  value: project.id,
+                  label:
+                    project.names[i18n.language === 'en' ? 'en' : 'ja'] ||
+                    project.name,
+                })),
+              ]}
+            />
+          </FilterBar>
         }
-      >
-        <Toolbar>
-          <SelectField
-            label={t('status')}
-            value={status}
-            onChange={(value) => changeFilter('status', value)}
-            options={['pending', 'all', 'approved', 'returned'].map(
-              (value) => ({ value, label: t(value) }),
-            )}
-          />
-          <SelectField
-            label={t('type')}
-            value={kind}
-            onChange={(value) => changeFilter('type', value)}
-            options={[
-              'all',
-              'schedule',
-              'generation',
-              'restore',
-              'master',
-              'actual-release',
-              'draft-promotion',
-            ].map((value) => ({ value, label: t(value) }))}
-          />
-          <SelectField
-            label={t('project')}
-            value={projectId}
-            onChange={(value) => changeFilter('project', value)}
-            options={[
-              { value: 'all', label: t('all') },
-              ...(projects.data?.items ?? []).map((project) => ({
-                value: project.id,
-                label:
-                  project.names[i18n.language === 'en' ? 'en' : 'ja'] ||
-                  project.name,
-              })),
-            ]}
-          />
-        </Toolbar>
-      </PageHeader>
+      />
       {proposals.isPending && <p role="status">{t('loading')}</p>}
       {proposals.error && (
         <ErrorState

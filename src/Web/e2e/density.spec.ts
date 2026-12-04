@@ -27,7 +27,7 @@ test('project chrome stays within 120px without a sticky toolbar', async ({
   ).toBeVisible()
   const toolbar = page
     .getByRole('button', { name: '検索・表示設定' })
-    .locator('xpath=ancestor::div[contains(@class, "controls")]')
+    .locator('xpath=ancestor::*[contains(@class, "controls")][1]')
   await page.getByText('表示', { selector: 'summary', exact: true }).click()
   const menu = toolbar.locator('[class*="viewOptions"]')
   await expect(menu).toBeVisible()

@@ -29,7 +29,10 @@ import {
 } from '../shared/api'
 import { useTheme } from '../shared/hooks'
 import { ErrorState, IconButton, SelectField } from '../shared/ui'
-import { ProjectHeaderActionsContext } from '../shared/ui/projectHeaderContext'
+import {
+  AppHeaderTitleContext,
+  ProjectHeaderActionsContext,
+} from '../shared/ui/projectHeaderContext'
 import styles from './layout.module.css'
 
 const navigation = [
@@ -219,6 +222,8 @@ export function AppLayout({
   const [projectActions, setProjectActions] = useState<HTMLDivElement | null>(
     null,
   )
+  const [titleSlot, setTitleSlot] = useState<HTMLDivElement | null>(null)
+  const titleInHeader = !projectId || location.pathname === '/jobs'
   const compactProjectHeader =
     Boolean(projectId) &&
     location.pathname !== '/jobs' &&
@@ -242,6 +247,7 @@ export function AppLayout({
           </span>
           <span>Process Workspace</span>
         </div>
+        <div className={styles.pageTitle} ref={setTitleSlot} />
         <div className={styles.account}>
           <span
             className={styles.avatar}
@@ -293,11 +299,15 @@ export function AppLayout({
           />
         )}
         <main id="main-content" className={styles.main} tabIndex={-1}>
-          <ProjectHeaderActionsContext.Provider
-            value={compactProjectHeader ? projectActions : null}
+          <AppHeaderTitleContext.Provider
+            value={titleInHeader ? titleSlot : null}
           >
-            <Outlet key={params.id ?? params.projectId ?? 'workspace'} />
-          </ProjectHeaderActionsContext.Provider>
+            <ProjectHeaderActionsContext.Provider
+              value={compactProjectHeader ? projectActions : null}
+            >
+              <Outlet key={params.id ?? params.projectId ?? 'workspace'} />
+            </ProjectHeaderActionsContext.Provider>
+          </AppHeaderTitleContext.Provider>
         </main>
       </div>
     </div>
