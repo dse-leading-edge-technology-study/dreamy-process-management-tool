@@ -519,6 +519,12 @@ export function masterDefinitions(
         'floor',
         'ceil',
       ]),
+      select(
+        'missingEffort',
+        '工数未設定の末端工程',
+        'Leaf processes without effort',
+        ['exclude', 'zero'],
+      ),
     ],
     'version-policy': [
       field(

@@ -1,4 +1,4 @@
-import type { ListFilters, SearchCondition } from '../../shared/api'
+import type { ListFilters, Process, SearchCondition } from '../../shared/api'
 import { addDays, dateOnly } from '../../shared/lib/dateOnly'
 
 export function isBaselineCondition({ field }: SearchCondition) {
@@ -189,4 +189,24 @@ export function getProcessDepths(
       depths.set(chain[index], depth++)
   }
   return depths
+}
+
+/**
+ * Summarizes a group heading from leaf processes only (FNC-002 BR-007).
+ * Parents are excluded because their progress and effort are rolled up from
+ * their children, so counting both would double count the same work.
+ */
+export function summarizeGroup(
+  rows: readonly Pick<Process, 'progress' | 'effort' | 'unit' | 'aggregated'>[],
+): { progress: number | null; effort: Map<string, number> } {
+  const leaves = rows.filter((row) => !row.aggregated)
+  const effort = new Map<string, number>()
+  for (const row of leaves)
+    effort.set(row.unit, (effort.get(row.unit) ?? 0) + (row.effort ?? 0))
+  return {
+    progress: leaves.length
+      ? leaves.reduce((sum, row) => sum + row.progress, 0) / leaves.length
+      : null,
+    effort,
+  }
 }

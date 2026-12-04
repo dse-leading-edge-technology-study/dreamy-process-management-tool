@@ -198,7 +198,7 @@ describe('my work tabs and access', () => {
         item.status !== 'completed' &&
         item.assigneeIds.includes(session.user!.id),
     )
-    const target = mine[0]
+    const target = mine.find((item) => !item.aggregated)!
     expect(
       await screen.findByRole('columnheader', { name: '予定完了日' }),
     ).toBeVisible()
@@ -213,6 +213,56 @@ describe('my work tabs and access', () => {
     await waitFor(async () =>
       expect((await api.get('processes', target.id)).progress).toBe(88),
     )
+  })
+  it('shows unset aggregated progress as a dash and formats progress', async () => {
+    const api = setup()
+    const session = await api.getSession()
+    const mine = (await api.list('processes', { limit: 10000 })).items.filter(
+      (item) =>
+        item.projectId === 'project-1' &&
+        item.status !== 'completed' &&
+        item.assigneeIds.includes(session.user!.id),
+    )
+    const parent = mine.find((item) => item.progressUnset)!
+    expect(parent).toBeDefined()
+    const row = (
+      await screen.findByRole('button', { name: parent.names.ja })
+    ).closest('tr')!
+    expect(within(row).getByText('—')).toBeVisible()
+    expect(within(row).queryByText(`${parent.progress}%`)).toBeNull()
+  })
+  it('opens aggregated parents read-only without progress errors', async () => {
+    const api = createStubApi({
+      databaseName: crypto.randomUUID(),
+      scenario: { projectIds: ['project-1'] },
+    })
+    const session = await api.getSession()
+    const all = (await api.list('processes', { limit: 10000 })).items
+    const parent = all.find(
+      (item) =>
+        item.projectId === 'project-1' &&
+        item.status !== 'completed' &&
+        item.progressUnset &&
+        item.assigneeIds.includes(session.user!.id),
+    )!
+    const children = all.filter((item) => item.parentId === parent.id)
+    for (const [index, child] of children.entries())
+      await api.update('processes', child.id, {
+        version: child.version,
+        effort: index ? 2 : 1,
+        progress: index ? 0 : 100,
+      })
+    const rolled = await api.get('processes', parent.id)
+    expect(rolled.progressUnset).toBeUndefined()
+    expect(Number.isInteger(rolled.progress)).toBe(false)
+    setup(api)
+    await userEvent.click(
+      await screen.findByRole('button', { name: parent.names.ja }),
+    )
+    const input = await screen.findByLabelText('進捗率（%）')
+    expect(input).toBeDisabled()
+    expect(input).toHaveValue(rolled.progress)
+    expect(screen.queryByText('0〜100 の整数で入力してください')).toBeNull()
   })
   async function openFirstProcess() {
     const api = setup()

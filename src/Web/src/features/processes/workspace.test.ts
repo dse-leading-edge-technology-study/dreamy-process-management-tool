@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  summarizeGroup,
   initialWorkspace,
   workspaceReducer,
   shiftDate,
@@ -119,5 +120,27 @@ describe('process depths', () => {
       'loop-a': 1,
       'loop-b': 0,
     })
+  })
+})
+
+describe('group heading aggregates', () => {
+  it('uses leaf rows only so parents and their children are not double counted', () => {
+    const summary = summarizeGroup([
+      { progress: 0, effort: 30, unit: 'h', aggregated: true },
+      { progress: 0, effort: null, unit: 'h', aggregated: true },
+      { progress: 100, effort: 10, unit: 'h' },
+      { progress: 50, effort: 20, unit: 'h' },
+      { progress: 0, effort: null, unit: 'd' },
+    ])
+    expect(summary.progress).toBe(50)
+    expect([...summary.effort]).toEqual([
+      ['h', 30],
+      ['d', 0],
+    ])
+  })
+  it('leaves progress unset when a group contains only parents', () => {
+    expect(
+      summarizeGroup([{ progress: 0, effort: 8, unit: 'h', aggregated: true }]),
+    ).toEqual({ progress: null, effort: new Map() })
   })
 })
