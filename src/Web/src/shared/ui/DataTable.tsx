@@ -43,6 +43,27 @@ export interface DataTableProps<T> {
   rowHeight?: number
   onScrollChange?: (position: { scrollLeft: number; scrollTop: number }) => void
 }
+
+function isClipped(element: HTMLElement) {
+  return (
+    element.scrollWidth > element.clientWidth ||
+    element.scrollHeight > element.clientHeight
+  )
+}
+
+function hasFocusableContent(cell: HTMLElement) {
+  const selector =
+    'a[href], area[href], button, input, select, textarea, [tabindex], [contenteditable="true"]'
+  return [...cell.querySelectorAll<HTMLElement>(selector)].some(
+    (element) =>
+      element.tabIndex >= 0 &&
+      !element.matches(':disabled') &&
+      !element.closest('[hidden], [inert], [aria-hidden="true"]') &&
+      element.getClientRects().length > 0 &&
+      getComputedStyle(element).visibility !== 'hidden',
+  )
+}
+
 export function DataTable<T>({
   columns,
   rows,
@@ -76,11 +97,7 @@ export function DataTable<T>({
     target: HTMLElement
   } | null>(null)
   function showTooltip(target: HTMLElement, rowId: RowId, key: string) {
-    if (
-      target.scrollWidth <= target.clientWidth &&
-      target.scrollHeight <= target.clientHeight
-    )
-      return
+    if (!isClipped(target)) return
     const rect = target.getBoundingClientRect()
     const above = rect.bottom + 120 > window.innerHeight
     setTooltip({
@@ -111,6 +128,67 @@ export function DataTable<T>({
     if (scrollTop !== undefined && element.scrollTop !== scrollTop)
       element.scrollTop = scrollTop
   }, [scrollLeft, scrollTop])
+  useEffect(() => {
+    const table = container.current?.querySelector('table')
+    if (!table) return
+    const observed = new Set<HTMLTableCellElement>()
+    let frame: number | undefined
+    const refresh = () => {
+      frame = undefined
+      const cells = new Set(
+        table.querySelectorAll<HTMLTableCellElement>(
+          'tbody td[data-kind="code"]',
+        ),
+      )
+      for (const cell of observed) {
+        if (!cells.has(cell)) {
+          resize.unobserve(cell)
+          observed.delete(cell)
+        }
+      }
+      for (const cell of cells) {
+        if (!observed.has(cell)) {
+          resize.observe(cell)
+          observed.add(cell)
+        }
+        const needsTabStop = isClipped(cell) && !hasFocusableContent(cell)
+        if (needsTabStop && cell.getAttribute('tabindex') !== '0')
+          cell.setAttribute('tabindex', '0')
+        else if (!needsTabStop && cell.hasAttribute('tabindex'))
+          cell.removeAttribute('tabindex')
+      }
+    }
+    const schedule = () => {
+      if (frame === undefined) frame = requestAnimationFrame(refresh)
+    }
+    const resize = new ResizeObserver(schedule)
+    const mutation = new MutationObserver(schedule)
+    mutation.observe(table, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+      attributes: true,
+      attributeFilter: [
+        'tabindex',
+        'disabled',
+        'hidden',
+        'inert',
+        'aria-hidden',
+        'href',
+        'style',
+        'class',
+        'contenteditable',
+      ],
+    })
+    document.fonts?.addEventListener('loadingdone', schedule)
+    refresh()
+    return () => {
+      if (frame !== undefined) cancelAnimationFrame(frame)
+      resize.disconnect()
+      mutation.disconnect()
+      document.fonts?.removeEventListener('loadingdone', schedule)
+    }
+  }, [])
   const [sort, setSort] = useState<{
     key: string
     direction: 'ascending' | 'descending'
@@ -289,7 +367,6 @@ export function DataTable<T>({
                   <td
                     key={item.key}
                     data-kind={item.kind}
-                    tabIndex={item.kind === 'code' ? 0 : undefined}
                     aria-describedby={
                       tooltip?.rowId === id && tooltip.key === item.key
                         ? tooltipId

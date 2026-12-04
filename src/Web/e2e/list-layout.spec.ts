@@ -241,6 +241,7 @@ test('limits long code columns and exposes the full value on hover and focus', a
   await page.goto('/jobs')
   const cell = page.locator('main tbody td[data-kind="code"]').first()
   await expect(cell).toBeVisible()
+  await expect(cell).not.toHaveAttribute('tabindex', '0')
   const value = 'long-file-name-'.repeat(12) + '.xlsx'
   const dimensions = await cell.evaluate((element, text) => {
     element.textContent = text
@@ -253,6 +254,15 @@ test('limits long code columns and exposes the full value on hover and focus', a
   expect(dimensions.width).toBeLessThanOrEqual(200)
   expect(dimensions.contentWidth).toBeGreaterThan(dimensions.width)
   expect(dimensions.overflow).toBe('hidden')
+  await expect(cell).toHaveAttribute('tabindex', '0')
+  await cell.evaluate((element) => {
+    element.style.minWidth = '2500px'
+  })
+  await expect(cell).not.toHaveAttribute('tabindex', '0')
+  await cell.evaluate((element) => {
+    element.style.minWidth = ''
+  })
+  await expect(cell).toHaveAttribute('tabindex', '0')
   await cell.hover()
   await expect(page.getByRole('tooltip')).toHaveText(value)
   await page.mouse.move(0, 0)
@@ -261,6 +271,77 @@ test('limits long code columns and exposes the full value on hover and focus', a
   await expect(page.getByRole('tooltip')).toHaveText(value)
   await page.keyboard.press('Escape')
   await expect(page.getByRole('tooltip')).toHaveCount(0)
+  await cell.evaluate((element) => {
+    element.textContent = 'short.xlsx'
+  })
+  await expect(cell).not.toHaveAttribute('tabindex', '0')
+})
+
+test('only clipped code cells without controls add a keyboard stop', async ({
+  page,
+}) => {
+  await page.goto('/alerts')
+  const cells = page.locator('main tbody td[data-kind="code"]')
+  await expect(cells.first()).toBeVisible()
+  const shortCells = await cells.evaluateAll(
+    (elements) =>
+      elements.filter(
+        (element) =>
+          element.scrollWidth <= element.clientWidth &&
+          element.scrollHeight <= element.clientHeight,
+      ).length,
+  )
+  expect(shortCells).toBeGreaterThan(0)
+  await expect
+    .poll(() =>
+      cells.evaluateAll(
+        (elements) =>
+          elements.filter(
+            (element) =>
+              element.scrollWidth <= element.clientWidth &&
+              element.scrollHeight <= element.clientHeight &&
+              element.tabIndex >= 0,
+          ).length,
+      ),
+    )
+    .toBe(0)
+
+  const cell = cells.filter({ has: page.locator('a') }).first()
+  const link = cell.locator('a')
+  const value = 'long-related-process-'.repeat(20)
+  await link.evaluate((element, text) => {
+    element.textContent = text
+  }, value)
+  await expect
+    .poll(() =>
+      cell.evaluate((element) => element.scrollWidth > element.clientWidth),
+    )
+    .toBe(true)
+  await expect(cell).not.toHaveAttribute('tabindex', '0')
+  await link.focus()
+  await expect(page.getByRole('tooltip')).toHaveText(value)
+
+  await page.goto('/projects/project-1/processes')
+  const buttonCell = page
+    .locator('main tbody td[data-kind="code"]')
+    .filter({ has: page.locator('button') })
+    .first()
+  const button = buttonCell.getByRole('button')
+  await button.evaluate((element, text) => {
+    element.textContent = text
+  }, value)
+  await expect
+    .poll(() =>
+      buttonCell.evaluate(
+        (element) => element.scrollWidth > element.clientWidth,
+      ),
+    )
+    .toBe(true)
+  await expect(buttonCell).not.toHaveAttribute('tabindex', '0')
+  await buttonCell.locator('..').getByRole('checkbox').focus()
+  await page.keyboard.press('Tab')
+  await expect(button).toBeFocused()
+  await expect(page.getByRole('tooltip')).toHaveText(value)
 })
 
 test('confirms before discarding terminology edits from escape or outside click', async ({
