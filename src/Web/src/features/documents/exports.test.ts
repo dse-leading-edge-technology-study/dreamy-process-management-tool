@@ -299,6 +299,44 @@ describe('actual document files', () => {
     expect(values).not.toHaveProperty('missingEffortCount')
     expect(values.milestones).toContain('2026-11-30')
   })
+  it('includes project attributes with localized names and option labels', async () => {
+    const file = await exportSummary(
+      { ...project, attributes: { model: 'mx', units: 3 } },
+      {
+        processes: [],
+        attributes: [
+          {
+            id: 'model',
+            names: { ja: '機種', en: 'Model' },
+            type: 'select',
+            required: false,
+            editable: true,
+            searchable: true,
+            defaultValue: null,
+            options: [{ code: 'mx', names: { ja: 'MX 型', en: 'MX type' } }],
+          },
+          {
+            id: 'units',
+            names: { ja: '台数', en: 'Units' },
+            type: 'number',
+            required: false,
+            editable: true,
+            searchable: true,
+            defaultValue: null,
+          },
+        ],
+      },
+      { locale: 'en', format: 'xlsx' },
+    )
+    const workbook = new ExcelJS.Workbook()
+    await workbook.xlsx.load(await file.blob.arrayBuffer())
+    const rows: unknown[][] = []
+    workbook.getWorksheet('summary')!.eachRow((row) => {
+      rows.push([1, 2, 3].map((cell) => row.getCell(cell).value))
+    })
+    expect(rows).toContainEqual(['attributes.model', 'Model', 'MX type'])
+    expect(rows).toContainEqual(['attributes.units', 'Units', 3])
+  })
   it('exports progress left unset by the policy as blank', async () => {
     const file = await exportProcesses(
       [

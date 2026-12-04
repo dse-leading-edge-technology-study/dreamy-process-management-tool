@@ -24,6 +24,7 @@ import {
   DataTable,
 } from '../../shared/ui'
 import { AttributeDefinitions } from './AttributeDefinitions'
+import { movesPublishedTarget } from './attributeTargets'
 import { CalendarSettings } from './CalendarSettings'
 import {
   TemplateChildrenEditor,
@@ -67,6 +68,12 @@ export function MasterEditor({
   const [names, setNames] = useState(initial?.names ?? { ja: '', en: '' })
   const [description, setDescription] = useState(initial?.description ?? '')
   const [definitions, setDefinitions] = useState(initial?.definitions ?? [])
+  // A published master keeps its live definitions while edits go to the draft.
+  const publishedDefinitions =
+    master?.kind === 'attribute' &&
+    (master.status === 'published' || master.draft)
+      ? (master.definitions ?? [])
+      : []
   const [inputDefinitions, setInputDefinitions] = useState(
     initial?.inputDefinitions ?? [],
   )
@@ -225,10 +232,20 @@ export function MasterEditor({
       [definitions, inputDefinitions].some(
         (fields) =>
           fields.some((field) => !field.id.trim() || !field.names.ja.trim()) ||
-          new Set(fields.map((field) => field.id)).size !== fields.length,
+          new Set(
+            fields.map((field) => `${field.target ?? 'process'}:${field.id}`),
+          ).size !== fields.length,
       )
     ) {
       setError(new Error(t('required')))
+      return
+    }
+    if (
+      definitions.some((field) =>
+        movesPublishedTarget(field, definitions, publishedDefinitions),
+      )
+    ) {
+      setError(new Error(t('attributeTargetLocked')))
       return
     }
     try {
@@ -496,6 +513,8 @@ export function MasterEditor({
             definition.kind === 'attribute') && (
             <AttributeDefinitions
               definitions={definitions}
+              targetSelectable={definition.kind === 'attribute'}
+              publishedDefinitions={publishedDefinitions}
               disabled={locked}
               disabledReason={lockedReason}
               onChange={(value) => {

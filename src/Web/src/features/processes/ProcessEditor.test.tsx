@@ -4,7 +4,7 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ApiProvider } from '../../shared/api'
-import type { Process } from '../../shared/api'
+import type { FieldDefinition, Process } from '../../shared/api'
 import { createStubApi } from '../../shared/api/stub'
 import { i18n, registerNamespace } from '../../shared/i18n'
 import { processDetail } from '../../pages/process-detail/messages'
@@ -119,5 +119,67 @@ describe('process editing dialog', () => {
       ).toBeVisible(),
     )
     expect(screen.getByLabelText(/Process name/)).toHaveValue('Local draft')
+  })
+  it('prefills a new process with the project attribute values copied on creation', async () => {
+    const master = (await api.list('masters', { limit: 1000 })).items.find(
+      (item) => item.kind === 'attribute',
+    )!
+    const definition = (
+      target: FieldDefinition['target'],
+    ): FieldDefinition => ({
+      id: 'model',
+      names: { ja: '型式', en: 'Model' },
+      type: 'text',
+      required: false,
+      editable: true,
+      searchable: true,
+      defaultValue: null,
+      target,
+    })
+    const draft = await api.update('masters', master.id, {
+      version: master.version,
+      definitions: [
+        ...(master.definitions ?? []),
+        definition('project'),
+        definition('process'),
+      ],
+    })
+    const trial = await api.trialMaster(draft.id, draft.version, {})
+    const change = await api.requestMasterPublication({
+      masterId: draft.id,
+      version: draft.version,
+      trialId: trial.id,
+      reason: 'Project attributes',
+      idempotencyKey: crypto.randomUUID(),
+    })
+    await api.decideChange({
+      changeId: change.id,
+      version: change.version,
+      decision: 'approve',
+      reason: 'OK',
+    })
+    const project = await api.get('projects', process.projectId)
+    await api.update('projects', project.id, {
+      version: project.version,
+      attributes: { ...project.attributes, model: 'M-1' },
+    })
+    render(
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <ApiProvider api={api}>
+          <ProcessEditor
+            projectId={process.projectId}
+            onClose={vi.fn()}
+            onSaved={vi.fn()}
+          />
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    await waitFor(() =>
+      expect(screen.getByLabelText('Model')).toHaveValue('M-1'),
+    )
   })
 })

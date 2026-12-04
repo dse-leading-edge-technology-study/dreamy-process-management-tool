@@ -8,6 +8,8 @@ import {
   SelectField,
   Toolbar,
 } from '../../shared/ui'
+import styles from './admin.module.css'
+import { movesPublishedTarget } from './attributeTargets'
 
 export function AttributeDefinitions({
   definitions,
@@ -15,12 +17,17 @@ export function AttributeDefinitions({
   disabled,
   disabledReason,
   title,
+  targetSelectable = false,
+  publishedDefinitions = [],
 }: {
   definitions: FieldDefinition[]
   onChange: (value: FieldDefinition[]) => void
   disabled: boolean
   disabledReason?: string
   title?: string
+  // Attribute masters choose whether each attribute belongs to projects or processes.
+  targetSelectable?: boolean
+  publishedDefinitions?: readonly FieldDefinition[]
 }) {
   const { t } = useTranslation('admin')
   const unavailable = disabledReason ?? t('common:disabledReasons.permission')
@@ -98,6 +105,47 @@ export function AttributeDefinitions({
               {t('removeField')}
             </Button>
           </Toolbar>
+          {targetSelectable && (
+            <SelectField
+              native
+              label={t('attributeTarget')}
+              value={definition.target ?? 'process'}
+              options={(['process', 'project'] as const).map((value) => ({
+                value,
+                label: t(`attributeTargets.${value}`),
+              }))}
+              onChange={(target) =>
+                update(index, {
+                  target: target as NonNullable<FieldDefinition['target']>,
+                  copyToProcess: target === 'project' ? true : undefined,
+                })
+              }
+              aria-describedby={
+                movesPublishedTarget(
+                  definition,
+                  definitions,
+                  publishedDefinitions,
+                )
+                  ? `target-change-${index}`
+                  : undefined
+              }
+              required
+            />
+          )}
+          {targetSelectable &&
+            movesPublishedTarget(
+              definition,
+              definitions,
+              publishedDefinitions,
+            ) && (
+              <p
+                id={`target-change-${index}`}
+                role="alert"
+                className={styles.hint}
+              >
+                {t('attributeTargetLocked')}
+              </p>
+            )}
           <Field
             label={t('fieldKey')}
             value={definition.id}
@@ -288,6 +336,19 @@ export function AttributeDefinitions({
             checked={definition.searchable}
             onChange={(searchable) => update(index, { searchable })}
           />
+          {targetSelectable && definition.target === 'project' && (
+            <div>
+              <CheckboxField
+                label={t('copyToProcess')}
+                checked={definition.copyToProcess !== false}
+                aria-describedby={`copy-to-process-${index}`}
+                onChange={(copyToProcess) => update(index, { copyToProcess })}
+              />
+              <p id={`copy-to-process-${index}`} className={styles.hint}>
+                {t('copyToProcessHint')}
+              </p>
+            </div>
+          )}
           <SelectField
             native
             label={t('fieldActive')}
