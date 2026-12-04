@@ -118,6 +118,39 @@ describe('summary preferences and export', () => {
     )
     expect(downloadJob).toHaveBeenCalledOnce()
   })
+  it('identifies the process, planned end and delay of each alert', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-11-20T03:00:00.000Z'))
+    try {
+      const api = createStubApi({ databaseName: crypto.randomUUID() })
+      clients.push(api)
+      render(
+        <QueryClientProvider client={new QueryClient()}>
+          <ApiProvider api={api}>
+            <MemoryRouter initialEntries={['/projects/project-1']}>
+              <Routes>
+                <Route path="/projects/:id" element={<SummaryPage />} />
+              </Routes>
+            </MemoryRouter>
+          </ApiProvider>
+        </QueryClientProvider>,
+      )
+      const process = await api.get('processes', 'process-1-3')
+      const link = await screen.findByRole('link', {
+        name: `${process.code} ${process.names.ja}`,
+      })
+      expect(link).toHaveAttribute(
+        'href',
+        `/projects/project-1/processes/${process.id}`,
+      )
+      const row = link.closest('tr')!
+      expect(row).toHaveTextContent('納期超過')
+      expect(row).toHaveTextContent('2026-11-13')
+      expect(row).toHaveTextContent('7 日')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
   it('saves indicator visibility without altering alert rules or states', async () => {
     const api = createStubApi({ databaseName: crypto.randomUUID() })
     clients.push(api)

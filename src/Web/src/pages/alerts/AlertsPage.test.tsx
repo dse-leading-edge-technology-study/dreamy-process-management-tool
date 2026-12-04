@@ -356,6 +356,49 @@ describe('alerts controls', () => {
       ),
     )
   })
+  it('shows the project, process code and delay days, and filters by project', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-11-20T03:00:00.000Z'))
+    try {
+      const api = createStubApi({ databaseName: crypto.randomUUID() })
+      clients.push(api)
+      const list = vi.spyOn(api, 'list')
+      render(
+        <QueryClientProvider client={new QueryClient()}>
+          <ApiProvider api={api}>
+            <MemoryRouter>
+              <AlertsPage />
+            </MemoryRouter>
+          </ApiProvider>
+        </QueryClientProvider>,
+      )
+      const process = await api.get('processes', 'process-1-3')
+      const project = await api.get('projects', 'project-1')
+      const row = (
+        await screen.findByRole('link', {
+          name: `${process.code} ${process.names.ja}`,
+        })
+      ).closest('tr')!
+      expect(row).toHaveTextContent(`${project.code} ${project.names.ja}`)
+      expect(row).toHaveTextContent('7 日')
+      const user = userEvent.setup()
+      await user.click(screen.getByRole('button', { name: /案件/ }))
+      await user.click(
+        screen.getByRole('option', {
+          name: `${project.code} ${project.names.ja}`,
+        }),
+      )
+      await waitFor(() =>
+        expect(list).toHaveBeenCalledWith(
+          'alerts',
+          expect.objectContaining({ projectId: project.id }),
+          expect.anything(),
+        ),
+      )
+    } finally {
+      vi.useRealTimers()
+    }
+  })
   it('reloads the selected revision after conflict before saving again', async () => {
     const api = createStubApi({ databaseName: crypto.randomUUID() })
     clients.push(api)

@@ -67,6 +67,7 @@ export function alertFilters(
       value: new Date(startOfZonedDay(to, timeZone, 1) - 1).toISOString(),
     })
   return {
+    projectId: params.get('projectId') || undefined,
     search: params.get('q') ?? '',
     status: params.get('status') || undefined,
     conditions,
