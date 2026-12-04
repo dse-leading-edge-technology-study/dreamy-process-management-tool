@@ -1,12 +1,17 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { Link, MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppLayout } from './AppLayout'
 import { AppProviders } from './AppProviders'
 import { i18n } from '../shared/i18n'
-import { ListPageHeader, PageHeader, SelectField } from '../shared/ui'
+import {
+  ListPageHeader,
+  PageHeader,
+  SelectField,
+  tabClassName,
+} from '../shared/ui'
 
 const { state, user, projectState, refetch } = vi.hoisted(() => ({
   state: { density: 'compact' as 'compact' | 'standard' },
@@ -46,13 +51,6 @@ vi.mock('../shared/api', () => ({
           },
         }
       : undefined,
-  }),
-  useCollectionPages: () => ({
-    refetch,
-    data: [
-      { id: 'p', names: { ja: '東工場', en: 'East factory' } },
-      { id: 'q', names: { ja: '西工場', en: 'West factory' } },
-    ],
   }),
 }))
 describe('workspace shell', () => {
@@ -219,6 +217,10 @@ describe('workspace shell', () => {
       'aria-current',
       'page',
     )
+    for (const link of within(
+      screen.getByRole('navigation', { name: '案件ナビゲーション' }),
+    ).getAllByRole('link'))
+      expect(link).toHaveClass(tabClassName)
     await userEvent.click(screen.getByRole('button', { name: 'メニュー' }))
     expect(screen.getByRole('main')).toHaveTextContent('Task structure')
     expect(screen.getByText('Workspace user')).toBeVisible()
@@ -261,7 +263,7 @@ describe('workspace shell', () => {
       screen.queryByRole('link', { name: '資源負荷' }),
     ).not.toBeInTheDocument()
   })
-  it('keeps a directly opened project selectable when it is missing from the project list', async () => {
+  it('shows the open project name once as text instead of a project switcher', () => {
     render(
       <AppProviders>
         <MemoryRouter initialEntries={['/projects/r/wbs']}>
@@ -274,15 +276,14 @@ describe('workspace shell', () => {
       </AppProviders>,
     )
     const breadcrumb = screen.getByRole('navigation', { name: 'パンくず' })
-    await userEvent.click(
-      within(breadcrumb).getByRole('button', { name: /案件を切り替え/ }),
-    )
-    expect(screen.getByRole('option', { name: '南工場' })).toHaveAttribute(
-      'aria-selected',
-      'true',
-    )
+    const name = within(breadcrumb).getByText('南工場')
+    expect(name.tagName).toBe('STRONG')
+    expect(name).toHaveAttribute('title', '南工場')
+    expect(screen.getAllByText('南工場')).toHaveLength(1)
+    expect(screen.queryByRole('button', { name: /切り替え/ })).toBeNull()
+    expect(screen.queryByRole('combobox')).toBeNull()
   })
-  it('loads project context on direct routes and switches projects without losing the page', async () => {
+  it('loads project context on direct routes and marks the current tab', async () => {
     render(
       <AppProviders>
         <MemoryRouter initialEntries={['/projects/p/gantt']}>
@@ -304,14 +305,9 @@ describe('workspace shell', () => {
     expect(
       screen.queryByRole('link', { name: 'ガント' }),
     ).not.toBeInTheDocument()
-    await userEvent.click(
-      within(breadcrumb).getByRole('button', { name: /案件を切り替え/ }),
-    )
-    await userEvent.click(screen.getByRole('option', { name: '西工場' }))
-    expect(breadcrumb).toHaveTextContent('西工場')
     expect(screen.getByRole('link', { name: 'WBS・簡易計画' })).toHaveAttribute(
       'href',
-      '/projects/q/wbs',
+      '/projects/p/wbs',
     )
     expect(
       screen.getByRole('heading', { name: '工程一覧・ガント' }),
@@ -337,15 +333,18 @@ describe('workspace shell', () => {
     ).getByText(label)
     expect(current).toHaveAttribute('aria-current', 'page')
   })
-  it('resets project-scoped page state when switching projects', async () => {
+  it('resets project-scoped page state when moving to another project', async () => {
     function ScopedEditor() {
       const [value, setValue] = useState('')
       return (
-        <input
-          aria-label="Scoped editor"
-          value={value}
-          onChange={(event) => setValue(event.target.value)}
-        />
+        <>
+          <input
+            aria-label="Scoped editor"
+            value={value}
+            onChange={(event) => setValue(event.target.value)}
+          />
+          <Link to="/projects/q/wbs">別の案件</Link>
+        </>
       )
     }
     render(
@@ -363,10 +362,7 @@ describe('workspace shell', () => {
       screen.getByRole('textbox', { name: 'Scoped editor' }),
       'old task',
     )
-    await userEvent.click(
-      screen.getByRole('button', { name: /案件を切り替え/ }),
-    )
-    await userEvent.click(screen.getByRole('option', { name: '西工場' }))
+    await userEvent.click(screen.getByRole('link', { name: '別の案件' }))
     expect(
       screen.getByRole('navigation', { name: 'パンくず' }),
     ).toHaveTextContent('西工場')
@@ -388,13 +384,10 @@ describe('workspace shell', () => {
       </AppProviders>,
     )
     expect(screen.queryByText('東工場')).not.toBeInTheDocument()
-    expect(
-      screen.queryByRole('button', { name: /案件を切り替え/ }),
-    ).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: '再試行' }))
-    expect(refetch).toHaveBeenCalledTimes(2)
+    expect(refetch).toHaveBeenCalledTimes(1)
   })
-  it('keeps project context on import/export and updates its query on switching', async () => {
+  it('keeps project context on import/export without a project switcher', async () => {
     render(
       <AppProviders>
         <MemoryRouter initialEntries={['/jobs?projectId=p']}>
@@ -411,14 +404,10 @@ describe('workspace shell', () => {
     expect(
       screen.queryByRole('navigation', { name: '案件ナビゲーション' }),
     ).not.toBeInTheDocument()
-    await userEvent.click(
-      screen.getByRole('button', { name: /案件を切り替え/ }),
-    )
-    await userEvent.click(screen.getByRole('option', { name: '西工場' }))
-    expect(breadcrumb).toHaveTextContent('西工場')
+    expect(screen.queryByRole('button', { name: /切り替え/ })).toBeNull()
     expect(screen.getByRole('link', { name: '取込・出力' })).toHaveAttribute(
       'href',
-      '/jobs?projectId=q',
+      '/jobs?projectId=p',
     )
   })
   it('uses an API photo, recovers from image failure, and provides a person fallback without identity data', () => {

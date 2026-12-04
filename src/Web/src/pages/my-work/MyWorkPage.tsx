@@ -11,12 +11,12 @@ import {
 import { useTranslation } from '../../shared/i18n'
 import { useDisplayPreferences } from '../../shared/hooks'
 import {
-  Button,
   DataTable,
   EmptyState,
   ErrorState,
   PageHeader,
-  Toolbar,
+  Tab,
+  TabList,
 } from '../../shared/ui'
 import { activityDestination, filterActivities } from './model'
 import { namespace } from './messages'
@@ -98,18 +98,15 @@ export default function MyWorkPage() {
   return (
     <>
       <PageHeader title={t('title')}>
-        <Toolbar role="tablist" aria-label={t('title')}>
+        <TabList aria-label={t('title')}>
           {(
             ['processes', 'assigned', 'draft', 'edited', 'viewed'] as const
           ).map((value) => (
-            <Button
+            <Tab
               key={value}
-              role="tab"
               id={`tab-${value}`}
               aria-controls={`panel-${value}`}
-              aria-selected={tab === value}
-              tabIndex={tab === value ? 0 : -1}
-              variant={tab === value ? 'primary' : 'ghost'}
+              selected={tab === value}
               onClick={() => setTab(value)}
               onKeyDown={(event) => {
                 const tabs = [
@@ -138,9 +135,9 @@ export default function MyWorkPage() {
               }}
             >
               {t(value)}
-            </Button>
+            </Tab>
           ))}
-        </Toolbar>
+        </TabList>
       </PageHeader>
       {denied && (
         <ErrorState

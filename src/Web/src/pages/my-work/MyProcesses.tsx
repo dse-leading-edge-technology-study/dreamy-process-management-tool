@@ -13,6 +13,7 @@ import {
   EmptyState,
   ErrorState,
   Field,
+  SegmentedControl,
   Toolbar,
 } from '../../shared/ui'
 import {
@@ -116,17 +117,16 @@ export function MyProcesses({ projects, userId, locale }: Props) {
   if (mine.isError) return <ErrorState onRetry={() => void mine.refetch()} />
   return (
     <>
-      <Toolbar role="group" aria-label={t('filterLabel')}>
-        {filters.map((value) => (
-          <Button
-            key={value}
-            aria-pressed={filter === value}
-            variant={filter === value ? 'primary' : 'ghost'}
-            onClick={() => setFilter(value)}
-          >
-            {t(filterKeys[value])}
-          </Button>
-        ))}
+      <Toolbar>
+        <SegmentedControl
+          label={t('filterLabel')}
+          value={filter}
+          options={filters.map((value) => ({
+            value,
+            label: t(filterKeys[value]),
+          }))}
+          onChange={setFilter}
+        />
       </Toolbar>
       <DataTable
         fill

@@ -1,12 +1,5 @@
 import { useEffect, useState } from 'react'
-import {
-  NavLink,
-  Link,
-  Outlet,
-  useLocation,
-  useNavigate,
-  useParams,
-} from 'react-router-dom'
+import { NavLink, Link, Outlet, useLocation, useParams } from 'react-router-dom'
 import {
   BriefcaseBusiness,
   ListChecks,
@@ -21,14 +14,14 @@ import {
   UserRound,
 } from 'lucide-react'
 import { i18n, useTranslation } from '../shared/i18n'
-import {
-  useSession,
-  usePreferences,
-  useEntity,
-  useCollectionPages,
-} from '../shared/api'
+import { useSession, usePreferences, useEntity } from '../shared/api'
 import { useTheme } from '../shared/hooks'
-import { ErrorState, IconButton, SelectField } from '../shared/ui'
+import {
+  ErrorState,
+  IconButton,
+  tabClassName,
+  tabListClassName,
+} from '../shared/ui'
 import {
   AppHeaderTitleContext,
   ProjectHeaderActionsContext,
@@ -64,9 +57,7 @@ function ProjectNavigation({
 }) {
   const { t, i18n } = useTranslation('common')
   const location = useLocation()
-  const navigate = useNavigate()
   const project = useEntity('projects', projectId)
-  const projects = useCollectionPages('projects', { limit: 10000 })
   const locale = i18n.resolvedLanguage === 'en' ? 'en' : 'ja'
   const base = `/projects/${encodeURIComponent(projectId)}`
   const suffix = location.pathname.startsWith(`${base}/`)
@@ -87,72 +78,34 @@ function ProjectNavigation({
   const name = project.isError
     ? undefined
     : (projectName ?? (project.data?.names[locale] || project.data?.names.ja))
+  const label = name ?? t(project.isError ? 'error' : 'loading')
+  const showTabs = location.pathname !== '/jobs'
   return (
     <div
-      className={`${styles.projectNav} ${actionsRef ? styles.compactProjectNav : ''}`}
+      className={`${styles.projectNav} ${actionsRef ? styles.compactProjectNav : ''} ${showTabs ? '' : styles.breadcrumbOnly}`}
     >
       <nav className={styles.breadcrumb} aria-label={t('breadcrumb')}>
         <Link to="/projects">{t('projects')}</Link>
         <span aria-hidden="true">›</span>
+        <strong className={styles.projectName} title={name}>
+          {label}
+        </strong>
         {!actionsRef && (
           <>
-            <strong className={styles.projectName}>
-              {name ?? t(project.isError ? 'error' : 'loading')}
-            </strong>
             <span aria-hidden="true">›</span>
             <span aria-current="page">{t(currentKey)}</span>
           </>
         )}
-        {project.data &&
-          !project.isError &&
-          projects.data &&
-          !projects.isError && (
-            <SelectField
-              className={styles.projectSelector}
-              label={t('switchProject')}
-              value={projectId}
-              options={(projects.data.some((item) => item.id === projectId)
-                ? projects.data
-                : [project.data, ...projects.data]
-              ).map((item) => ({
-                value: item.id,
-                label: item.names[locale] || item.names.ja,
-              }))}
-              onChange={(id) => {
-                if (id === projectId) return
-                if (location.pathname === '/jobs') {
-                  const search = new URLSearchParams(location.search)
-                  search.set('projectId', id)
-                  search.delete('jobId')
-                  navigate(`/jobs?${search}`)
-                } else {
-                  navigate(
-                    `/projects/${encodeURIComponent(id)}${suffix.startsWith('/processes/') ? '/processes' : suffix}`,
-                  )
-                }
-              }}
-            />
-          )}
-        {actionsRef &&
-          (!project.data ||
-            !projects.data ||
-            project.isError ||
-            projects.isError) && (
-            <span>{name ?? t(project.isError ? 'error' : 'loading')}</span>
-          )}
       </nav>
-      {(project.isError || projects.isError) && (
-        <ErrorState
-          title={t('error')}
-          onRetry={() => {
-            void project.refetch()
-            void projects.refetch()
-          }}
-        />
+      {project.isError && (
+        <ErrorState title={t('error')} onRetry={() => void project.refetch()} />
       )}
-      {location.pathname !== '/jobs' && (
+      {showTabs && (
+        <span className={styles.projectDivider} aria-hidden="true" />
+      )}
+      {showTabs && (
         <nav
-          className={styles.projectLinks}
+          className={`${tabListClassName} ${styles.projectLinks}`}
           aria-label={t('projectNavigation')}
         >
           {projectNavigation.map(([path, key]) => (
@@ -160,9 +113,7 @@ function ProjectNavigation({
               key={key}
               to={`${base}${key === 'processWorkspace' && suffix === '/gantt' ? '/gantt' : path}`}
               end={path === ''}
-              className={({ isActive }) =>
-                `${styles.projectLink} ${isActive ? styles.projectActive : ''}`
-              }
+              className={tabClassName}
             >
               {t(key)}
             </NavLink>
