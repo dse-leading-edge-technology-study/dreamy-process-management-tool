@@ -111,8 +111,9 @@ export default function SummaryPage() {
         collectAll(api, 'wbs', { projectId: id }, controller.signal),
         collectAll(api, 'alerts', { projectId: id }, controller.signal),
       ])
-      const effort = (id: string) =>
-        current.metrics.find((metric) => metric.id === id)?.value ?? null
+      const metric = (id: string) =>
+        current.metrics.find((metric) => metric.id === id)
+      const effort = (id: string) => metric(id)?.value ?? null
       const file = await exportSummary(
         current.project,
         {
@@ -120,6 +121,7 @@ export default function SummaryPage() {
           wbs: currentWbs.items,
           alerts: currentAlerts.items,
           plannedEffort: effort('planned-effort'),
+          missingEffortCount: metric('planned-effort')?.missingCount ?? 0,
           actualEffort: effort('actual-effort'),
           remainingEffort: effort('remaining-effort'),
           attributes: metadata.attributes,
@@ -319,6 +321,11 @@ export default function SummaryPage() {
                     : display.formatNumber(metric.value)}
                   {metric.value !== null && metric.unit && (
                     <small> {metric.unit}</small>
+                  )}
+                  {Boolean(metric.missingCount) && (
+                    <small className={styles.note}>
+                      {t('missingEffort', { count: metric.missingCount })}
+                    </small>
                   )}
                 </dd>
               </div>

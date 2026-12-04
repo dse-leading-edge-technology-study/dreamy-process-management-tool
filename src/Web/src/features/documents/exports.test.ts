@@ -296,6 +296,7 @@ describe('actual document files', () => {
       actualEffort: null,
       remainingEffort: 0,
     })
+    expect(values).not.toHaveProperty('missingEffortCount')
     expect(values.milestones).toContain('2026-11-30')
   })
   it('includes project attributes with localized names and option labels', async () => {
@@ -335,6 +336,42 @@ describe('actual document files', () => {
     })
     expect(rows).toContainEqual(['attributes.model', 'Model', 'MX type'])
     expect(rows).toContainEqual(['attributes.units', 'Units', 3])
+  })
+  it('exports progress left unset by the policy as blank', async () => {
+    const file = await exportProcesses(
+      [
+        { ...process, id: 'unset', progress: 0, progressUnset: true },
+        { ...process, id: 'known', progress: 0 },
+      ],
+      { locale: 'en', format: 'xlsx' },
+    )
+    const workbook = new ExcelJS.Workbook()
+    await workbook.xlsx.load(await file.blob.arrayBuffer())
+    const sheet = workbook.getWorksheet('processes')!
+    const fields = sheet.getRow(1).values as string[]
+    const progress = (row: number) =>
+      sheet.getRow(row).getCell(fields.indexOf('progress')).value
+    expect([progress(3), progress(4)]).toEqual([null, 0])
+  })
+  it('notes leaf processes excluded from the effort totals', async () => {
+    const options = { locale: 'ja' as const, calculatedAt: '2026-12-01' }
+    const data = {
+      processes: [process],
+      plannedEffort: 48,
+      missingEffortCount: 2,
+    }
+    const workbook = new ExcelJS.Workbook()
+    await workbook.xlsx.load(
+      await (
+        await exportSummary(project, data, { ...options, format: 'xlsx' })
+      ).blob.arrayBuffer(),
+    )
+    const values: Record<string, unknown> = {}
+    workbook.getWorksheet('summary')!.eachRow((row) => {
+      if (row.number > 2)
+        values[String(row.getCell(1).value)] = row.getCell(3).value
+    })
+    expect(values).toMatchObject({ plannedEffort: 48, missingEffortCount: 2 })
   })
   it('releases actual browser download URLs after the click', () => {
     vi.useFakeTimers()

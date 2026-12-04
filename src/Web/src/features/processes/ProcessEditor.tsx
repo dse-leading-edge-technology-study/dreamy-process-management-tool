@@ -76,7 +76,7 @@ function defaults(process?: Process): EditForm {
     dueDate: process?.dueDate ?? '',
     actualStartDate: process?.actualStartDate ?? '',
     actualEndDate: process?.actualEndDate ?? '',
-    progress: String(process?.progress ?? 0),
+    progress: process?.progressUnset ? '' : String(process?.progress ?? 0),
     effort: process?.effort == null ? '' : String(process.effort),
     parentId: process?.parentId ?? '',
     assigneeIds: process?.assigneeIds ?? [],
@@ -536,6 +536,13 @@ export function ProcessEditor({
               />
             ))}
           {field('progress', { type: 'number' })}
+          {base?.aggregated && (
+            <p className={styles.aggregatedHint}>
+              {t(
+                base.manualProgress ? 'aggregatedManualHint' : 'aggregatedHint',
+              )}
+            </p>
+          )}
           {field('effort', { type: 'number' })}
           <Controller
             name="status"
