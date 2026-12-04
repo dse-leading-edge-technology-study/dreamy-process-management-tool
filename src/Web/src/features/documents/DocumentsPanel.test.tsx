@@ -76,7 +76,7 @@ describe('document controls', () => {
       }),
     )
     expect(screen.getByRole('button', { name: 'ダウンロード' })).toBeDisabled()
-  }, 15000)
+  })
   it('runs inspection, then downloads actual bytes through current authorization', async () => {
     const api = createStubApi({ databaseName: crypto.randomUUID() })
     clients.push(api)

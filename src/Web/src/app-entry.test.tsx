@@ -25,8 +25,9 @@ vi.mock('./features/documents/DocumentsPanel', () => {
   return { DocumentsPanel, default: DocumentsPanel }
 })
 
-beforeEach(() => {
+beforeEach(async () => {
   window.history.replaceState(null, '', '/projects')
+  await router.navigate('/projects')
   vi.stubGlobal(
     'matchMedia',
     vi.fn().mockImplementation(() => ({
@@ -67,32 +68,22 @@ test('the process route connects the shared documents panel with its scope and p
     readOnly: false,
     onBack: expect.any(Function),
   })
-}, 15000)
+})
 
 test.each([
   '/cross-projects/gantt',
   '/cross-projects/gantt?projects=project-1',
   '/cross-projects/gantt?projects=project-1,project-1',
-])(
-  'cross-project selection returns to projects for %s',
-  async (target) => {
-    render(
-      <AppProviders>
-        <App />
-      </AppProviders>,
-    )
-    await act(() => router.navigate(target))
-    expect(
-      await screen.findByRole(
-        'heading',
-        { name: '案件一覧' },
-        { timeout: 5000 },
-      ),
-    ).toBeTruthy()
-    expect(router.state.location.pathname).toBe('/projects')
-  },
-  15000,
-)
+])('cross-project selection returns to projects for %s', async (target) => {
+  render(
+    <AppProviders>
+      <App />
+    </AppProviders>,
+  )
+  await act(() => router.navigate(target))
+  expect(await screen.findByRole('heading', { name: '案件一覧' })).toBeTruthy()
+  expect(router.state.location.pathname).toBe('/projects')
+})
 
 test('two distinct project selections open the cross-project workspace', async () => {
   render(
