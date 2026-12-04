@@ -223,6 +223,9 @@ export default function SummaryPage() {
         ? [{ id: task.id, task }]
         : [],
   )
+  const milestoneRows = (wbs.data?.items ?? []).filter(
+    (item) => item.kind === 'milestone',
+  )
   const configurationDirty =
     configuration !== null &&
     (JSON.stringify(configuration.summaryMetrics) !==
@@ -287,131 +290,142 @@ export default function SummaryPage() {
           }
         />
       )}
-      <Card
-        title={t('indicators')}
-        actions={
-          <Button
-            variant="ghost"
-            aria-expanded={!collapsed}
-            onClick={() => setCollapsed(!collapsed)}
+      <div className={styles.overview}>
+        <div className={styles.overviewGrid}>
+          <Card
+            title={t('indicators')}
+            actions={
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-expanded={!collapsed}
+                onClick={() => setCollapsed(!collapsed)}
+              >
+                {t(collapsed ? 'indicators' : 'close')}
+              </Button>
+            }
           >
-            {t(collapsed ? 'indicators' : 'close')}
-          </Button>
-        }
-      >
-        {!collapsed && (
-          <dl className={styles.metrics}>
-            {metricVisible.map((metric) => (
-              <div key={metric.id}>
-                <dt>{metric.names[locale] || metric.names.ja}</dt>
-                <dd>
-                  {metric.value === null
-                    ? '—'
-                    : display.formatNumber(metric.value)}
-                  {metric.value !== null && metric.unit && (
-                    <small> {metric.unit}</small>
-                  )}
-                  {Boolean(metric.missingCount) && (
-                    <small className={styles.note}>
-                      {t('missingEffort', { count: metric.missingCount })}
-                    </small>
-                  )}
-                </dd>
-              </div>
-            ))}
-          </dl>
-        )}
-      </Card>
-      <Card
-        title={t('warnings')}
-        actions={
-          <Button
-            variant="ghost"
-            aria-expanded={!warningsCollapsed}
-            onClick={() => setWarningsCollapsed(!warningsCollapsed)}
+            {!collapsed && (
+              <dl className={styles.metrics}>
+                {metricVisible.map((metric) => (
+                  <div key={metric.id}>
+                    <dt>{metric.names[locale] || metric.names.ja}</dt>
+                    <dd>
+                      {metric.value === null
+                        ? '—'
+                        : display.formatNumber(metric.value)}
+                      {metric.value !== null && metric.unit && (
+                        <small> {metric.unit}</small>
+                      )}
+                      {Boolean(metric.missingCount) && (
+                        <small className={styles.note}>
+                          {t('missingEffort', { count: metric.missingCount })}
+                        </small>
+                      )}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+          </Card>
+          <Card
+            className={styles.warnings}
+            title={t('warnings')}
+            actions={
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-expanded={!warningsCollapsed}
+                onClick={() => setWarningsCollapsed(!warningsCollapsed)}
+              >
+                {t(warningsCollapsed ? 'warnings' : 'close')}
+              </Button>
+            }
           >
-            {t(warningsCollapsed ? 'warnings' : 'close')}
-          </Button>
-        }
-      >
-        {!warningsCollapsed &&
-          (visibleWarnings.length ? (
-            <DataTable
-              rows={visibleWarnings}
-              rowKey={(alert) => alert.id}
-              caption={t('warnings')}
-              columns={[
-                {
-                  key: 'type',
-                  label: t('alertType'),
-                  kind: 'status',
-                  render: (alert) => (
-                    <StatusBadge
-                      status={alert.severity}
-                      label={t(`alertTypes.${alert.type}`)}
-                    />
-                  ),
-                },
-                {
-                  key: 'process',
-                  label: t('process'),
-                  kind: 'name',
-                  render: (alert) => {
-                    const process = alert.processId
-                      ? processById.get(alert.processId)
-                      : undefined
-                    if (!alert.processId) {
-                      const name =
-                        alert.names[locale] || alert.names.ja || alert.message
-                      return (
-                        <Link
-                          to={alertLink(alert)}
-                          aria-label={`${t('projectLevel')} ${name}`}
-                        >
-                          {t('projectLevel')}
-                        </Link>
-                      )
-                    }
-                    return (
-                      <Link to={alertLink(alert)}>
-                        {process
-                          ? `${process.code} ${process.names[locale] || process.names.ja}`
-                          : alert.processId}
-                      </Link>
-                    )
-                  },
-                },
-                {
-                  key: 'endDate',
-                  label: t('plannedEnd'),
-                  kind: 'date',
-                  render: (alert) => {
-                    const process = alert.processId
-                      ? processById.get(alert.processId)
-                      : undefined
-                    return process ? display.formatDate(process.endDate) : '—'
-                  },
-                },
-                {
-                  key: 'delay',
-                  label: t('delayDays'),
-                  kind: 'number',
-                  render: (alert) => {
-                    const process = alert.processId
-                      ? processById.get(alert.processId)
-                      : undefined
-                    const days = process
-                      ? processDelayDays(process, today)
-                      : null
-                    return days === null ? '—' : t('days', { count: days })
-                  },
-                },
-              ]}
-            />
-          ) : (
-            <EmptyState title={t('none')} />
-          ))}
-      </Card>
+            {!warningsCollapsed &&
+              (visibleWarnings.length ? (
+                <DataTable
+                  rows={visibleWarnings}
+                  rowKey={(alert) => alert.id}
+                  caption={t('warnings')}
+                  columns={[
+                    {
+                      key: 'type',
+                      label: t('alertType'),
+                      kind: 'status',
+                      render: (alert) => (
+                        <StatusBadge
+                          status={alert.severity}
+                          label={t(`alertTypes.${alert.type}`)}
+                        />
+                      ),
+                    },
+                    {
+                      key: 'process',
+                      label: t('process'),
+                      kind: 'name',
+                      render: (alert) => {
+                        const process = alert.processId
+                          ? processById.get(alert.processId)
+                          : undefined
+                        if (!alert.processId) {
+                          const name =
+                            alert.names[locale] ||
+                            alert.names.ja ||
+                            alert.message
+                          return (
+                            <Link
+                              to={alertLink(alert)}
+                              aria-label={`${t('projectLevel')} ${name}`}
+                            >
+                              {t('projectLevel')}
+                            </Link>
+                          )
+                        }
+                        return (
+                          <Link to={alertLink(alert)}>
+                            {process
+                              ? `${process.code} ${process.names[locale] || process.names.ja}`
+                              : alert.processId}
+                          </Link>
+                        )
+                      },
+                    },
+                    {
+                      key: 'endDate',
+                      label: t('plannedEnd'),
+                      kind: 'date',
+                      render: (alert) => {
+                        const process = alert.processId
+                          ? processById.get(alert.processId)
+                          : undefined
+                        return process
+                          ? display.formatDate(process.endDate)
+                          : '—'
+                      },
+                    },
+                    {
+                      key: 'delay',
+                      label: t('delayDays'),
+                      kind: 'number',
+                      render: (alert) => {
+                        const process = alert.processId
+                          ? processById.get(alert.processId)
+                          : undefined
+                        const days = process
+                          ? processDelayDays(process, today)
+                          : null
+                        return days === null ? '—' : t('days', { count: days })
+                      },
+                    },
+                  ]}
+                />
+              ) : (
+                <EmptyLine>{t('none')}</EmptyLine>
+              ))}
+          </Card>
+        </div>
+      </div>
       <div className={styles.sections}>
         {(['milestone', 'issue'] as const).map((kind) => (
           <Card
@@ -426,13 +440,17 @@ export default function SummaryPage() {
             }
           >
             {kind === 'milestone' ? (
-              <DataTable
-                columns={columns}
-                rows={(wbs.data?.items ?? []).filter(
-                  (item) => item.kind === 'milestone',
-                )}
-                rowKey={(item) => item.id}
-              />
+              milestoneRows.length ? (
+                <DataTable
+                  columns={columns}
+                  rows={milestoneRows}
+                  rowKey={(item) => item.id}
+                />
+              ) : (
+                <EmptyLine>{t('noMilestones')}</EmptyLine>
+              )
+            ) : !issueRows.length ? (
+              <EmptyLine>{t('noIssues')}</EmptyLine>
             ) : (
               <DataTable
                 rows={issueRows}
@@ -575,5 +593,13 @@ export default function SummaryPage() {
         )}
       </Dialog>
     </>
+  )
+}
+
+function EmptyLine({ children }: { children: string }) {
+  return (
+    <p className={styles.empty} role="status">
+      {children}
+    </p>
   )
 }

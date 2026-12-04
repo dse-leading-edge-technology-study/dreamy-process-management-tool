@@ -172,6 +172,36 @@ describe('summary preferences and export', () => {
       vi.useRealTimers()
     }
   })
+  it('renders empty warnings, milestones and issues as single lines without tables', async () => {
+    const api = createStubApi({ databaseName: crypto.randomUUID() })
+    clients.push(api)
+    const original = api.list.bind(api)
+    vi.spyOn(api, 'list').mockImplementation(
+      async (resource, query, signal) => {
+        const result = await original(resource, query, signal)
+        return resource === 'alerts' || resource === 'wbs'
+          ? { ...result, items: [], total: 0 }
+          : result
+      },
+    )
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ApiProvider api={api}>
+          <MemoryRouter initialEntries={['/projects/project-1']}>
+            <Routes>
+              <Route path="/projects/:id" element={<SummaryPage />} />
+            </Routes>
+          </MemoryRouter>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    expect(
+      await screen.findByText('マイルストーンはありません'),
+    ).toBeInTheDocument()
+    expect(screen.getByText('課題はありません')).toBeInTheDocument()
+    expect(screen.getByText('表示対象の警告なし')).toBeInTheDocument()
+    expect(screen.queryByRole('table')).not.toBeInTheDocument()
+  })
   it('labels alerts without a process as project-level', async () => {
     const api = createStubApi({ databaseName: crypto.randomUUID() })
     clients.push(api)
