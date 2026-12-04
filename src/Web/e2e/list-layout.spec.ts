@@ -311,10 +311,10 @@ test('only clipped code cells without controls add a keyboard stop', async ({
     )
     .toBe(0)
 
-  const cell = cells.filter({ has: page.locator('a') }).first()
-  const link = cell.locator('a')
+  // The alert center no longer has linked code cells, so put a link into a clipped one.
+  const cell = cells.first()
   const value = 'long-related-process-'.repeat(20)
-  await link.evaluate((element, text) => {
+  await cell.evaluate((element, text) => {
     element.textContent = text
   }, value)
   await expect
@@ -322,6 +322,14 @@ test('only clipped code cells without controls add a keyboard stop', async ({
       cell.evaluate((element) => element.scrollWidth > element.clientWidth),
     )
     .toBe(true)
+  await expect(cell).toHaveAttribute('tabindex', '0')
+  await cell.evaluate((element, text) => {
+    const anchor = document.createElement('a')
+    anchor.href = '#related-process'
+    anchor.textContent = text
+    element.replaceChildren(anchor)
+  }, value)
+  const link = cell.locator('a')
   await expect(cell).not.toHaveAttribute('tabindex', '0')
   await link.focus()
   await expect(page.getByRole('tooltip')).toHaveText(value)

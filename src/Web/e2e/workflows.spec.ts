@@ -232,8 +232,18 @@ test('all four planning modes retain selection and the visible date period', asy
   const shot = capture(page, info)
   await page.goto('/projects/project-1/processes')
   await deliveryRow(page).getByRole('checkbox').check()
-  await page.locator('summary', { hasText: /^表示$/ }).click()
+  // Choosing a mode closes the view menu, so reopen it before using its options.
+  const viewMenu = page
+    .locator('details')
+    .filter({ has: page.locator('summary', { hasText: /^表示$/ }) })
+    .first()
+  const openViewMenu = async () => {
+    if (!(await viewMenu.evaluate((element) => element.hasAttribute('open'))))
+      await viewMenu.locator('summary').first().click()
+  }
+  await openViewMenu()
   await page.getByRole('button', { name: '左右分割', exact: true }).click()
+  await openViewMenu()
   await page.getByRole('textbox', { name: '表示開始日' }).fill('2026-11-01')
   await page.getByRole('textbox', { name: '表示完了日' }).fill('2026-12-15')
   await shot('selection-and-period')
@@ -245,7 +255,9 @@ test('all four planning modes retain selection and the visible date period', asy
     '工程一覧のみ',
   ].entries()) {
     const button = page.getByRole('button', { name: mode, exact: true })
+    await openViewMenu()
     await button.click()
+    await openViewMenu()
     await expect(button).toHaveAttribute('aria-pressed', 'true')
     await expect(
       page.getByRole('status').filter({ hasText: /^1件選択$/ }),

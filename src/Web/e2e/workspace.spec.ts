@@ -15,12 +15,14 @@ test('gantt names fit inside or outside bars and task pane width survives reload
     'screenshots',
     `${timestamp.slice(0, 8)}-${timestamp.slice(8)}-gantt-labels`,
   )
+  // Month scale stretches a one-month period to the pane, so bars may all fit their names.
+  let outsideLabels = 0
   for (const [scale, name] of [
     ['day', '日'],
     ['week', '週'],
     ['month', '月'],
   ]) {
-    await page.getByLabel('尺度', { exact: true }).click()
+    await page.getByLabel('表示単位', { exact: true }).click()
     await page.getByRole('option', { name, exact: true }).click()
     await expect
       .poll(async () =>
@@ -38,6 +40,7 @@ test('gantt names fit inside or outside bars and task pane width survives reload
         ),
       )
       .toBe(true)
+    outsideLabels += await timeline.locator('[data-outside="true"]').count()
     const names = await timeline.locator('[data-outside]').allTextContents()
     expect(
       names.every((name) => !name.includes('PJ-') && !name.includes('%')),
@@ -46,9 +49,7 @@ test('gantt names fit inside or outside bars and task pane width survives reload
       path: join(screenshotFolder, `01-${scale}.png`),
     })
   }
-  expect(
-    await timeline.locator('[data-outside="true"]').count(),
-  ).toBeGreaterThan(0)
+  expect(outsideLabels).toBeGreaterThan(0)
   const separator = timeline.getByRole('separator')
   const width = Number(await separator.getAttribute('aria-valuenow'))
   const box = (await separator.boundingBox())!
@@ -183,8 +184,16 @@ test('project context, unique navigation and headings stay consistent on direct 
     await expect(
       page.getByRole('main').getByRole('heading', { level: 1 }),
     ).toHaveText(label)
+    // The breadcrumb intentionally repeats the project list link from the side menu.
     const duplicates = await page.locator('a[href]').evaluateAll((links) => {
       const hrefs = links
+        .filter(
+          (link) =>
+            !(
+              link.closest('nav[aria-label="パンくず"]') &&
+              link.getAttribute('href') === '/projects'
+            ),
+        )
         .map((link) => link.getAttribute('href'))
         .filter((href) => href !== '#main-content')
       return hrefs.filter((href, index) => hrefs.indexOf(href) !== index)
