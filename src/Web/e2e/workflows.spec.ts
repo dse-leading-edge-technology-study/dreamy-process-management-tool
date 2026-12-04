@@ -90,20 +90,21 @@ test('unavailable actions explain prerequisites and selected projects open the a
     await expect(
       page.getByRole('button', { name: action, exact: true }).first(),
     ).toBeDisabled()
-    const missing = await page
-      .locator('button:disabled')
-      .evaluateAll((buttons) =>
-        buttons
-          .filter(
-            (button) =>
-              !(button.getAttribute('aria-describedby') ?? '')
-                .split(/\s+/)
-                .some((id) => document.getElementById(id)?.textContent?.trim()),
-          )
-          .map(
-            (button) => button.getAttribute('aria-label') || button.textContent,
-          ),
-      )
+    // Query inside one evaluation: evaluateAll resolves its selector in a
+    // separate round trip, so a button enabled meanwhile (e.g. after loading)
+    // would be reported without its now-removed reason.
+    const missing = await page.evaluate(() =>
+      [...document.querySelectorAll<HTMLButtonElement>('button:disabled')]
+        .filter(
+          (button) =>
+            !(button.getAttribute('aria-describedby') ?? '')
+              .split(/\s+/)
+              .some((id) => document.getElementById(id)?.textContent?.trim()),
+        )
+        .map(
+          (button) => button.getAttribute('aria-label') || button.textContent,
+        ),
+    )
     expect(missing, `${route}: disabled actions without explanations`).toEqual(
       [],
     )
