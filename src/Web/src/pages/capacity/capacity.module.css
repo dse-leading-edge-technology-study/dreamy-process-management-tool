@@ -16,13 +16,25 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.legendBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  margin: 0 0 8px;
+}
 .legend {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin: 0 0 8px;
+  margin: 0;
   padding: 0;
   list-style: none;
+}
+.cellValue {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--font-sm);
 }
 .legend li {
   padding: 2px 6px;
@@ -57,6 +69,11 @@
   text-align: center;
   padding: 0;
 }
+/* The capped "9999+" label shrinks to stay readable in a day column. */
+.cell[data-long] {
+  font-size: var(--font-xs);
+  letter-spacing: -0.08em;
+}
 span.cell {
   display: grid;
   place-items: center;
@@ -87,6 +104,20 @@ button.cell:focus-visible {
 .legend li[data-load='noData'] {
   border-style: dashed;
   background: var(--surface);
+}
+.tooltip {
+  position: fixed;
+  z-index: 100;
+  max-width: min(240px, 80vw);
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-raised);
+  color: var(--text);
+  box-shadow: var(--shadow);
+  font-size: var(--font-sm);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
 .details {
   display: grid;

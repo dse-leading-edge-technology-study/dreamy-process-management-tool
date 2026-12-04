@@ -25,8 +25,9 @@ vi.mock('./features/documents/DocumentsPanel', () => {
   return { DocumentsPanel, default: DocumentsPanel }
 })
 
-beforeEach(() => {
+beforeEach(async () => {
   window.history.replaceState(null, '', '/projects')
+  await router.navigate('/projects')
   vi.stubGlobal(
     'matchMedia',
     vi.fn().mockImplementation(() => ({

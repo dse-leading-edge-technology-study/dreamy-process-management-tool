@@ -752,6 +752,44 @@ describe('workspace display and scheduling interactions', () => {
     ).toHaveValue(220)
   })
 
+  it('shows a dash for effort in a group that contains only parents', async () => {
+    const records = (await api.list('processes', { projectId: 'project-1' }))
+      .items
+    const parent = records.find((row) => row.id === 'process-1-1')!
+    expect(parent.aggregated).toBe(true)
+    expect(records.every((row) => row.typeCode)).toBe(true)
+    // Only the parent lacks a process type, so its group has no leaves.
+    await api.update('processes', parent.id, {
+      version: parent.version,
+      typeCode: '',
+    })
+    const preferences = await api.getPreferences()
+    await api.savePreferences({
+      ...preferences,
+      views: [
+        ...preferences.views,
+        {
+          id: 'parent-only-view',
+          name: 'Parent only',
+          resource: 'processes',
+          mode: 'list',
+          filters: { projectId: 'project-1' },
+          columns: ['effort'],
+          groupBy: 'typeCode',
+          aggregate: 'effort',
+          sorts: [],
+          expandedIds: [],
+        },
+      ],
+    })
+    setup()
+    await screen.findByRole('button', { name: parent.code })
+    await choose('Saved views', 'Parent only')
+    expect(
+      await screen.findByText(`${i18n.t('processes:none')} · —`),
+    ).toBeVisible()
+  })
+
   it.each([
     ['status', 'count'],
     ['typeCode', 'progress'],
@@ -802,12 +840,17 @@ describe('workspace display and scheduling interactions', () => {
             ? row.typeCode === records[0].typeCode
             : row.assigneeIds.join(', ') === records[0].assigneeIds.join(', '),
       )
+      // Progress and effort headings use leaf rows only, so rolled-up parents
+      // are not counted on top of their children.
+      const leaves = members.filter((row) => !row.aggregated)
       const value =
         aggregate === 'count'
           ? String(members.length)
           : aggregate === 'progress'
-            ? `${members.reduce((sum, row) => sum + row.progress, 0) / members.length}%`
-            : `${members.reduce((sum, row) => sum + (row.effort ?? 0), 0)} ${records[0].unit}`
+            ? `${leaves.reduce((sum, row) => sum + row.progress, 0) / leaves.length}%`
+            : `${leaves.reduce((sum, row) => sum + (row.effort ?? 0), 0)} ${records[0].unit}`
+      if (aggregate !== 'count')
+        expect(leaves.length).toBeLessThan(members.length)
       expect(await screen.findByText(`${label} · ${value}`)).toBeVisible()
       await userEvent.click(screen.getByRole('button', { name: 'Expand all' }))
       expect(screen.getByText(i18n.t('processes:hierarchySort'))).toBeVisible()

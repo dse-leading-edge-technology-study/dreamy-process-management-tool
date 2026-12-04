@@ -10,7 +10,7 @@ import {
 } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { ApiProvider, type ListFilters } from '../../shared/api'
 import { createStubApi } from '../../shared/api/stub'
 import { i18n, registerNamespace } from '../../shared/i18n'
@@ -33,6 +33,9 @@ afterEach(async () => {
   cleanup()
   await api.dispose()
 })
+function LocationProbe() {
+  return <output data-testid="location">{useLocation().search}</output>
+}
 function setup(path = '/projects/project-1/processes', actions?: HTMLElement) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -42,6 +45,7 @@ function setup(path = '/projects/project-1/processes', actions?: HTMLElement) {
       <ApiProvider api={api}>
         <MemoryRouter initialEntries={[path]}>
           <ProjectHeaderActionsContext.Provider value={actions ?? null}>
+            <LocationProbe />
             <Routes>
               <Route
                 path="/projects/:id/processes"
@@ -89,6 +93,50 @@ describe('integrated process workspace', () => {
         'false',
       )
     }
+  })
+
+  it('marks aggregated parent values and explains the marker', async () => {
+    // Seed policy leaves progress unset because child process-1-5 has no effort.
+    const parent = await api.get('processes', 'process-1-1')
+    expect(parent).toMatchObject({ aggregated: true, progressUnset: true })
+    setup()
+    const list = within(
+      await screen.findByRole('region', { name: 'Process list' }),
+    )
+    const row = within(
+      (await list.findByRole('button', { name: parent.name })).closest(
+        '[role="row"], tr',
+      ) as HTMLElement,
+    )
+    expect(row.getAllByText('Aggregated from child processes')).toHaveLength(2)
+    expect(row.getByText('—')).toBeInTheDocument()
+    expect(
+      await screen.findByText(/aggregated from child processes/i, {
+        selector: 'p',
+      }),
+    ).toBeInTheDocument()
+    const child = await api.get('processes', 'process-1-2')
+    const leaf = within(
+      (await list.findByRole('button', { name: child.name })).closest(
+        '[role="row"], tr',
+      ) as HTMLElement,
+    )
+    expect(leaf.queryByText('Aggregated from child processes')).toBeNull()
+  })
+
+  it('shows unset aggregated progress as a dash without a Gantt progress fill', async () => {
+    const parent = await api.get('processes', 'process-1-1')
+    const leaf = await api.get('processes', 'process-1-2')
+    setup('/projects/project-1/gantt')
+    const bar = (name: string) =>
+      screen.findByRole('button', { name: new RegExp(`^${name}.*: `) })
+    const fill = (element: HTMLElement) =>
+      element
+        .closest('[data-gesture-active]')!
+        .querySelector('span[aria-hidden="true"][style*="width"]')
+    const parentBar = await bar(`${parent.code} ${parent.name} · —`)
+    expect(fill(parentBar)).toBeNull()
+    expect(fill(await bar(`${leaf.code} ${leaf.name} · \\d`))).not.toBeNull()
   })
 
   it('starts sibling names at the same position and indents children', async () => {
@@ -900,6 +948,37 @@ describe('integrated process workspace', () => {
     await waitFor(() =>
       expect(screen.getByText('No matching processes')).toBeVisible(),
     )
+  })
+  it('shows clear filters only for real filters and clears the keyword', async () => {
+    setup()
+    const opener = await screen.findByRole('button', {
+      name: 'Search & display',
+    })
+    await userEvent.click(opener)
+    await userEvent.click(screen.getByRole('button', { name: 'Apply' }))
+    await waitFor(() =>
+      expect(screen.getByTestId('location')).toHaveTextContent('join=and'),
+    )
+    expect(
+      screen.queryByRole('button', { name: 'Clear filters' }),
+    ).not.toBeInTheDocument()
+
+    await userEvent.click(opener)
+    await userEvent.type(screen.getByLabelText('Process name'), 'design')
+    await userEvent.click(screen.getByRole('button', { name: 'Apply' }))
+    await waitFor(() =>
+      expect(screen.getByTestId('location')).toHaveTextContent('q=design'),
+    )
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Clear filters' }),
+    )
+    await waitFor(() =>
+      expect(screen.getByTestId('location')).not.toHaveTextContent('q='),
+    )
+    expect(
+      screen.queryByRole('button', { name: 'Clear filters' }),
+    ).not.toBeInTheDocument()
+    expect(opener).toHaveFocus()
   })
   it('validates a saved view and retains its values before persisting', async () => {
     setup()

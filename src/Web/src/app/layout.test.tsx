@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppLayout } from './AppLayout'
 import { AppProviders } from './AppProviders'
 import { i18n } from '../shared/i18n'
-import { PageHeader, SelectField } from '../shared/ui'
+import { ListPageHeader, PageHeader, SelectField } from '../shared/ui'
 
 const { state, user, projectState, refetch } = vi.hoisted(() => ({
   state: { density: 'compact' as 'compact' | 'standard' },
@@ -94,6 +94,68 @@ describe('workspace shell', () => {
     expect(
       screen.queryByText('東工場', { selector: 'div' }),
     ).not.toBeInTheDocument()
+  })
+
+  it('shows global list headings in the app header and keeps the primary action in the project bar', () => {
+    const { unmount } = render(
+      <AppProviders>
+        <MemoryRouter initialEntries={['/alerts']}>
+          <Routes>
+            <Route path="/" element={<AppLayout />}>
+              <Route
+                path="alerts"
+                element={
+                  <ListPageHeader
+                    title="警告センター"
+                    primaryAction={<button>新規</button>}
+                  />
+                }
+              />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </AppProviders>,
+    )
+    const heading = screen.getByRole('heading', { level: 1 })
+    expect(heading).toHaveTextContent('警告センター')
+    expect(screen.getAllByRole('banner')[0]).toContainElement(heading)
+    expect(screen.getByRole('main')).not.toContainElement(heading)
+    expect(screen.getByRole('main')).toContainElement(
+      screen.getByRole('button', { name: '新規' }),
+    )
+    unmount()
+    render(
+      <AppProviders>
+        <MemoryRouter initialEntries={['/projects/p/wbs']}>
+          <Routes>
+            <Route path="/projects/:id" element={<AppLayout />}>
+              <Route
+                path="wbs"
+                element={
+                  <ListPageHeader
+                    title="WBS・簡易計画"
+                    primaryAction={<button>追加</button>}
+                    actions={<button>編集</button>}
+                  />
+                }
+              />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </AppProviders>,
+    )
+    expect(screen.getByRole('heading', { level: 1 })).toHaveClass(
+      /visuallyHidden/,
+    )
+    const projectBar = screen.getByRole('navigation', {
+      name: '案件ナビゲーション',
+    }).parentElement!
+    expect(projectBar).toContainElement(
+      screen.getByRole('button', { name: '追加' }),
+    )
+    expect(screen.getByRole('main')).toContainElement(
+      screen.getByRole('button', { name: '編集' }),
+    )
   })
 
   it('applies the saved display density to the document root', () => {

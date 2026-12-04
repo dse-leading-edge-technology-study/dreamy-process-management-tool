@@ -27,7 +27,6 @@ export const ja = {
   status: '状態',
   all: 'すべて',
   search: '検索',
-  reset: 'リセット',
   columns: '表示列',
   crossGantt: '選択{{project}}のガント',
   myWork: '自分の作業',
@@ -46,6 +45,7 @@ export const ja = {
   progress: '進捗',
   loading: '読み込み中',
   empty: '該当なし',
+  count: '{{count}}件',
   selection: '{{count}}件選択',
   denied: 'この{{project}}を開けません',
   statuses: {
@@ -83,7 +83,6 @@ export const en = {
   status: 'Status',
   all: 'All',
   search: 'Search',
-  reset: 'Reset',
   columns: 'Columns',
   crossGantt: 'Selected {{projects}} Gantt',
   myWork: 'My work',
@@ -102,6 +101,7 @@ export const en = {
   progress: 'Progress',
   loading: 'Loading',
   empty: 'No matches',
+  count: '{{count}} items',
   selection: '{{count}} selected',
   denied: 'This {{project}} cannot be opened',
   statuses: {

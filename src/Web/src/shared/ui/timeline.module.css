@@ -16,6 +16,8 @@
   position: sticky;
   top: 0;
   z-index: 5;
+  /* Keep scrolled axis labels from drawing below the sticky corner header. */
+  overflow: clip;
   background: var(--surface-subtle);
   border-bottom: 1px solid var(--border);
 }
@@ -78,14 +80,16 @@
 .axisDay {
   position: absolute;
   top: var(--axis-day-top, 56px);
-  height: var(--axis-tier-height, 28px);
+  /* The last tier ends on the axis bottom border, so leave room for it. */
+  height: calc(var(--axis-tier-height, 28px) - 1px);
   border-right: 1px solid var(--border);
   padding: 0 2px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  line-height: 1;
+  /* Fit the date and weekday lines inside the cell in every density. */
+  line-height: calc((var(--axis-tier-height, 28px) - 1px) / 2);
   white-space: nowrap;
   font-size: var(--font-xs);
   color: var(--text);

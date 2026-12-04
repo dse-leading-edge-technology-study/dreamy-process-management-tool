@@ -17,12 +17,12 @@ import {
 } from '../../shared/hooks'
 import {
   Button,
-  Card,
   DataTable,
   Dialog,
   ErrorState,
   Field,
-  PageHeader,
+  FilterBar,
+  ListPageHeader,
   SelectField,
   StatusBadge,
   Toolbar,
@@ -288,6 +288,8 @@ export default function JobsPage() {
   const time = (value: string | undefined | null) =>
     value ? display.formatDateTime(value) : '—'
   // Dialog mutations can resolve after the dialog that started them is gone.
+  // The project context from the project bar is not a user filter.
+  const isCondition = (key: string) => key !== 'jobId' && key !== 'projectId'
   const onCreated = (job: Job, token: number) => {
     void refresh()
     if (token !== currentDialogToken.current) return
@@ -297,43 +299,55 @@ export default function JobsPage() {
   }
   return (
     <>
-      <PageHeader
+      <ListPageHeader
         title={t('title')}
+        onSubmit={(event) => {
+          event.preventDefault()
+          applyParams(draft)
+        }}
+        onRefresh={() => {
+          void jobs.refetch()
+        }}
         actions={
-          <>
-            <Button
-              variant="primary"
-              disabled={session.data?.user?.roles.includes('guest')}
-              disabledReason={t('common:disabledReasons.permission')}
-              onClick={() => {
-                setDialogToken((token) => token + 1)
-                setImportOpen(true)
-              }}
-            >
-              {t('newImport')}
-            </Button>
-            <Button
-              disabled={session.data?.user?.roles.includes('guest')}
-              disabledReason={t('common:disabledReasons.permission')}
-              onClick={() => {
-                setDialogToken((token) => token + 1)
-                setExportOpen(true)
-              }}
-            >
-              {t('exportConditions')}
-            </Button>
-          </>
+          <Button
+            disabled={session.data?.user?.roles.includes('guest')}
+            disabledReason={t('common:disabledReasons.permission')}
+            onClick={() => {
+              setDialogToken((token) => token + 1)
+              setExportOpen(true)
+            }}
+          >
+            {t('exportConditions')}
+          </Button>
         }
-      />
-      <Card>
-        <form
-          className={styles.form}
-          onSubmit={(event) => {
-            event.preventDefault()
-            applyParams(draft)
-          }}
-        >
-          <div className={styles.grid}>
+        primaryAction={
+          <Button
+            variant="primary"
+            disabled={session.data?.user?.roles.includes('guest')}
+            disabledReason={t('common:disabledReasons.permission')}
+            onClick={() => {
+              setDialogToken((token) => token + 1)
+              setImportOpen(true)
+            }}
+          >
+            {t('newImport')}
+          </Button>
+        }
+        filters={
+          <FilterBar
+            active={
+              [...params.keys()].some(isCondition) ||
+              Object.entries(draft).some(
+                ([key, value]) => isCondition(key) && value,
+              )
+            }
+            onClear={() => {
+              cancelKeyword()
+              setDraft(projectId ? { projectId } : {})
+              setParams(projectId ? { projectId } : {})
+              setCursors([])
+            }}
+          >
             <Field
               label={t('search')}
               value={draft.q ?? ''}
@@ -358,72 +372,54 @@ export default function JobsPage() {
                 ),
               ]}
             />
+            <Button
+              aria-expanded={advanced}
+              onClick={() => setAdvanced((open) => !open)}
+            >
+              {t('advanced')}
+            </Button>
+          </FilterBar>
+        }
+      >
+        {advanced && (
+          <>
+            <div className={styles.grid}>
+              <SelectField
+                label={t('project')}
+                value={draft.projectId ?? ''}
+                placeholder={t('all')}
+                onChange={(value) =>
+                  setDraft((current) => ({ ...current, projectId: value }))
+                }
+                options={[
+                  { value: '', label: t('all') },
+                  ...(projects.data?.map((project) => ({
+                    value: project.id,
+                    label: project.names[locale] || project.name,
+                  })) ?? []),
+                ]}
+              />
+              <SelectField
+                label={t('kind')}
+                value={draft.kind ?? ''}
+                placeholder={t('all')}
+                onChange={(value) =>
+                  setDraft((current) => ({ ...current, kind: value }))
+                }
+                options={[
+                  { value: '', label: t('all') },
+                  ...['import', 'export', 'attachment', 'integration'].map(
+                    (value) => ({ value, label: t(`kinds.${value}`) }),
+                  ),
+                ]}
+              />
+            </div>
             <Toolbar>
-              <Button
-                aria-expanded={advanced}
-                onClick={() => setAdvanced((open) => !open)}
-              >
-                {t('advanced')}
-              </Button>
-              <Button
-                onClick={() => {
-                  cancelKeyword()
-                  setDraft({})
-                  setParams({})
-                  setCursors([])
-                }}
-              >
-                {t('reset')}
-              </Button>
-              <Button
-                onClick={() => {
-                  void jobs.refetch()
-                }}
-              >
-                {t('refresh')}
-              </Button>
+              <Button type="submit">{t('filter')}</Button>
             </Toolbar>
-          </div>
-          {advanced && (
-            <>
-              <div className={styles.grid}>
-                <SelectField
-                  label={t('project')}
-                  value={draft.projectId ?? ''}
-                  placeholder={t('all')}
-                  onChange={(value) =>
-                    setDraft((current) => ({ ...current, projectId: value }))
-                  }
-                  options={[
-                    { value: '', label: t('all') },
-                    ...(projects.data?.map((project) => ({
-                      value: project.id,
-                      label: project.names[locale] || project.name,
-                    })) ?? []),
-                  ]}
-                />
-                <SelectField
-                  label={t('kind')}
-                  value={draft.kind ?? ''}
-                  placeholder={t('all')}
-                  onChange={(value) =>
-                    setDraft((current) => ({ ...current, kind: value }))
-                  }
-                  options={[
-                    { value: '', label: t('all') },
-                    ...['import', 'export', 'attachment', 'integration'].map(
-                      (value) => ({ value, label: t(`kinds.${value}`) }),
-                    ),
-                  ]}
-                />
-              </div>
-              <Toolbar>
-                <Button type="submit">{t('filter')}</Button>
-              </Toolbar>
-            </>
-          )}
-        </form>
-      </Card>
+          </>
+        )}
+      </ListPageHeader>
       {jobs.isPending && <p role="status">{t('loading')}</p>}
       {[jobs.error, projects.error, download.error]
         .filter(Boolean)

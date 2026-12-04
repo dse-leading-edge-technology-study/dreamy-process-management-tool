@@ -18,6 +18,14 @@
 .projectWorkspace .controls {
   position: relative;
 }
+.controls:empty {
+  display: none;
+}
+/* The header anchors the 表示 menu; project headers are otherwise static. */
+.projectWorkspace .controlsHeader {
+  position: relative;
+  z-index: 10;
+}
 .scaleField {
   flex-direction: var(--density-scale-selector-direction, column);
   align-items: var(--density-scale-selector-align, stretch);
@@ -351,4 +359,14 @@
   .condition {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+.aggregatedMark {
+  margin-inline-start: 0.25rem;
+  color: var(--color-text-muted);
+  font-size: var(--font-sm);
+}
+.aggregatedHint {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-sm);
 }
