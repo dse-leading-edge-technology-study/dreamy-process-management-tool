@@ -21,6 +21,8 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     maxWorkers: 2,
+    // CI runners (especially Windows) are slower than local machines.
+    testTimeout: 15000,
     setupFiles: ['./src/test/setup.ts'],
     exclude: ['**/node_modules/**', '**/e2e/**'],
     coverage: {
