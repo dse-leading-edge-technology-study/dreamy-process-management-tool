@@ -57,8 +57,13 @@ for (const coarse of [false, true]) {
       )
       await button.click({ position: { x: 1, y: 1 } })
       await expect(header).toHaveAttribute('aria-sort', 'ascending')
+      // The right edge of the header is the column resize handle.
+      const handleBox = await header.getByRole('separator').boundingBox()
       await button.click({
-        position: { x: buttonBox!.width - 1, y: buttonBox!.height - 1 },
+        position: {
+          x: handleBox!.x - buttonBox!.x - 1,
+          y: buttonBox!.height - 1,
+        },
       })
       await expect(header).toHaveAttribute('aria-sort', 'descending')
     })

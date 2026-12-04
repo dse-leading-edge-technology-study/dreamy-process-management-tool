@@ -24,6 +24,10 @@ const ja = {
   selectAll: 'すべて選択',
   selectRow: '{{label}}を選択',
   selection: '選択',
+  columnWidthValue: '{{name}}の列幅 {{width}}px',
+  columnWidthHint:
+    'ドラッグまたは左右の矢印キーで列幅を変えます。ダブルクリックまたは Delete キーで初期の幅に戻します',
+  resetColumnWidths: '列幅を元に戻す',
   timeline: 'ガント',
   timelineLabelWidth: '工程列の幅',
   menu: 'メニュー',
@@ -161,6 +165,10 @@ const en = {
   selectAll: 'Select all',
   selectRow: 'Select {{label}}',
   selection: 'Selection',
+  columnWidthValue: '{{name}} column width {{width}}px',
+  columnWidthHint:
+    'Drag or press the left and right arrow keys to resize. Double-click or press Delete to restore the initial width',
+  resetColumnWidths: 'Reset column widths',
   timeline: 'Timeline',
   timelineLabelWidth: 'Process column width',
   menu: 'Menu',

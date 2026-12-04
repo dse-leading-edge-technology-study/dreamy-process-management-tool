@@ -3,6 +3,7 @@ import { ApiProvider, useTerminologySync } from './shared/api'
 import { applyTerminology } from './shared/i18n'
 import { router } from './app/router'
 import { PreferenceDateFormatProvider } from './app/PreferenceDateFormatProvider'
+import { PreferenceColumnWidthsProvider } from './app/PreferenceColumnWidthsProvider'
 
 // Lives above the router so route error pages, which replace AppLayout, also
 // use the saved company term.
@@ -16,7 +17,9 @@ export default function App() {
     <ApiProvider>
       <TerminologySync />
       <PreferenceDateFormatProvider>
-        <RouterProvider router={router} />
+        <PreferenceColumnWidthsProvider>
+          <RouterProvider router={router} />
+        </PreferenceColumnWidthsProvider>
       </PreferenceDateFormatProvider>
     </ApiProvider>
   )

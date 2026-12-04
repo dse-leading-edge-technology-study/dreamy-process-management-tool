@@ -712,6 +712,8 @@ export interface Preferences {
   summaryAlerts: string[]
   views: SavedView[]
   timeline?: TimelineDisplaySettings
+  // Column widths (px) the user changed by dragging, keyed by table and column.
+  tableColumnWidths?: Record<string, Record<string, number>>
 }
 export interface TimelineDisplaySettings {
   labelWidth: number
