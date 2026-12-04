@@ -356,6 +356,140 @@ describe('alerts controls', () => {
       ),
     )
   })
+  it('shows the project, process code and delay days, and filters by project', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-11-20T03:00:00.000Z'))
+    try {
+      const api = createStubApi({ databaseName: crypto.randomUUID() })
+      clients.push(api)
+      const list = vi.spyOn(api, 'list')
+      render(
+        <QueryClientProvider client={new QueryClient()}>
+          <ApiProvider api={api}>
+            <MemoryRouter>
+              <AlertsPage />
+            </MemoryRouter>
+          </ApiProvider>
+        </QueryClientProvider>,
+      )
+      const process = await api.get('processes', 'process-1-3')
+      const project = await api.get('projects', 'project-1')
+      const row = (
+        await screen.findByRole('link', {
+          name: `${process.code} ${process.names.ja}`,
+        })
+      ).closest('tr')!
+      expect(row).toHaveTextContent(`${project.code} ${project.names.ja}`)
+      expect(row).toHaveTextContent('7 日')
+      const user = userEvent.setup()
+      await user.click(screen.getByRole('button', { name: /案件/ }))
+      await user.click(
+        screen.getByRole('option', {
+          name: `${project.code} ${project.names.ja}`,
+        }),
+      )
+      await waitFor(() =>
+        expect(list).toHaveBeenCalledWith(
+          'alerts',
+          expect.objectContaining({ projectId: project.id }),
+          expect.anything(),
+        ),
+      )
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+  it('narrows process options by project and drops only applied cross-project processes', async () => {
+    const api = createStubApi({ databaseName: crypto.randomUUID() })
+    clients.push(api)
+    const list = vi.spyOn(api, 'list')
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ApiProvider api={api}>
+          <MemoryRouter initialEntries={['/alerts?processId=process-2-1']}>
+            <AlertsPage />
+          </MemoryRouter>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    const [project1, project2, sameProcess] = await Promise.all([
+      api.get('projects', 'project-1'),
+      api.get('projects', 'project-2'),
+      api.get('processes', 'process-1-1'),
+    ])
+    const user = userEvent.setup()
+    await screen.findByRole('button', { name: '絞り込む' })
+    await waitFor(() =>
+      expect(list).toHaveBeenCalledWith(
+        'processes',
+        expect.objectContaining({ includeDeleted: true }),
+        expect.anything(),
+      ),
+    )
+    await user.click(screen.getByRole('combobox', { name: '対象工程' }))
+    await user.click(
+      await screen.findByRole('option', {
+        name: `${sameProcess.code} — ${sameProcess.names.ja}`,
+      }),
+    )
+    list.mockClear()
+    await user.click(screen.getByRole('button', { name: /案件/ }))
+    await user.click(
+      screen.getByRole('option', {
+        name: `${project1.code} ${project1.names.ja}`,
+      }),
+    )
+    await waitFor(() =>
+      expect(list).toHaveBeenCalledWith(
+        'alerts',
+        expect.objectContaining({ projectId: project1.id, conditions: [] }),
+        expect.anything(),
+      ),
+    )
+    expect(screen.getByRole('combobox', { name: '対象工程' })).toHaveValue(
+      `${sameProcess.code} — ${sameProcess.names.ja}`,
+    )
+    await user.clear(screen.getByRole('combobox', { name: '対象工程' }))
+    await user.click(screen.getByRole('combobox', { name: '対象工程' }))
+    const options = (await screen.findAllByRole('option')).map(
+      (option) => option.textContent ?? '',
+    )
+    expect(options.some((name) => name.startsWith(project1.code))).toBe(true)
+    expect(options.some((name) => name.startsWith(project2.code))).toBe(false)
+  })
+  it('marks deleted projects and does not link to them', async () => {
+    const api = createStubApi({ databaseName: crypto.randomUUID() })
+    clients.push(api)
+    const original = api.list.bind(api)
+    vi.spyOn(api, 'list').mockImplementation(
+      async (resource, query, signal) => {
+        const result = await original(resource, query, signal)
+        return resource === 'projects'
+          ? {
+              ...result,
+              items: result.items.map((item) =>
+                item.id === 'project-2'
+                  ? { ...item, deletedAt: '2026-11-30T00:00:00.000Z' }
+                  : item,
+              ),
+            }
+          : result
+      },
+    )
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ApiProvider api={api}>
+          <MemoryRouter>
+            <AlertsPage />
+          </MemoryRouter>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    const project = await api.get('projects', 'project-2')
+    const label = `${project.code} ${project.names.ja} [削除済み]`
+    expect(await screen.findByText(label)).toBeVisible()
+    expect(screen.queryByRole('link', { name: label })).toBeNull()
+  })
   it('reloads the selected revision after conflict before saving again', async () => {
     const api = createStubApi({ databaseName: crypto.randomUUID() })
     clients.push(api)
