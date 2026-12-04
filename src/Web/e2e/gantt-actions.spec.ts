@@ -74,7 +74,7 @@ test('a late Gantt bar remains clickable as details open during a double-click',
 }) => {
   await page.setViewportSize({ width: 1440, height: 700 })
   await page.goto('/projects/project-1/gantt?from=2026-10-24&to=2026-11-30')
-  await page.getByRole('button', { name: /尺度/ }).click()
+  await page.getByRole('button', { name: /表示単位/ }).click()
   await page.getByRole('option', { name: '日', exact: true }).click()
   const bar = page.getByRole('button', { name: /PJ-2026-001-3.*:.*–/ })
   await expect(bar).toBeInViewport()
@@ -117,17 +117,24 @@ test('View options are mode-aware and preserve the Gantt period', async ({
   page,
 }) => {
   await page.goto('/projects/project-1/gantt?from=2026-11-01&to=2026-11-30')
-  await page.locator('summary', { hasText: /^表示$/ }).click()
+  const viewMenu = page.locator('summary', { hasText: /^表示$/ })
+  await viewMenu.click()
   await expect(page.getByRole('checkbox', { name: '休日圧縮' })).toBeVisible()
   await page.getByRole('button', { name: '工程一覧のみ', exact: true }).click()
-  await expect(page.getByRole('textbox', { name: '表示開始日' })).toHaveCount(0)
   await expect(
     page.getByRole('button', { name: '本日へ', exact: true }),
   ).toHaveCount(0)
+  // Choosing a mode closes the view menu, so reopen it to inspect its options.
+  await viewMenu.click()
   await expect(
     page.getByRole('button', { name: '表示列', exact: true }),
   ).toBeVisible()
+  await expect(page.getByRole('textbox', { name: '表示開始日' })).toHaveCount(0)
   await page.getByRole('button', { name: 'ガントのみ', exact: true }).click()
+  await expect(
+    page.getByRole('button', { name: '本日へ', exact: true }),
+  ).toBeVisible()
+  await viewMenu.click()
   await expect(page.getByRole('textbox', { name: '表示開始日' })).toHaveValue(
     '2026-11-01',
   )
