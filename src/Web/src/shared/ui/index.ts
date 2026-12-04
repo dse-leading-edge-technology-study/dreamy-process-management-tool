@@ -40,6 +40,11 @@ export type {
   StateProps,
   CardProps,
 } from './Primitives'
+export { Tab, TabList, SegmentedControl } from './Tabs'
+export { tabClassName, tabListClassName } from './tabStyles'
+export { TruncatedText } from './TruncatedText'
+export type { TruncatedTextProps } from './TruncatedText'
+export type { TabProps, SegmentedControlProps } from './Tabs'
 export { ListPageHeader, FilterBar } from './ListPageHeader'
 export type { ListPageHeaderProps, FilterBarProps } from './ListPageHeader'
 export { Timeline } from './Timeline'

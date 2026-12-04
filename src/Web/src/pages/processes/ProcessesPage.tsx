@@ -58,6 +58,7 @@ import {
   Field,
   FilterBar,
   ListPageHeader,
+  SegmentedControl,
   SelectField,
   StatusBadge,
   Timeline,
@@ -1253,28 +1254,21 @@ export default function ProcessesPage() {
             <details ref={viewMenu} className={styles.viewMenu}>
               <summary>{t('view')}</summary>
               <div className={styles.viewOptions}>
-                <div
-                  role="group"
-                  aria-label={t('mode')}
-                  className={styles.modes}
-                >
-                  {modes.map((mode) => (
-                    <Button
-                      key={mode}
-                      aria-pressed={state.mode === mode}
-                      variant={state.mode === mode ? 'primary' : 'secondary'}
-                      onClick={() => {
-                        dispatch({ type: 'mode', mode })
-                        if (viewMenu.current) {
-                          viewMenu.current.open = false
-                          viewMenu.current.querySelector('summary')?.focus()
-                        }
-                      }}
-                    >
-                      {t(mode)}
-                    </Button>
-                  ))}
-                </div>
+                <SegmentedControl
+                  label={t('mode')}
+                  value={state.mode}
+                  options={modes.map((mode) => ({
+                    value: mode,
+                    label: t(mode),
+                  }))}
+                  onChange={(mode) => {
+                    dispatch({ type: 'mode', mode })
+                    if (viewMenu.current) {
+                      viewMenu.current.open = false
+                      viewMenu.current.querySelector('summary')?.focus()
+                    }
+                  }}
+                />
                 <Toolbar>
                   <Button
                     onClick={() =>
