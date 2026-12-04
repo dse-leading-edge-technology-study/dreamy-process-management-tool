@@ -1,4 +1,5 @@
-import { useState, type CSSProperties } from 'react'
+import { useEffect, useId, useRef, useState, type CSSProperties } from 'react'
+import { createPortal } from 'react-dom'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate, useParams } from 'react-router-dom'
 import {
@@ -26,6 +27,7 @@ import {
   Toolbar,
 } from '../../shared/ui'
 import {
+  capacityCellLabel,
   capacityPeriodStart,
   capacityStatus,
   groupCapacity,
@@ -38,6 +40,24 @@ import styles from './capacity.module.css'
 type SummaryRow = ReturnType<typeof groupCapacity>[number]
 type Period = { startDate: string; endDate: string }
 type Contribution = { row: SummaryRow; period: Period; resource: string }
+function tooltipPlacement(target: HTMLElement) {
+  const rect = target.getBoundingClientRect()
+  const above = rect.bottom + 120 > window.innerHeight
+  // No gap between the cell and the tooltip so the pointer can move onto it.
+  return {
+    left: Math.max(8, Math.min(rect.left, window.innerWidth - 248)),
+    top: above ? rect.top : rect.bottom,
+    above,
+  }
+}
+type CellTooltip = {
+  key: string
+  lines: string[]
+  left: number
+  top: number
+  above: boolean
+  target: HTMLElement
+}
 const capacityStates = [
   'normal',
   'warning',
@@ -66,6 +86,63 @@ function ProjectCapacity({ id }: { id: string }) {
   const [resourceId, setResourceId] = useState('')
   const [expanded, setExpanded] = useState<string[]>([])
   const [contribution, setContribution] = useState<Contribution | null>(null)
+  const [tooltip, setTooltip] = useState<CellTooltip | null>(null)
+  const tooltipRef = useRef<HTMLDivElement>(null)
+  const hideTimer = useRef<number | undefined>(undefined)
+  const tooltipId = useId()
+  const tooltipTarget = tooltip?.target
+  const cancelHide = () => window.clearTimeout(hideTimer.current)
+  // A short delay lets the pointer travel from a cell onto its tooltip (WCAG 1.4.13).
+  const hideSoon = () => {
+    cancelHide()
+    hideTimer.current = window.setTimeout(() => setTooltip(null), 120)
+  }
+  useEffect(() => cancelHide, [])
+  useEffect(() => {
+    if (!tooltipTarget) return
+    let frame: number | undefined
+    const follow = () => {
+      if (frame !== undefined) return
+      frame = window.requestAnimationFrame(() => {
+        frame = undefined
+        const rect = tooltipTarget.getBoundingClientRect()
+        const bounds = tooltipTarget
+          .closest('[role="region"]')
+          ?.getBoundingClientRect()
+        const outside =
+          !tooltipTarget.isConnected ||
+          (bounds !== undefined &&
+            (rect.right <= bounds.left ||
+              rect.left >= bounds.right ||
+              rect.bottom <= bounds.top ||
+              rect.top >= bounds.bottom))
+        setTooltip((current) =>
+          current?.target !== tooltipTarget
+            ? current
+            : outside
+              ? null
+              : { ...current, ...tooltipPlacement(tooltipTarget) },
+        )
+      })
+    }
+    const dismiss = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setTooltip(null)
+    }
+    window.addEventListener('scroll', follow, true)
+    window.addEventListener('resize', follow)
+    window.addEventListener('keydown', dismiss)
+    return () => {
+      if (frame !== undefined) window.cancelAnimationFrame(frame)
+      window.removeEventListener('scroll', follow, true)
+      window.removeEventListener('resize', follow)
+      window.removeEventListener('keydown', dismiss)
+    }
+  }, [tooltipTarget])
+  const showTooltip = (target: HTMLElement, key: string, lines: string[]) => {
+    cancelHide()
+    if (contribution) return
+    setTooltip({ key, lines, target, ...tooltipPlacement(target) })
+  }
   const project = useEntity('projects', id)
   const resources = useCollectionPages('resources')
   const processes = useCollectionPages('processes', { projectId: id })
@@ -272,16 +349,21 @@ function ProjectCapacity({ id }: { id: string }) {
             <EmptyState />
           ) : (
             <>
-              <ul className={styles.legend} aria-label={t('legend')}>
-                {capacityStates.map((status) => (
-                  <li key={status} data-load={status}>
-                    {statusMarks[status] && (
-                      <strong aria-hidden="true">{statusMarks[status]} </strong>
-                    )}
-                    {t(status)}
-                  </li>
-                ))}
-              </ul>
+              <div className={styles.legendBar}>
+                <ul className={styles.legend} aria-label={t('legend')}>
+                  {capacityStates.map((status) => (
+                    <li key={status} data-load={status}>
+                      {statusMarks[status] && (
+                        <strong aria-hidden="true">
+                          {statusMarks[status]}{' '}
+                        </strong>
+                      )}
+                      {t(status)}
+                    </li>
+                  ))}
+                </ul>
+                <p className={styles.cellValue}>{t('cellValue')}</p>
+              </div>
               <Timeline
                 rows={timelineRows}
                 fill
@@ -357,6 +439,18 @@ function ProjectCapacity({ id }: { id: string }) {
                             const value =
                               ratio === null ? t(status) : ratioLabel(ratio)
                             const accessibleLabel = `${label} · ${item.unit} · ${value}${ratio === null ? '' : ` · ${t(status)}`}`
+                            const cellText =
+                              ratio === null
+                                ? (statusMarks[status] ?? '·')
+                                : capacityCellLabel(ratio)
+                            const tooltipKey = `${row.id}|${date}|${item.unit}`
+                            const tooltipLines = [
+                              `${label} · ${item.unit}`,
+                              `${t('ratio')}: ${ratioLabel(ratio)}`,
+                              `${t('demand')}: ${number(item.demand)}`,
+                              `${t('capacity')}: ${number(item.capacity)}`,
+                              `${t('status')}: ${t(status)}`,
+                            ]
                             const tint =
                               ratio === null
                                 ? 16
@@ -370,19 +464,55 @@ function ProjectCapacity({ id }: { id: string }) {
                                 style={
                                   { '--load-tint': `${tint}%` } as CSSProperties
                                 }
+                                data-long={cellText.length > 4 ? '' : undefined}
                                 aria-label={accessibleLabel}
-                                title={accessibleLabel}
-                                onClick={() =>
+                                aria-describedby={
+                                  tooltip?.key === tooltipKey
+                                    ? tooltipId
+                                    : undefined
+                                }
+                                onMouseEnter={(event) =>
+                                  showTooltip(
+                                    event.currentTarget,
+                                    tooltipKey,
+                                    tooltipLines,
+                                  )
+                                }
+                                onMouseLeave={(event) => {
+                                  if (
+                                    !(
+                                      event.relatedTarget instanceof Node &&
+                                      tooltipRef.current?.contains(
+                                        event.relatedTarget,
+                                      )
+                                    ) &&
+                                    document.activeElement !==
+                                      event.currentTarget
+                                  )
+                                    hideSoon()
+                                }}
+                                onFocus={(event) =>
+                                  showTooltip(
+                                    event.currentTarget,
+                                    tooltipKey,
+                                    tooltipLines,
+                                  )
+                                }
+                                onBlur={(event) => {
+                                  if (!event.currentTarget.matches(':hover'))
+                                    setTooltip(null)
+                                }}
+                                onClick={() => {
+                                  cancelHide()
+                                  setTooltip(null)
                                   setContribution({
                                     row: item,
                                     period: cellPeriod,
                                     resource: row.label,
                                   })
-                                }
+                                }}
                               >
-                                {ratio !== null
-                                  ? value
-                                  : (statusMarks[status] ?? '·')}
+                                {cellText}
                               </button>
                             )
                           })
@@ -407,6 +537,36 @@ function ProjectCapacity({ id }: { id: string }) {
           )}
         </Card>
       )}
+      {tooltip &&
+        createPortal(
+          <div
+            ref={tooltipRef}
+            id={tooltipId}
+            role="tooltip"
+            className={styles.tooltip}
+            style={{
+              left: tooltip.left,
+              top: tooltip.top,
+              transform: tooltip.above ? 'translateY(-100%)' : undefined,
+            }}
+            onMouseEnter={cancelHide}
+            onMouseLeave={(event) => {
+              if (
+                !(
+                  event.relatedTarget instanceof Node &&
+                  tooltip.target.contains(event.relatedTarget)
+                ) &&
+                document.activeElement !== tooltip.target
+              )
+                hideSoon()
+            }}
+          >
+            {tooltip.lines.map((line) => (
+              <div key={line}>{line}</div>
+            ))}
+          </div>,
+          document.body,
+        )}
       <Drawer
         title={t('contribution')}
         open={contribution !== null}
