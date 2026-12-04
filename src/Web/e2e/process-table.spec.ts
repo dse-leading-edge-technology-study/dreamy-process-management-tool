@@ -88,3 +88,23 @@ test('shows process columns once in the side-by-side view', async ({
   ])
   expect(Math.abs(listScroll - ganttScroll)).toBeLessThanOrEqual(1)
 })
+
+test('keeps Gantt row labels when narrow screens stack the side-by-side panes', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 700, height: 900 })
+  await page.goto('/projects/project-1/processes?from=2026-11-01&to=2026-11-30')
+  const list = page.getByRole('region', { name: '工程一覧' })
+  await expect(list.locator('tbody tr').first()).toBeVisible()
+  const code = await list
+    .locator('tbody tr td:nth-child(2) button')
+    .first()
+    .innerText()
+  await page.getByText('表示', { exact: true }).click()
+  await page.getByRole('button', { name: '左右分割' }).click()
+  const gantt = page.getByRole('region', { name: 'ガントのみ' })
+  await expect(gantt.getByText(code, { exact: true })).toBeVisible()
+  await expect(
+    page.getByRole('separator', { name: '一覧とガントの境界' }),
+  ).toHaveCount(0)
+})

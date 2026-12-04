@@ -343,16 +343,9 @@
   }
 }
 @media (max-width: 760px) {
-  .horizontal,
-  .horizontal.aligned {
+  .horizontal {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto auto;
-  }
-  .horizontal.aligned {
-    grid-template-rows: minmax(320px, 1fr) minmax(320px, 1fr) auto;
-  }
-  .paneSplitter {
-    display: none;
   }
   .form,
   .condition {

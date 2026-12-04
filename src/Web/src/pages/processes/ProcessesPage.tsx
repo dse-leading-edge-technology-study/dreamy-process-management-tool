@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useReducer,
@@ -60,7 +61,7 @@ import {
 } from '../../shared/ui'
 import type { Column, TimelineScale, WeekLabelMode } from '../../shared/ui'
 import { addDays } from '../../shared/lib/dateOnly'
-import { useDisplayPreferences } from '../../shared/hooks'
+import { useDisplayPreferences, useMediaQuery } from '../../shared/hooks'
 import { PlanDrafts } from '../../features/processes/PlanDrafts'
 import { usePlanDrafts } from '../../features/processes/planQueries'
 import {
@@ -95,8 +96,31 @@ const detailPanelTop = 130
 const hierarchyBatchSize = 20
 const minListPaneRatio = 20
 const maxListPaneRatio = 80
-const clampListPaneRatio = (value: number) =>
-  Math.round(Math.max(minListPaneRatio, Math.min(maxListPaneRatio, value)))
+const minListPaneWidth = 240
+const minGanttPaneWidth = 320
+const paneSplitterWidth = 12
+// Matches the breakpoint where processes.module.css stacks the panes.
+const narrowPanesQuery = '(max-width: 760px)'
+// The grid's minmax() minimums win over the ratio on narrow containers, so the reachable range depends on the width.
+function listPaneRange(width: number) {
+  const available = width - paneSplitterWidth
+  if (available <= minListPaneWidth + minGanttPaneWidth)
+    return { min: minListPaneRatio, max: maxListPaneRatio }
+  return {
+    min: Math.max(
+      minListPaneRatio,
+      Math.ceil((minListPaneWidth / available) * 100),
+    ),
+    max: Math.min(
+      maxListPaneRatio,
+      Math.floor((1 - minGanttPaneWidth / available) * 100),
+    ),
+  }
+}
+const clampListPaneRatio = (
+  value: number,
+  range: { min: number; max: number },
+) => Math.round(Math.max(range.min, Math.min(range.max, value)))
 
 function detailPanelPosition(event?: MouseEvent<HTMLElement>): CSSProperties {
   const position: CSSProperties = {
@@ -258,7 +282,20 @@ export default function ProcessesPage() {
   const [scale, setScale] = useState<TimelineScale>('week')
   const [weekLabelMode, setWeekLabelMode] = useState<WeekLabelMode>('start')
   const [listPaneRatio, setListPaneRatio] = useState(50)
-  const panes = useRef<HTMLDivElement>(null)
+  const [panes, setPanes] = useState<HTMLDivElement | null>(null)
+  const [panesWidth, setPanesWidth] = useState(0)
+  const listPaneId = useId()
+  const narrowPanes = useMediaQuery(narrowPanesQuery)
+  useLayoutEffect(() => {
+    if (!panes) return
+    const measure = () => setPanesWidth(panes.getBoundingClientRect().width)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(panes)
+    return () => observer.disconnect()
+  }, [panes])
+  const listPaneLimits = listPaneRange(panesWidth)
+  const shownListPaneRatio = clampListPaneRatio(listPaneRatio, listPaneLimits)
   const [compress, setCompress] = useState(false)
   const [assigned, setAssigned] = useState(false)
   const [showDependencies, setShowDependencies] = useState(true)
@@ -979,8 +1016,9 @@ export default function ProcessesPage() {
               : row.assigneeIds.join(', '),
         )
       : undefined
-  // Side by side, the list already shows each row, so the Gantt shows bars only and both panes share one row grid.
-  const alignedPanes = state.mode === 'horizontal' && !cross && !groupedRows
+  // Side by side (unless stacked on narrow screens), the list already shows each row, so the Gantt shows bars only and both panes share one row grid.
+  const alignedPanes =
+    state.mode === 'horizontal' && !cross && !groupedRows && !narrowPanes
   const table = (tableRows: Process[]) => (
     <DataTable
       fill={alignedPanes}
@@ -1409,17 +1447,18 @@ export default function ProcessesPage() {
         <EmptyState title={t('empty')} />
       ) : (
         <div
-          ref={panes}
+          ref={setPanes}
           className={`${styles.panes} ${styles[state.mode]} ${alignedPanes ? styles.aligned : ''}`}
           style={
             alignedPanes
               ? ({
-                  '--aligned-columns': `minmax(240px, ${listPaneRatio}fr) 12px minmax(320px, ${100 - listPaneRatio}fr)`,
+                  '--aligned-columns': `minmax(${minListPaneWidth}px, ${shownListPaneRatio}fr) ${paneSplitterWidth}px minmax(${minGanttPaneWidth}px, ${100 - shownListPaneRatio}fr)`,
                 } as CSSProperties)
               : undefined
           }
         >
           <section
+            id={listPaneId}
             aria-label={t('list')}
             className={`${styles.pane} ${state.mode === 'gantt' ? styles.hidden : ''}`}
             style={
@@ -1492,26 +1531,33 @@ export default function ProcessesPage() {
               role="separator"
               aria-label={t('paneDivider')}
               aria-orientation="vertical"
-              aria-valuemin={minListPaneRatio}
-              aria-valuemax={maxListPaneRatio}
-              aria-valuenow={listPaneRatio}
-              aria-valuetext={`${listPaneRatio}%`}
+              aria-controls={listPaneId}
+              aria-valuemin={listPaneLimits.min}
+              aria-valuemax={listPaneLimits.max}
+              aria-valuenow={shownListPaneRatio}
+              aria-valuetext={`${shownListPaneRatio}%`}
               tabIndex={0}
               className={styles.paneSplitter}
               onPointerDown={(event) => {
-                const container = panes.current
+                const container = panes
                 if (!container) return
                 event.preventDefault()
                 const handle = event.currentTarget
                 handle.setPointerCapture(event.pointerId)
                 const move = (moveEvent: globalThis.PointerEvent) => {
                   const box = container.getBoundingClientRect()
-                  if (box.width > 0)
-                    setListPaneRatio(
-                      clampListPaneRatio(
-                        ((moveEvent.clientX - box.left) / box.width) * 100,
-                      ),
-                    )
+                  const available = box.width - paneSplitterWidth
+                  if (available <= 0) return
+                  setPanesWidth(box.width)
+                  // Keep the pointer on the splitter's center line.
+                  const listWidth =
+                    moveEvent.clientX - box.left - paneSplitterWidth / 2
+                  setListPaneRatio(
+                    clampListPaneRatio(
+                      (listWidth / available) * 100,
+                      listPaneRange(box.width),
+                    ),
+                  )
                 }
                 const finish = () => {
                   handle.removeEventListener('pointermove', move)
@@ -1525,17 +1571,17 @@ export default function ProcessesPage() {
               onKeyDown={(event) => {
                 const next =
                   event.key === 'ArrowLeft'
-                    ? listPaneRatio - 5
+                    ? shownListPaneRatio - 5
                     : event.key === 'ArrowRight'
-                      ? listPaneRatio + 5
+                      ? shownListPaneRatio + 5
                       : event.key === 'Home'
-                        ? minListPaneRatio
+                        ? listPaneLimits.min
                         : event.key === 'End'
-                          ? maxListPaneRatio
+                          ? listPaneLimits.max
                           : null
                 if (next === null) return
                 event.preventDefault()
-                setListPaneRatio(clampListPaneRatio(next))
+                setListPaneRatio(clampListPaneRatio(next, listPaneLimits))
               }}
             />
           )}
