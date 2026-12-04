@@ -388,7 +388,9 @@ describe('workspace display and scheduling interactions', () => {
     await userEvent.click(
       screen.getByRole('button', { name: i18n.t('processes:gantt') }),
     )
-    const separator = await screen.findByRole('separator')
+    const separator = await screen.findByRole('separator', {
+      name: i18n.t('common:timelineLabelWidth'),
+    })
     expect(separator).toHaveAttribute('aria-valuenow', '420')
     fireEvent.keyDown(separator, { key: 'ArrowRight' })
     await waitFor(async () =>
@@ -400,15 +402,17 @@ describe('workspace display and scheduling interactions', () => {
     await userEvent.click(
       screen.getByRole('button', { name: i18n.t('processes:gantt') }),
     )
-    expect(await screen.findByRole('separator')).toHaveAttribute(
-      'aria-valuenow',
-      '440',
-    )
+    expect(
+      await screen.findByRole('separator', {
+        name: i18n.t('common:timelineLabelWidth'),
+      }),
+    ).toHaveAttribute('aria-valuenow', '440')
     await choose('Saved views', 'Task owners')
-    expect(await screen.findByRole('separator')).toHaveAttribute(
-      'aria-valuenow',
-      '560',
-    )
+    expect(
+      await screen.findByRole('separator', {
+        name: i18n.t('common:timelineLabelWidth'),
+      }),
+    ).toHaveAttribute('aria-valuenow', '560')
     const timeline = within(
       await screen.findByRole('region', { name: 'Timeline' }),
     )
@@ -720,12 +724,11 @@ describe('workspace display and scheduling interactions', () => {
         name: i18n.t('processes:moveRight', { name: 'Planned effort' }),
       }),
     )
-    fireEvent.change(
-      dialog.getByLabelText(
-        i18n.t('processes:columnWidth', { name: 'Planned effort' }),
-      ),
-      { target: { value: '220' } },
+    const widthField = dialog.getByLabelText(
+      i18n.t('processes:columnWidth', { name: 'Planned effort' }),
     )
+    await userEvent.clear(widthField)
+    await userEvent.type(widthField, '220{Enter}')
     await userEvent.click(dialog.getByRole('button', { name: 'Save' }))
     await waitFor(async () =>
       expect((await api.getPreferences()).columns.processes).toContain(
@@ -766,6 +769,32 @@ describe('workspace display and scheduling interactions', () => {
     ).toHaveValue(220)
   })
 
+  it('saves column choices at once and clears them when reset to the default', async () => {
+    setup()
+    await screen.findByRole('button', { name: 'PJ-2026-001-1' })
+    await userEvent.click(screen.getByRole('button', { name: 'Columns' }))
+    const menu = within(screen.getByRole('menu', { name: 'Columns' }))
+    await userEvent.click(
+      menu.getByRole('menuitemcheckbox', { name: i18n.t('processes:status') }),
+    )
+    await waitFor(async () =>
+      expect((await api.getPreferences()).columns.processes).toEqual([
+        'progress',
+        'startDate',
+        'endDate',
+      ]),
+    )
+    expect(screen.getByRole('menu', { name: 'Columns' })).toBeVisible()
+    await userEvent.click(
+      menu.getByRole('menuitem', { name: i18n.t('common:resetColumns') }),
+    )
+    await waitFor(async () =>
+      expect((await api.getPreferences()).columns.processes).toBeUndefined(),
+    )
+    expect(
+      screen.getByRole('columnheader', { name: i18n.t('processes:status') }),
+    ).toBeVisible()
+  })
   it('shows a dash for effort in a group that contains only parents', async () => {
     const records = (await api.list('processes', { projectId: 'project-1' }))
       .items

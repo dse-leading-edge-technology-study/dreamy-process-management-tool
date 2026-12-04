@@ -23,5 +23,6 @@ export {
   useSession,
   useSignIn,
   useSignOut,
+  invalidateFresh,
 } from './hooks'
 export type { SaveVariables } from './hooks'

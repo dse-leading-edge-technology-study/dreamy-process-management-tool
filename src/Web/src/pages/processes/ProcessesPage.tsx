@@ -1,6 +1,7 @@
 import { processProgressText } from '../../features/processes/progressText'
 import {
   useCallback,
+  useContext,
   useEffect,
   useId,
   useLayoutEffect,
@@ -42,6 +43,8 @@ import {
   Button,
   CheckboxField,
   ColumnPicker,
+  ColumnWidthsContext,
+  columnMinWidth,
   DataTable,
   Dialog,
   EmptyState,
@@ -54,9 +57,15 @@ import {
   StatusBadge,
   Timeline,
   Toolbar,
+  minColumnWidth,
   timelineHeaderHeight,
 } from '../../shared/ui'
-import type { Column, TimelineScale, WeekLabelMode } from '../../shared/ui'
+import type {
+  Column,
+  ColumnWidths,
+  TimelineScale,
+  WeekLabelMode,
+} from '../../shared/ui'
 import { addDays } from '../../shared/lib/dateOnly'
 import { useDisplayPreferences, useMediaQuery } from '../../shared/hooks'
 import { PlanDrafts } from '../../features/processes/PlanDrafts'
@@ -87,10 +96,10 @@ import { InlineProcessEdit } from '../../features/processes/InlineProcessEdit'
 import { ScheduleOverlay } from '../../features/processes/ScheduleOverlay'
 import { ApiFeedback } from '../../features/processes/ApiFeedback'
 import { AggregatedMark } from '../../features/processes/AggregatedMark'
+import { ColumnWidthField } from '../../features/processes/ColumnWidthField'
 import styles from '../../features/processes/processes.module.css'
 
 const detailPanelInset = 24
-const defaultProcessColumns = ['status', 'progress', 'startDate', 'endDate']
 const timelineColumnIds = ['code', 'name', 'progress', 'assignees']
 const defaultTimelineColumns = ['code', 'name', 'progress']
 const detailPanelWidth = 520
@@ -103,6 +112,8 @@ const minGanttPaneWidth = 320
 const paneSplitterWidth = 12
 // Matches the breakpoint where processes.module.css stacks the panes.
 const narrowPanesQuery = '(max-width: 760px)'
+// Below 1280px the default columns fit the tablet width without horizontal scroll.
+const tabletColumnsQuery = '(max-width: 1279px)'
 // The grid's minmax() minimums win over the ratio on narrow containers, so the reachable range depends on the width.
 function listPaneRange(width: number) {
   const available = width - paneSplitterWidth
@@ -209,22 +220,47 @@ export default function ProcessesPage() {
     return initial
   })
   const [settingsOverride, setSettingsOverride] = useState<DisplaySettings>()
+  const columnWidthStore = useContext(ColumnWidthsContext)
+  const savedColumnWidths = columnWidthStore?.get('processes')
+  const tabletColumns = useMediaQuery(tabletColumnsQuery)
+  const defaultColumns = useMemo(
+    () =>
+      tabletColumns
+        ? ['status', 'endDate']
+        : ['status', 'progress', 'startDate', 'endDate'],
+    [tabletColumns],
+  )
   const settings = useMemo<DisplaySettings>(
     () =>
       settingsOverride ?? {
-        columns: preferences.data?.columns.processes ?? defaultProcessColumns,
-        columnWidths: {},
+        columns: preferences.data?.columns.processes ?? defaultColumns,
+        columnWidths: savedColumnWidths ?? {},
         timeline: preferences.data?.timeline,
         groupBy: '',
         aggregate: 'none',
         sorts: [],
         expandedIds: [],
       },
-    [settingsOverride, preferences.data?.columns, preferences.data?.timeline],
+    [
+      settingsOverride,
+      preferences.data?.columns,
+      preferences.data?.timeline,
+      defaultColumns,
+      savedColumnWidths,
+    ],
   )
   function setSettings(update: SetStateAction<DisplaySettings>) {
     setSettingsOverride((current) =>
       typeof update === 'function' ? update(current ?? settings) : update,
+    )
+  }
+  // Widths typed in the display settings and widths dragged in the table share
+  // one saved value.
+  function changeColumnWidths(columnWidths: ColumnWidths) {
+    setSettings((current) => ({ ...current, columnWidths }))
+    columnWidthStore?.set(
+      'processes',
+      Object.keys(columnWidths).length ? columnWidths : undefined,
     )
   }
   const [columnPicker, setColumnPicker] = useState(false)
@@ -314,11 +350,18 @@ export default function ProcessesPage() {
   // Column choices apply to the table at once and are saved per user.
   function saveProcessColumns(columns: string[]) {
     setSettings((current) => ({ ...current, columns }))
-    if (preferences.data)
-      columnSave.mutate({
-        ...preferences.data,
-        columns: { ...preferences.data.columns, processes: columns },
-      })
+    if (!preferences.data) return
+    const others = { ...preferences.data.columns }
+    delete others.processes
+    // Choosing the width-dependent default clears the saved columns, so the
+    // default keeps following the screen width.
+    columnSave.mutate({
+      ...preferences.data,
+      columns:
+        columns.join() === defaultColumns.join()
+          ? others
+          : { ...others, processes: columns },
+    })
   }
   function saveTimelineSettings(next: typeof timelineSettings) {
     setSettings((current) => ({ ...current, timeline: next }))
@@ -795,7 +838,7 @@ export default function ProcessesPage() {
                   ].includes(key) || attributeTypes.get(key) === 'date'
                 ? 'date'
                 : 'name',
-        width: settings.columnWidths[key] ?? 140,
+        width: 140,
         render: (row) => {
           switch (key) {
             case 'status':
@@ -1043,6 +1086,7 @@ export default function ProcessesPage() {
     state.mode === 'horizontal' && !cross && !groupedRows && !narrowPanes
   const table = (tableRows: Process[]) => (
     <DataTable
+      tableId="processes"
       fill={alignedPanes}
       columns={columns}
       rows={tableRows}
@@ -1059,6 +1103,8 @@ export default function ProcessesPage() {
         dispatch({ type: 'select', ids: ids.map(String) })
       }
       rowHeight={display.rowHeight}
+      columnWidths={settings.columnWidths}
+      onColumnWidthsChange={changeColumnWidths}
       scrollLeft={state.scroll.list.left}
       scrollTop={state.scroll.list.top}
       onScrollChange={({ scrollLeft, scrollTop }) =>
@@ -1219,7 +1265,7 @@ export default function ProcessesPage() {
                   })),
                 ]}
                 value={settings.columns}
-                defaultValue={defaultProcessColumns}
+                defaultValue={defaultColumns}
                 onChange={saveProcessColumns}
                 actions={[
                   {
@@ -1664,6 +1710,7 @@ export default function ProcessesPage() {
                   onLabelWidthChange={(labelWidth) =>
                     saveTimelineSettings({ ...timelineSettings, labelWidth })
                   }
+                  labelColumnsId="processes-gantt"
                   labelColumns={['code', 'name', 'progress', 'assignees']
                     .filter((column) => timelineColumns.includes(column))
                     .map((column) => ({
@@ -1813,16 +1860,20 @@ export default function ProcessesPage() {
               </Button>
               <Button
                 pending={savePreferences.isPending}
-                onClick={() =>
-                  preferences.data &&
+                onClick={() => {
+                  if (!preferences.data) return
+                  const { processes: saved, ...others } =
+                    preferences.data.columns
+                  // An unchanged width-dependent default stays unsaved so it never leaks to another width.
+                  const keepDefault =
+                    !saved && settings.columns.join() === defaultColumns.join()
                   savePreferences.mutate({
                     ...preferences.data,
-                    columns: {
-                      ...preferences.data.columns,
-                      processes: settings.columns,
-                    },
+                    columns: keepDefault
+                      ? others
+                      : { ...others, processes: settings.columns },
                   })
-                }
+                }}
               >
                 {t('save')}
               </Button>
@@ -1879,22 +1930,23 @@ export default function ProcessesPage() {
                   >
                     →
                   </Button>
-                  <Field
+                  <ColumnWidthField
                     label={t('columnWidth', {
                       name: column.names?.[locale] || t(column.id),
                     })}
-                    type="number"
-                    value={String(settings.columnWidths[column.id] ?? 140)}
-                    onChange={(value) => {
-                      if (Number(value) > 0)
-                        setSettings((current) => ({
-                          ...current,
-                          columnWidths: {
-                            ...current.columnWidths,
-                            [column.id]: Number(value),
-                          },
-                        }))
-                    }}
+                    value={settings.columnWidths[column.id] ?? 140}
+                    min={(() => {
+                      const shown = columns.find(
+                        (item) => item.key === column.id,
+                      )
+                      return shown ? columnMinWidth(shown) : minColumnWidth
+                    })()}
+                    onCommit={(width) =>
+                      changeColumnWidths({
+                        ...settings.columnWidths,
+                        [column.id]: width,
+                      })
+                    }
                   />
                 </>
               )}

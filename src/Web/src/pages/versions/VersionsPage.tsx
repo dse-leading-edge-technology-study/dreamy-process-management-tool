@@ -239,6 +239,7 @@ function VersionsWorkspace({ projectId }: { projectId: string }) {
       {versions.data && (
         <Card title={t('version')}>
           <DataTable
+            tableId="versions-1"
             rows={versions.data.items}
             rowKey={(row) => row.id}
             onRowClick={(row) => setDetailId(row.id)}
@@ -339,6 +340,7 @@ function VersionsWorkspace({ projectId }: { projectId: string }) {
         <Card title={t('output')}>
           <Field label={t('filter')} value={search} onChange={setSearch} />
           <DataTable
+            tableId="versions-2"
             rows={rows}
             rowKey={(row) => row.id}
             columns={[

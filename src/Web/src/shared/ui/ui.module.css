@@ -442,20 +442,26 @@ textarea.input {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+/* Keep the conditions on one line and move the actions below them when the
+   row is too narrow; wrap the conditions only when they alone exceed it. */
 .filterBar {
   display: flex;
-  flex: 1 1 auto;
+  flex: 1 0 auto;
+  max-width: 100%;
   flex-wrap: wrap;
   align-items: flex-end;
   gap: var(--space-2) var(--space-3);
   min-width: 0;
 }
+/* An explicit width lets the bar's intrinsic size include the full fields. */
 .filterBar > .field {
   flex: 0 1 180px;
+  width: 180px;
   min-width: 140px;
 }
 .filterBar > .field:has(> input[type='search']) {
   flex: 0 1 280px;
+  width: 280px;
   min-width: 240px;
   max-width: 320px;
 }
@@ -664,12 +670,42 @@ textarea.input {
 .table tbody tr[data-selected='true'] td[data-kind='actions'] {
   background: var(--selected);
 }
+/* Keep the selection and identifying columns visible while scrolling sideways. */
+.table th[data-kind='selection'],
+.table td[data-kind='selection'] {
+  left: 0;
+}
+.table th[data-kind='selection'],
+.table th[data-pinned='true'] {
+  position: sticky;
+  z-index: 3;
+  background: var(--surface-subtle);
+}
+.table td[data-kind='selection'],
+.table td[data-pinned='true'] {
+  position: sticky;
+  z-index: 1;
+  background: var(--surface);
+}
+.table tbody tr:nth-child(even) td[data-kind='selection'],
+.table tbody tr:nth-child(even) td[data-pinned='true'] {
+  background: var(--surface-subtle);
+}
+.table tbody tr:hover td[data-kind='selection'],
+.table tbody tr:hover td[data-pinned='true'] {
+  background: var(--hover);
+}
+.table tbody tr[data-selected='true'] td[data-kind='selection'],
+.table tbody tr[data-selected='true'] td[data-pinned='true'] {
+  background: var(--selected);
+}
 .table caption {
   text-align: left;
   padding: 12px;
   font-weight: 600;
 }
 .table th {
+  position: relative;
   background: var(--surface-subtle);
   font-size: var(--font-sm);
   font-weight: 650;
@@ -681,6 +717,74 @@ textarea.input {
   position: sticky;
   top: 0;
   z-index: 2;
+}
+.table[data-sticky='true'] th[data-kind='selection'],
+.table[data-sticky='true'] th[data-pinned='true'] {
+  z-index: 3;
+}
+/* After the user changes a width, every column keeps the width it was given. */
+.table[data-resized='true'] th,
+.table[data-resized='true'] td {
+  width: auto;
+  min-width: 0;
+  max-width: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.columnResizer {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 1;
+  width: 8px;
+  cursor: col-resize;
+  touch-action: none;
+}
+.columnResizer::after {
+  content: '';
+  position: absolute;
+  top: 25%;
+  bottom: 25%;
+  right: 3px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--border);
+}
+.columnResizer:hover::after,
+.columnResizer:focus-visible::after,
+.columnResizer[data-active='true']::after {
+  top: 0;
+  bottom: 0;
+  background: var(--primary);
+}
+.columnResizer:focus-visible {
+  outline-offset: -3px;
+}
+@media (pointer: coarse) {
+  .columnResizer {
+    width: 16px;
+  }
+  .columnResizer::after {
+    right: 7px;
+  }
+}
+.tableTools {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 4px;
+}
+.tableTools > p {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--font-sm);
 }
 .table th.sortHeader,
 .tableFill .table th.sortHeader {

@@ -3,7 +3,7 @@ import { useContext, useEffect, useRef, useState } from 'react'
 import { Circle, Flag, Square } from 'lucide-react'
 import { Controller, useForm } from 'react-hook-form'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useApi, useCollection } from '../../shared/api'
+import { useApi, useCollection, invalidateFresh } from '../../shared/api'
 import type {
   AttributeValue,
   DuplicateProcessInput,
@@ -90,8 +90,8 @@ export function ProcessDetail({
   const refocusSummary = useRef(false)
   const confirmMarker = useRef<HTMLSpanElement>(null)
   const extendedChanged = async (saved: Process) => {
-    await client.invalidateQueries({ queryKey: ['workspace'] })
-    await client.invalidateQueries({
+    await invalidateFresh(client, { queryKey: ['workspace'] })
+    await invalidateFresh(client, {
       queryKey: ['process-history', process.id],
     })
     onChanged?.(saved)
@@ -108,7 +108,7 @@ export function ProcessDetail({
         ? api.restore('processes', process.id, process.version)
         : api.delete('processes', process.id, process.version),
     onSuccess: async (result) => {
-      await client.invalidateQueries({ queryKey: ['workspace'] })
+      await invalidateFresh(client, { queryKey: ['workspace'] })
       onChanged?.(result)
       refocusSummary.current = true
       setConfirming(false)
@@ -479,8 +479,8 @@ export function ProcessDetail({
           metadata={metadata.data}
           onClose={() => setReleasing(false)}
           onAccepted={() => {
-            void client.invalidateQueries({ queryKey: ['workspace'] })
-            void client.invalidateQueries({
+            void invalidateFresh(client, { queryKey: ['workspace'] })
+            void invalidateFresh(client, {
               queryKey: ['process-history', process.id],
             })
           }}
@@ -545,7 +545,7 @@ function DuplicateDialog({
   const mutation = useMutation({
     mutationFn: (input: DuplicateProcessInput) => api.duplicateProcess(input),
     onSuccess: async (saved) => {
-      await client.invalidateQueries({ queryKey: ['workspace'] })
+      await invalidateFresh(client, { queryKey: ['workspace'] })
       onSaved(saved)
     },
     retry: false,

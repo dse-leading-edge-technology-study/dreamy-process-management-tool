@@ -6,6 +6,7 @@ import {
   useApi,
   type PlanDraft,
   type PlanDraftPolicy,
+  invalidateFresh,
 } from '../../shared/api'
 import { useDisplayPreferences } from '../../shared/hooks'
 import { useTranslation } from '../../shared/i18n'
@@ -97,6 +98,7 @@ export function PlanDrafts({
           {t('createDraft')}
         </Button>
         <DataTable
+          tableId="plan-drafts-1"
           rows={drafts.data ?? []}
           rowKey={(draft) => draft.id}
           rowLabel={(draft) => draft.name}
@@ -264,7 +266,7 @@ function DraftEditor({
   const [receiptMessage, setReceiptMessage] = useState('')
   const [refreshAllowed, setRefreshAllowed] = useState(false)
   const changed = async () => {
-    await client.invalidateQueries({ queryKey: ['workspace'] })
+    await invalidateFresh(client, { queryKey: ['workspace'] })
     onClose()
   }
   const save = useMutation({
@@ -489,6 +491,7 @@ function DraftEditor({
         )}
         {mode === 'promote' && !canonical.isPending && (
           <DataTable
+            tableId="plan-drafts-2"
             rows={draft?.processes ?? []}
             rowKey={(process) => process.id}
             columns={[

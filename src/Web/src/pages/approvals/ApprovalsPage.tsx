@@ -7,6 +7,7 @@ import {
   useCollection,
   useEntity,
   useSession,
+  invalidateFresh,
 } from '../../shared/api'
 import type { Change } from '../../shared/api'
 import { useTranslation } from '../../shared/i18n'
@@ -57,7 +58,7 @@ function Decision({ id, onClose }: { id: string; onClose: () => void }) {
     onSuccess: async () => {
       setConfirmation(null)
       setReason('')
-      await cache.invalidateQueries({ queryKey: ['workspace'] })
+      await invalidateFresh(cache, { queryKey: ['workspace'] })
     },
     onError: () => setConfirmation(null),
     retry: false,
@@ -153,7 +154,7 @@ function Decision({ id, onClose }: { id: string; onClose: () => void }) {
           onAccepted={() => {
             decision.reset()
             setReason('')
-            void cache.invalidateQueries({ queryKey: ['workspace'] })
+            void invalidateFresh(cache, { queryKey: ['workspace'] })
           }}
           onNotFound={() => decision.reset()}
         />
@@ -299,6 +300,7 @@ export default function ApprovalsPage() {
       )}
       {proposals.data && (
         <DataTable
+          tableId="approvals"
           fill
           rows={proposals.data.items}
           rowKey={(row) => row.id}

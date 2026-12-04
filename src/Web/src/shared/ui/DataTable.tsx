@@ -2,6 +2,7 @@ import {
   type MouseEvent,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
@@ -9,6 +10,15 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from '../i18n'
+import { Button } from './Button'
+import { ColumnResizer } from './ColumnResizer'
+import {
+  clampColumnWidth,
+  maxColumnWidth,
+  useColumnWidths,
+  columnMinWidth,
+  type ColumnWidths,
+} from './columnWidthsContext'
 import styles from './ui.module.css'
 export type RowId = string | number
 export type ColumnKind =
@@ -45,13 +55,48 @@ export interface DataTableProps<T> {
   scrollTop?: number
   rowHeight?: number
   onScrollChange?: (position: { scrollLeft: number; scrollTop: number }) => void
+  // Unique key per screen and table for saving the widths the user changes.
+  tableId: string
+  // Controlled widths (px) for screens that also edit them elsewhere.
+  columnWidths?: Readonly<ColumnWidths>
+  onColumnWidthsChange?: (widths: ColumnWidths) => void
 }
 
-function cellStyle<T>(column: Column<T>): CSSProperties {
+const selectionWidth = 40
+const fallbackColumnWidth = 120
+// The actions column always fits its buttons, so it is not resizable.
+function isResizable<T>(column: Column<T>) {
+  return column.kind !== 'actions'
+}
+
+function pixels(value: CSSProperties['width']) {
+  if (typeof value === 'number') return value
+  return typeof value === 'string' && /^\d+(\.\d+)?px$/.test(value)
+    ? Number.parseFloat(value)
+    : undefined
+}
+
+// Columns that take the space left over by the other columns (#45).
+function isFlexible<T>(column: Column<T>) {
+  return Boolean(column.grow) || (column.kind === 'name' && !column.width)
+}
+
+function flexibleMinWidth<T>(column: Column<T>) {
+  return pixels(column.width) ?? (column.kind === 'name' ? 200 : 120)
+}
+
+function cellStyle<T>(
+  column: Column<T>,
+  width: number | undefined,
+  fixed: boolean,
+  left: number | undefined,
+): CSSProperties {
+  if (fixed) return { whiteSpace: column.whiteSpace, left }
   return {
-    width: column.grow ? undefined : column.width,
-    minWidth: column.width,
+    width: width ?? (column.grow ? undefined : column.width),
+    minWidth: width ?? column.width,
     whiteSpace: column.whiteSpace,
+    left,
   }
 }
 
@@ -93,9 +138,161 @@ export function DataTable<T>({
   scrollTop,
   onScrollChange,
   rowHeight,
+  tableId,
+  columnWidths,
+  onColumnWidthsChange,
 }: DataTableProps<T>) {
   const { t } = useTranslation('common')
   const container = useRef<HTMLDivElement>(null)
+  const headers = useRef(new Map<string, HTMLTableCellElement>())
+  const columnKeys = columns.map((item) => item.key).join('|')
+  const stored = useColumnWidths(tableId)
+  const store = stored.store
+  const savedWidths: Readonly<ColumnWidths> = columnWidths ?? stored.widths
+  const [draft, setDraft] = useState<{ key: string; width: number } | null>(
+    null,
+  )
+  const widths: ColumnWidths = {}
+  for (const item of columns) {
+    const width = draft?.key === item.key ? draft.width : savedWidths[item.key]
+    if (width !== undefined && isResizable(item))
+      widths[item.key] = clampColumnWidth(
+        width,
+        columnMinWidth(item),
+        maxColumnWidth,
+      )
+  }
+  const customized = columns.some((item) => widths[item.key] !== undefined)
+  // Widths of the columns the user has not changed, measured before the table
+  // switches to fixed column widths.
+  const [natural, setNatural] = useState<ColumnWidths>({})
+  const [rendered, setRendered] = useState<ColumnWidths>({})
+  const needsMeasure =
+    customized &&
+    columns.some(
+      (item) =>
+        !isFlexible(item) &&
+        widths[item.key] === undefined &&
+        natural[item.key] === undefined,
+    )
+  const fixedLayout = customized && !needsMeasure
+  useLayoutEffect(() => {
+    if (!needsMeasure) return
+    const next: ColumnWidths = {}
+    for (const item of columns) {
+      const width = headers.current.get(item.key)?.getBoundingClientRect().width
+      next[item.key] = Math.round(
+        width || pixels(item.width) || fallbackColumnWidth,
+      )
+    }
+    // Layout must be read from the DOM before the fixed widths are painted.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setNatural((current) => ({ ...current, ...next }))
+  }, [needsMeasure, columns])
+  // With fixed widths, widen the actions column whenever its buttons no longer
+  // fit, for example after rows load.
+  useLayoutEffect(() => {
+    if (!fixedLayout) return
+    const next: ColumnWidths = {}
+    for (const item of columns) {
+      if (isResizable(item)) continue
+      const header = headers.current.get(item.key)
+      const table = header?.closest('table')
+      if (!header || !table) continue
+      let width = header.scrollWidth
+      for (const row of table.tBodies[0]?.rows ?? [])
+        width = Math.max(width, row.cells[header.cellIndex]?.scrollWidth ?? 0)
+      if (width > (natural[item.key] ?? 0)) next[item.key] = Math.ceil(width)
+    }
+    if (Object.keys(next).length)
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setNatural((current) => ({ ...current, ...next }))
+  }, [fixedLayout, columns, natural, rows])
+  useEffect(() => {
+    let frame: number | undefined
+    const update = () => {
+      frame = undefined
+      const next: ColumnWidths = {}
+      for (const [key, header] of headers.current) {
+        const width = Math.round(header.getBoundingClientRect().width)
+        if (width > 0) next[key] = width
+      }
+      setRendered((current) =>
+        Object.keys(next).length === Object.keys(current).length &&
+        Object.entries(next).every(([key, value]) => current[key] === value)
+          ? current
+          : next,
+      )
+    }
+    const observer = new ResizeObserver(() => {
+      if (frame === undefined) frame = requestAnimationFrame(update)
+    })
+    for (const header of headers.current.values()) observer.observe(header)
+    update()
+    return () => {
+      if (frame !== undefined) cancelAnimationFrame(frame)
+      observer.disconnect()
+    }
+  }, [columnKeys])
+  function currentWidth(item: Column<T>) {
+    return (
+      widths[item.key] ??
+      rendered[item.key] ??
+      natural[item.key] ??
+      pixels(item.width) ??
+      (isFlexible(item) ? flexibleMinWidth(item) : fallbackColumnWidth)
+    )
+  }
+  function saveWidths(next: ColumnWidths) {
+    if (columnWidths !== undefined) onColumnWidthsChange?.(next)
+    else stored.save(next)
+  }
+  function changeWidth(key: string, width: number) {
+    // Keep the other columns at their current widths so that loading rows
+    // later does not change them.
+    const current: ColumnWidths = {}
+    for (const item of columns) {
+      if (
+        isFlexible(item) ||
+        !isResizable(item) ||
+        savedWidths[item.key] !== undefined
+      )
+        continue
+      const measured = headers.current
+        .get(item.key)
+        ?.getBoundingClientRect().width
+      if (measured) current[item.key] = Math.round(measured)
+    }
+    saveWidths({ ...current, ...savedWidths, [key]: width })
+  }
+  function resetWidth(key: string) {
+    const next = { ...savedWidths }
+    delete next[key]
+    saveWidths(next)
+  }
+  function resetWidths() {
+    const next = { ...savedWidths }
+    for (const item of columns) delete next[item.key]
+    saveWidths(next)
+    requestAnimationFrame(() =>
+      container.current
+        ?.querySelector<HTMLElement>('[role="separator"]')
+        ?.focus(),
+    )
+  }
+  const hintId = useId()
+  const pinnedLeft = onSelectionChange ? selectionWidth : 0
+  const columnWidth = (item: Column<T>) =>
+    widths[item.key] ?? (isFlexible(item) ? undefined : natural[item.key])
+  const tableWidth =
+    (onSelectionChange ? selectionWidth : 0) +
+    columns.reduce(
+      (total, item) => total + (columnWidth(item) ?? flexibleMinWidth(item)),
+      0,
+    )
+  const hasFlexibleColumn = columns.some(
+    (item) => columnWidth(item) === undefined,
+  )
   const tooltipRef = useRef<HTMLDivElement>(null)
   const tooltipId = useId()
   const [tooltip, setTooltip] = useState<{
@@ -227,258 +424,341 @@ export function DataTable<T>({
   const allSelected =
     rows.length > 0 && rows.every((item) => selected.has(rowKey(item)))
   return (
-    <div
-      ref={container}
-      className={`${styles.tableScroll} ${fill ? styles.tableFill : ''}`}
-      onScroll={(event) =>
-        onScrollChange?.({
-          scrollLeft: event.currentTarget.scrollLeft,
-          scrollTop: event.currentTarget.scrollTop,
-        })
-      }
-    >
-      <table
-        className={styles.table}
-        data-sticky={stickyHeader}
-        style={
-          rowHeight === undefined
-            ? undefined
-            : ({ '--row-height': `${rowHeight}px` } as CSSProperties)
+    <>
+      <div
+        ref={container}
+        className={`${styles.tableScroll} ${fill ? styles.tableFill : ''}`}
+        onScroll={(event) =>
+          onScrollChange?.({
+            scrollLeft: event.currentTarget.scrollLeft,
+            scrollTop: event.currentTarget.scrollTop,
+          })
         }
       >
-        {caption && <caption>{caption}</caption>}
-        <thead>
-          <tr>
-            {onSelectionChange && (
-              <th scope="col" data-kind="selection">
-                <input
-                  type="checkbox"
-                  aria-label={t('selectAll')}
-                  checked={allSelected}
-                  ref={(element) => {
-                    if (element)
-                      element.indeterminate =
-                        !allSelected &&
-                        rows.some((item) => selected.has(rowKey(item)))
-                  }}
-                  onChange={() => {
-                    const next = new Set(selected)
-                    rows.forEach((item) => {
-                      if (allSelected) next.delete(rowKey(item))
-                      else next.add(rowKey(item))
-                    })
-                    onSelectionChange([...next])
-                  }}
-                />
-              </th>
-            )}
-            {columns.map((item) => (
-              <th
-                key={item.key}
-                scope="col"
-                data-kind={item.kind}
-                data-grow={item.grow || undefined}
-                className={item.sortable ? styles.sortHeader : undefined}
-                style={cellStyle(item)}
-                aria-sort={sort?.key === item.key ? sort.direction : undefined}
-              >
-                {item.sortable ? (
-                  <button
-                    className={styles.sortButton}
-                    onClick={() =>
-                      setSort({
-                        key: item.key,
-                        direction:
-                          sort?.key === item.key &&
-                          sort.direction === 'ascending'
-                            ? 'descending'
-                            : 'ascending',
+        <table
+          className={styles.table}
+          data-sticky={stickyHeader}
+          data-resized={fixedLayout || undefined}
+          style={{
+            ...(rowHeight === undefined
+              ? undefined
+              : ({ '--row-height': `${rowHeight}px` } as CSSProperties)),
+            ...(fixedLayout
+              ? {
+                  tableLayout: 'fixed',
+                  width: hasFlexibleColumn
+                    ? `max(100%, ${tableWidth}px)`
+                    : tableWidth,
+                }
+              : undefined),
+          }}
+        >
+          {caption && <caption>{caption}</caption>}
+          {fixedLayout && (
+            <colgroup>
+              {onSelectionChange && <col style={{ width: selectionWidth }} />}
+              {columns.map((item) => (
+                <col key={item.key} style={{ width: columnWidth(item) }} />
+              ))}
+            </colgroup>
+          )}
+          <thead>
+            <tr>
+              {onSelectionChange && (
+                <th scope="col" data-kind="selection">
+                  <input
+                    type="checkbox"
+                    aria-label={t('selectAll')}
+                    checked={allSelected}
+                    ref={(element) => {
+                      if (element)
+                        element.indeterminate =
+                          !allSelected &&
+                          rows.some((item) => selected.has(rowKey(item)))
+                    }}
+                    onChange={() => {
+                      const next = new Set(selected)
+                      rows.forEach((item) => {
+                        if (allSelected) next.delete(rowKey(item))
+                        else next.add(rowKey(item))
                       })
-                    }
-                  >
-                    {item.label}
-                    {sort?.key === item.key && (
-                      <span aria-hidden="true">
-                        {sort.direction === 'ascending' ? ' ▲' : ' ▼'}
-                      </span>
-                    )}
-                  </button>
-                ) : (
-                  item.label
-                )}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {sorted.map((row) => {
-            const id = rowKey(row)
-            return (
-              <tr
-                key={id}
-                data-selected={selected.has(id)}
-                onClick={(event) => {
-                  if (
-                    !(event.target as HTMLElement).closest(
-                      'button, a, input, select, textarea',
+                      onSelectionChange([...next])
+                    }}
+                  />
+                </th>
+              )}
+              {columns.map((item, index) => (
+                <th
+                  key={item.key}
+                  ref={(element) => {
+                    if (element) headers.current.set(item.key, element)
+                    else headers.current.delete(item.key)
+                  }}
+                  scope="col"
+                  data-kind={item.kind}
+                  data-grow={item.grow || undefined}
+                  data-pinned={index === 0 || undefined}
+                  className={item.sortable ? styles.sortHeader : undefined}
+                  style={cellStyle(
+                    item,
+                    widths[item.key],
+                    fixedLayout,
+                    index === 0 ? pinnedLeft : undefined,
+                  )}
+                  aria-sort={
+                    sort?.key === item.key ? sort.direction : undefined
+                  }
+                >
+                  {item.sortable ? (
+                    <button
+                      className={styles.sortButton}
+                      onClick={() =>
+                        setSort({
+                          key: item.key,
+                          direction:
+                            sort?.key === item.key &&
+                            sort.direction === 'ascending'
+                              ? 'descending'
+                              : 'ascending',
+                        })
+                      }
+                    >
+                      {item.label}
+                      {sort?.key === item.key && (
+                        <span aria-hidden="true">
+                          {sort.direction === 'ascending' ? ' ▲' : ' ▼'}
+                        </span>
+                      )}
+                    </button>
+                  ) : (
+                    item.label
+                  )}
+                  {isResizable(item) && (
+                    <ColumnResizer
+                      name={
+                        typeof item.label === 'string' ? item.label : item.key
+                      }
+                      width={currentWidth(item)}
+                      min={columnMinWidth(item)}
+                      max={maxColumnWidth}
+                      measure={() =>
+                        headers.current.get(item.key)?.getBoundingClientRect()
+                          .width || currentWidth(item)
+                      }
+                      describedBy={hintId}
+                      onPreview={(width) =>
+                        setDraft(
+                          width === null ? null : { key: item.key, width },
+                        )
+                      }
+                      onChange={(width) => changeWidth(item.key, width)}
+                      onReset={() => resetWidth(item.key)}
+                    />
+                  )}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {sorted.map((row) => {
+              const id = rowKey(row)
+              return (
+                <tr
+                  key={id}
+                  data-selected={selected.has(id)}
+                  onClick={(event) => {
+                    if (
+                      !(event.target as HTMLElement).closest(
+                        'button, a, input, select, textarea',
+                      )
                     )
-                  )
-                    onRowActivate?.(row, event)
-                }}
-                onDoubleClick={(event) => {
-                  if (
-                    event.target instanceof Element &&
-                    !event.target.closest('button, a, input, select, textarea')
-                  )
-                    onRowDoubleClick?.(row)
-                }}
-                onContextMenu={(event) => {
-                  if (!onRowContextMenu) return
-                  event.preventDefault()
-                  onRowContextMenu(row)
-                }}
-                onKeyDown={(event) => {
-                  if (
-                    onRowContextMenu &&
-                    (event.key === 'ContextMenu' ||
-                      (event.shiftKey && event.key === 'F10'))
-                  ) {
+                      onRowActivate?.(row, event)
+                  }}
+                  onDoubleClick={(event) => {
+                    if (
+                      event.target instanceof Element &&
+                      !event.target.closest(
+                        'button, a, input, select, textarea',
+                      )
+                    )
+                      onRowDoubleClick?.(row)
+                  }}
+                  onContextMenu={(event) => {
+                    if (!onRowContextMenu) return
                     event.preventDefault()
                     onRowContextMenu(row)
-                  }
-                }}
-              >
-                {onSelectionChange && (
-                  <td data-kind="selection">
-                    <input
-                      type="checkbox"
-                      aria-label={t('selectRow', {
-                        label: rowLabel?.(row) ?? String(id),
-                      })}
-                      checked={selected.has(id)}
-                      onChange={() => {
-                        const next = new Set(selected)
-                        if (next.has(id)) next.delete(id)
-                        else next.add(id)
-                        onSelectionChange([...next])
-                      }}
-                    />
-                  </td>
-                )}
-                {columns.map((item, index) => (
-                  <td
-                    key={item.key}
-                    data-kind={item.kind}
-                    data-grow={item.grow || undefined}
-                    aria-describedby={
-                      tooltip?.rowId === id && tooltip.key === item.key
-                        ? tooltipId
-                        : undefined
+                  }}
+                  onKeyDown={(event) => {
+                    if (
+                      onRowContextMenu &&
+                      (event.key === 'ContextMenu' ||
+                        (event.shiftKey && event.key === 'F10'))
+                    ) {
+                      event.preventDefault()
+                      onRowContextMenu(row)
                     }
-                    onMouseEnter={
-                      item.kind === 'code'
-                        ? (event) =>
-                            showTooltip(event.currentTarget, id, item.key)
-                        : undefined
-                    }
-                    onMouseLeave={
-                      item.kind === 'code'
-                        ? (event) => {
-                            if (
-                              !(
-                                event.relatedTarget instanceof Node &&
-                                tooltipRef.current?.contains(
-                                  event.relatedTarget,
+                  }}
+                >
+                  {onSelectionChange && (
+                    <td data-kind="selection">
+                      <input
+                        type="checkbox"
+                        aria-label={t('selectRow', {
+                          label: rowLabel?.(row) ?? String(id),
+                        })}
+                        checked={selected.has(id)}
+                        onChange={() => {
+                          const next = new Set(selected)
+                          if (next.has(id)) next.delete(id)
+                          else next.add(id)
+                          onSelectionChange([...next])
+                        }}
+                      />
+                    </td>
+                  )}
+                  {columns.map((item, index) => (
+                    <td
+                      key={item.key}
+                      data-kind={item.kind}
+                      data-grow={item.grow || undefined}
+                      aria-describedby={
+                        tooltip?.rowId === id && tooltip.key === item.key
+                          ? tooltipId
+                          : undefined
+                      }
+                      onMouseEnter={
+                        item.kind === 'code'
+                          ? (event) =>
+                              showTooltip(event.currentTarget, id, item.key)
+                          : undefined
+                      }
+                      onMouseLeave={
+                        item.kind === 'code'
+                          ? (event) => {
+                              if (
+                                !(
+                                  event.relatedTarget instanceof Node &&
+                                  tooltipRef.current?.contains(
+                                    event.relatedTarget,
+                                  )
+                                ) &&
+                                !event.currentTarget.contains(
+                                  document.activeElement,
                                 )
-                              ) &&
-                              !event.currentTarget.contains(
-                                document.activeElement,
                               )
-                            )
-                              setTooltip(null)
-                          }
-                        : undefined
-                    }
-                    onFocus={
-                      item.kind === 'code'
-                        ? (event) =>
-                            showTooltip(event.currentTarget, id, item.key)
-                        : undefined
-                    }
-                    onBlur={
-                      item.kind === 'code'
-                        ? (event) => {
-                            if (
-                              !event.currentTarget.contains(
-                                event.relatedTarget,
-                              ) &&
-                              !event.currentTarget.matches(':hover')
-                            )
-                              setTooltip(null)
-                          }
-                        : undefined
-                    }
-                    onKeyDown={
-                      item.kind === 'code'
-                        ? (event) => {
-                            if (event.key === 'Escape' && tooltip) {
-                              event.stopPropagation()
-                              setTooltip(null)
+                                setTooltip(null)
                             }
-                          }
-                        : undefined
-                    }
-                    style={cellStyle(item)}
-                  >
-                    {onRowClick && index === 0 ? (
-                      <button
-                        className={styles.rowLink}
-                        onClick={() => onRowClick(row)}
-                      >
-                        {item.render
-                          ? item.render(row)
-                          : String(
-                              (row as Record<string, unknown>)[item.key] ?? '',
-                            )}
-                      </button>
-                    ) : item.render ? (
-                      item.render(row)
-                    ) : (
-                      String((row as Record<string, unknown>)[item.key] ?? '')
-                    )}
-                  </td>
-                ))}
-              </tr>
-            )
-          })}
-        </tbody>
-      </table>
-      {rows.length === 0 && (
-        <div className={styles.tableEmpty} role="status">
-          {t('empty')}
+                          : undefined
+                      }
+                      onFocus={
+                        item.kind === 'code'
+                          ? (event) =>
+                              showTooltip(event.currentTarget, id, item.key)
+                          : undefined
+                      }
+                      onBlur={
+                        item.kind === 'code'
+                          ? (event) => {
+                              if (
+                                !event.currentTarget.contains(
+                                  event.relatedTarget,
+                                ) &&
+                                !event.currentTarget.matches(':hover')
+                              )
+                                setTooltip(null)
+                            }
+                          : undefined
+                      }
+                      onKeyDown={
+                        item.kind === 'code'
+                          ? (event) => {
+                              if (event.key === 'Escape' && tooltip) {
+                                event.stopPropagation()
+                                setTooltip(null)
+                              }
+                            }
+                          : undefined
+                      }
+                      data-pinned={index === 0 || undefined}
+                      style={cellStyle(
+                        item,
+                        widths[item.key],
+                        fixedLayout,
+                        index === 0 ? pinnedLeft : undefined,
+                      )}
+                    >
+                      {onRowClick && index === 0 ? (
+                        <button
+                          className={styles.rowLink}
+                          onClick={() => onRowClick(row)}
+                        >
+                          {item.render
+                            ? item.render(row)
+                            : String(
+                                (row as Record<string, unknown>)[item.key] ??
+                                  '',
+                              )}
+                        </button>
+                      ) : item.render ? (
+                        item.render(row)
+                      ) : (
+                        String((row as Record<string, unknown>)[item.key] ?? '')
+                      )}
+                    </td>
+                  ))}
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+        {rows.length === 0 && (
+          <div className={styles.tableEmpty} role="status">
+            {t('empty')}
+          </div>
+        )}
+        {tooltip &&
+          createPortal(
+            <div
+              ref={tooltipRef}
+              id={tooltipId}
+              role="tooltip"
+              className={styles.codeTooltip}
+              style={{
+                left: tooltip.left,
+                top: tooltip.top,
+                transform: tooltip.above ? 'translateY(-100%)' : undefined,
+              }}
+              onMouseLeave={() => {
+                if (!tooltip.target.contains(document.activeElement))
+                  setTooltip(null)
+              }}
+            >
+              {tooltip.text}
+            </div>,
+            document.body,
+          )}
+        <span id={hintId} hidden>
+          {t('columnWidthHint')}
+        </span>
+      </div>
+      {(stored.failed ||
+        columns.some((item) => savedWidths[item.key] !== undefined)) && (
+        <div className={styles.tableTools}>
+          {stored.failed && (
+            <p role="alert">
+              {t('columnWidthSaveFailed')}
+              <Button size="sm" variant="ghost" onClick={store?.retry}>
+                {t('retry')}
+              </Button>
+            </p>
+          )}
+          {columns.some((item) => savedWidths[item.key] !== undefined) && (
+            <Button size="sm" variant="ghost" onClick={resetWidths}>
+              {t('resetColumnWidths')}
+            </Button>
+          )}
         </div>
       )}
-      {tooltip &&
-        createPortal(
-          <div
-            ref={tooltipRef}
-            id={tooltipId}
-            role="tooltip"
-            className={styles.codeTooltip}
-            style={{
-              left: tooltip.left,
-              top: tooltip.top,
-              transform: tooltip.above ? 'translateY(-100%)' : undefined,
-            }}
-            onMouseLeave={() => {
-              if (!tooltip.target.contains(document.activeElement))
-                setTooltip(null)
-            }}
-          >
-            {tooltip.text}
-          </div>,
-          document.body,
-        )}
-    </div>
+    </>
   )
 }

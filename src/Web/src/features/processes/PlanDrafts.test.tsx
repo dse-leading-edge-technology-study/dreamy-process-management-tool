@@ -10,7 +10,7 @@ import {
 } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { ApiProvider } from '../../shared/api'
+import { ApiProvider, invalidateFresh } from '../../shared/api'
 import { createStubApi } from '../../shared/api/stub'
 import { i18n } from '../../shared/i18n'
 import { PlanDrafts } from './PlanDrafts'
@@ -169,7 +169,7 @@ describe('named planning drafts', () => {
       expect((await api.get('processes', original.id)).startDate).toBe(
         decision === 'approve' ? '2026-11-20' : original.startDate,
       )
-      await client.invalidateQueries({ queryKey: ['workspace'] })
+      await invalidateFresh(client, { queryKey: ['workspace'] })
       const edit = screen.getByRole('button', { name: 'Edit plan draft' })
       if (decision === 'approve') expect(edit).toBeDisabled()
       else await waitFor(() => expect(edit).toBeEnabled())

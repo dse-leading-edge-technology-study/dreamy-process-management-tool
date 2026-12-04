@@ -10,6 +10,7 @@ import {
   type Master,
   type MasterDefinition,
   type MasterTrial,
+  invalidateFresh,
 } from '../../shared/api'
 import { useTranslation } from '../../shared/i18n'
 import {
@@ -146,7 +147,7 @@ export function MasterEditor({
       ),
     },
   })
-  const invalidate = () => client.invalidateQueries({ queryKey: ['workspace'] })
+  const invalidate = () => invalidateFresh(client, { queryKey: ['workspace'] })
   const runTrial = useMutation({
     mutationFn: async () => {
       if (!editable) throw new Error(t('unauthorized'))
@@ -600,6 +601,7 @@ export function MasterEditor({
             definition.basicRoles && (
               <Card title={t('initialPermissions')}>
                 <DataTable
+                  tableId="master-editor-1"
                   rows={definition.basicRoles}
                   rowKey={(role) => role.code}
                   columns={[
@@ -693,6 +695,7 @@ export function MasterEditor({
         {trial && (
           <>
             <DataTable
+              tableId="master-editor-2"
               rows={Object.entries(trial.results).map(([key, value]) => ({
                 key,
                 value,

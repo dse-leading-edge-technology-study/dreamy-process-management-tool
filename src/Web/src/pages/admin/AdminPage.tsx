@@ -7,6 +7,7 @@ import {
   useDelete,
   useSession,
   type Master,
+  invalidateFresh,
 } from '../../shared/api'
 import { useTranslation } from '../../shared/i18n'
 import {
@@ -65,7 +66,7 @@ export default function AdminPage() {
   const restore = useMutation({
     mutationFn: (master: Master) =>
       api.restore('masters', master.id, master.version),
-    onSuccess: () => client.invalidateQueries({ queryKey: ['workspace'] }),
+    onSuccess: () => invalidateFresh(client, { queryKey: ['workspace'] }),
     retry: false,
   })
   const locale = i18n.resolvedLanguage === 'en' ? 'en' : 'ja'
@@ -150,6 +151,7 @@ export default function AdminPage() {
         <ErrorState onRetry={() => void collection.refetch()} />
       ) : (
         <DataTable
+          tableId="admin"
           fill
           rows={rows}
           rowKey={(master) => master.id}

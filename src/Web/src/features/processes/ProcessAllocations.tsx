@@ -76,6 +76,7 @@ export function ProcessAllocations({
   return (
     <Card title={t('resourceAllocations')}>
       <DataTable
+        tableId="process-allocations"
         rows={process.resourceAllocations ?? []}
         rowKey={(row) => row.id}
         columns={[

@@ -61,6 +61,7 @@ export function GenerationDetails({
       </dl>
       {allocation && (
         <DataTable
+          tableId="generation-details"
           rows={allocation.rows}
           rowKey={(row) => row.entityId}
           caption={t('allocationResult')}

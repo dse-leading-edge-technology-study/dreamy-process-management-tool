@@ -1,6 +1,12 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { ApiError, useApi, useEntity, useSave } from '../../shared/api'
+import {
+  ApiError,
+  useApi,
+  useEntity,
+  useSave,
+  invalidateFresh,
+} from '../../shared/api'
 import { useTranslation } from '../../shared/i18n'
 import {
   Button,
@@ -62,7 +68,7 @@ export function VersionMetadata({
           : {}),
       }),
     onSuccess: async () => {
-      await cache.invalidateQueries({ queryKey: ['workspace'] })
+      await invalidateFresh(cache, { queryKey: ['workspace'] })
       onClose()
     },
     retry: false,
@@ -192,7 +198,7 @@ export function VersionMetadata({
         <Receipt
           operationId={operationId}
           onAccepted={() => {
-            void cache.invalidateQueries({ queryKey: ['workspace'] })
+            void invalidateFresh(cache, { queryKey: ['workspace'] })
             onClose()
           }}
           onNotFound={() => createVersion.reset()}
@@ -238,6 +244,7 @@ export function VersionMetadata({
           {finalize && item.policy?.finalizationUnit === 'process' && (
             <>
               <DataTable
+                tableId="version-metadata"
                 rows={item.snapshot.processes}
                 rowKey={(row) => row.id}
                 rowLabel={(row) =>

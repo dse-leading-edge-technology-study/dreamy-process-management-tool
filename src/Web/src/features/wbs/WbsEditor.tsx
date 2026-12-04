@@ -969,6 +969,7 @@ export function WbsEditor({
         {task?.evidence && task.evidence.length > 0 && (
           <div className={styles.full}>
             <DataTable
+              tableId="wbs-editor-1"
               rows={task.evidence}
               rowKey={(entry) => `${entry.recordedAt}:${entry.actorId}`}
               columns={[
@@ -1030,6 +1031,7 @@ export function WbsEditor({
         {datePreview && (
           <>
             <DataTable
+              tableId="wbs-editor-2"
               rows={datePreview.diffs}
               rowKey={(diff) => `${diff.resource}:${diff.entityId}`}
               columns={[
@@ -1129,6 +1131,7 @@ export function WbsEditor({
           />
         </Toolbar>
         <DataTable
+          tableId="wbs-editor-3"
           rows={[
             {
               id: task?.id ?? 'new',

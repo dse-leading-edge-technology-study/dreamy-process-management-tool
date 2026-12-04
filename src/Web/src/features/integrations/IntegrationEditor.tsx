@@ -8,6 +8,7 @@ import {
   type AttributeValue,
   type Integration,
   type IntegrationDefinition,
+  invalidateFresh,
 } from '../../shared/api'
 import { useTranslation } from '../../shared/i18n'
 import {
@@ -104,7 +105,7 @@ export function IntegrationEditor({
   const form = useForm<ValueForm>({
     defaultValues: { values: fieldStrings(initial) },
   })
-  const invalidate = () => client.invalidateQueries({ queryKey: ['workspace'] })
+  const invalidate = () => invalidateFresh(client, { queryKey: ['workspace'] })
   const mappingTrial = useMutation({
     mutationFn: async () => {
       let input: unknown
@@ -691,6 +692,7 @@ export function IntegrationEditor({
         {trialResult && (
           <>
             <DataTable
+              tableId="integration-editor"
               rows={Object.entries(trialResult.values).map(([key, value]) => ({
                 key,
                 value,

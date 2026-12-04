@@ -194,8 +194,10 @@ export default function WbsPage() {
         />
       )}
       {tasks.data && (
-        <Card>
+        <Card className={`${styles.pane} ${styles.tasks}`}>
           <DataTable
+            tableId="wbs-1"
+            fill
             rowHeight={display.rowHeight}
             rows={rows}
             rowKey={(task) => task.id}
@@ -329,9 +331,10 @@ export default function WbsPage() {
         </Card>
       )}
       {project.data && (
-        <Card>
+        <Card className={styles.pane}>
           <Timeline
             {...timeline}
+            fill
             rowHeight={display.rowHeight}
             locale={display.locale}
             dateFormat={display.dateFormat}
@@ -347,8 +350,9 @@ export default function WbsPage() {
         </Card>
       )}
       {selected?.issueRecords && selected.issueRecords.length > 0 && (
-        <Card title={t('issues')}>
+        <Card className={styles.issues} title={t('issues')}>
           <DataTable
+            tableId="wbs-2"
             rows={selected.issueRecords}
             rowKey={(record) => record.id}
             columns={[
@@ -457,6 +461,7 @@ export default function WbsPage() {
         onClose={() => setHierarchy(false)}
       >
         <DataTable
+          tableId="wbs-3"
           rows={allRows}
           rowKey={(task) => task.id}
           columns={[
@@ -502,6 +507,7 @@ export default function WbsPage() {
           <ErrorState onRetry={() => void processes.refetch()} />
         ) : (
           <DataTable
+            tableId="wbs-4"
             rows={(processes.data?.items ?? []).filter(
               (process) =>
                 selected?.processIds.includes(process.id) ||

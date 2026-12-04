@@ -7,6 +7,7 @@ import {
   useCollectionPages,
   useEntity,
   useSession,
+  invalidateFresh,
 } from '../../shared/api'
 import type { Job, SearchCondition } from '../../shared/api'
 import { registerNamespace, useTranslation } from '../../shared/i18n'
@@ -188,7 +189,7 @@ function JobDetails({ id, onClose }: { id: string; onClose: () => void }) {
             setCurrentId(created.id)
             setExportOpen(false)
             download.reset()
-            void client.invalidateQueries({ queryKey: ['workspace'] })
+            void invalidateFresh(client, { queryKey: ['workspace'] })
           }}
         />
       )}
@@ -283,7 +284,7 @@ export default function JobsPage() {
       downloadFile(decodeDownload(await api.downloadJob(job.id))),
     retry: false,
   })
-  const refresh = () => client.invalidateQueries({ queryKey: ['workspace'] })
+  const refresh = () => invalidateFresh(client, { queryKey: ['workspace'] })
   const locale = i18n.resolvedLanguage === 'en' ? 'en' : 'ja'
   const time = (value: string | undefined | null) =>
     value ? display.formatDateTime(value) : '—'
@@ -434,6 +435,7 @@ export default function JobsPage() {
         ))}
       {jobs.data && (
         <DataTable
+          tableId="jobs"
           fill
           rows={jobs.data.items}
           rowKey={(job) => job.id}

@@ -6,6 +6,7 @@ import {
   useCollection,
   type AttributeValue,
   type Job,
+  invalidateFresh,
 } from '../../shared/api'
 import { useTranslation } from '../../shared/i18n'
 import { useDisplayPreferences } from '../../shared/hooks'
@@ -69,7 +70,7 @@ export function IntegrationHistory({
     onSuccess: async (job) => {
       setSelected(job)
       setError(null)
-      await client.invalidateQueries({ queryKey: ['workspace'] })
+      await invalidateFresh(client, { queryKey: ['workspace'] })
     },
     onError: setError,
     retry: false,
@@ -95,6 +96,7 @@ export function IntegrationHistory({
         <ErrorState onRetry={() => void jobs.refetch()} />
       ) : (
         <DataTable
+          tableId="integration-history-1"
           rows={rows}
           rowKey={(job) => job.id}
           onRowClick={(job) => {
@@ -242,6 +244,7 @@ export function IntegrationHistory({
               <dd>{selected.createdBy}</dd>
             </dl>
             <DataTable
+              tableId="integration-history-2"
               rows={selected.rows}
               rowKey={(row) => row.row}
               columns={[

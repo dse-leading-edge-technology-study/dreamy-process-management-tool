@@ -118,6 +118,7 @@ describe('controlled foundation components', () => {
     ]
     render(
       <DataTable
+        tableId="test"
         rows={rows}
         rowKey={(row) => row.id}
         columns={[
@@ -148,6 +149,7 @@ describe('controlled foundation components', () => {
   it('exposes semantic column kinds and a fixed selection column', () => {
     render(
       <DataTable
+        tableId="test"
         rows={[{ id: 'a', name: 'A', progress: 10 }]}
         rowKey={(row) => row.id}
         columns={[
@@ -176,6 +178,7 @@ describe('controlled foundation components', () => {
   it('keeps fixed column widths and gives the leftover width to the growing column', () => {
     render(
       <DataTable
+        tableId="test"
         rows={[{ id: 'a', code: 'A-1', name: 'A' }]}
         rowKey={(row) => row.id}
         columns={[
@@ -201,6 +204,7 @@ describe('controlled foundation components', () => {
     const user = userEvent.setup()
     render(
       <DataTable
+        tableId="test"
         rows={[
           { id: 'b', amount: 2 },
           { id: 'a', amount: 10 },
@@ -247,6 +251,7 @@ describe('controlled foundation components', () => {
     const change = vi.fn()
     const { rerender } = render(
       <DataTable
+        tableId="test"
         rows={[{ id: 'a' }]}
         rowKey={(row) => row.id}
         columns={[{ key: 'id', label: 'ID' }]}
@@ -258,6 +263,7 @@ describe('controlled foundation components', () => {
     expect(change).toHaveBeenCalledWith(['hidden'])
     rerender(
       <DataTable
+        tableId="test"
         rows={[]}
         rowKey={(row: { id: string }) => row.id}
         columns={[{ key: 'id', label: 'ID' }]}
@@ -272,6 +278,7 @@ describe('controlled foundation components', () => {
     const rows = [{ id: 'opaque-1', name: 'Readable name' }]
     render(
       <DataTable
+        tableId="test"
         rows={rows}
         rowKey={(row) => row.id}
         rowLabel={(row) => row.name}
@@ -418,6 +425,7 @@ describe('controlled foundation components', () => {
     const scroll = vi.fn()
     const { container } = render(
       <DataTable
+        tableId="test"
         scrollTop={50}
         scrollLeft={30}
         onScrollChange={scroll}

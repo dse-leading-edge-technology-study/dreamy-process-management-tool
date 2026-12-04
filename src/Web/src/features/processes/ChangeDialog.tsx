@@ -1,7 +1,13 @@
 import { useState } from 'react'
 import { useForm, Controller, useFieldArray, useWatch } from 'react-hook-form'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ApiError, useApi, useCollection, useEntity } from '../../shared/api'
+import {
+  ApiError,
+  useApi,
+  useCollection,
+  useEntity,
+  invalidateFresh,
+} from '../../shared/api'
 import type {
   AttributeValue,
   Change,
@@ -338,7 +344,7 @@ export function ChangeDialog({
     },
     onSuccess: async (change) => {
       if (change.status === 'pending' || change.status === 'approved') {
-        await client.invalidateQueries({ queryKey: ['workspace'] })
+        await invalidateFresh(client, { queryKey: ['workspace'] })
         onAccepted(change)
       }
     },
@@ -794,6 +800,7 @@ export function ChangeDialog({
             {t('differences')} ({preview.diffs.length})
           </h3>
           <DataTable
+            tableId="change-dialog"
             rows={preview.diffs}
             rowKey={(diff) => diff.entityId}
             columns={[
@@ -872,7 +879,7 @@ export function ChangeDialog({
                   receipt.result &&
                   'diffs' in receipt.result
                 ) {
-                  await client.invalidateQueries({ queryKey: ['workspace'] })
+                  await invalidateFresh(client, { queryKey: ['workspace'] })
                   onAccepted(receipt.result)
                 } else
                   setReceiptStatus(
