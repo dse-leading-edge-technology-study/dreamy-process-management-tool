@@ -11,6 +11,10 @@ import {
 import { useTranslation } from '../../shared/i18n'
 import { useDisplayPreferences } from '../../shared/hooks'
 import {
+  attributeSortValue,
+  formatAttributeValue,
+} from '../../features/attributes/format'
+import {
   Button,
   CheckboxField,
   DataTable,
@@ -52,6 +56,9 @@ export default function ProjectsPage() {
   const savePreferences = useSavePreferences()
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState('')
+  const [attributeConditions, setAttributeConditions] = useState<
+    Record<string, string>
+  >({})
   const [selected, setSelected] = useState<string[]>([])
   const [showColumns, setShowColumns] = useState(false)
   const [opening, setOpening] = useState(false)
@@ -60,17 +67,59 @@ export default function ProjectsPage() {
   const locale = i18n.resolvedLanguage === 'en' ? 'en' : 'ja'
   const items = projects.data?.items ?? []
   const selectedIds = retainAuthorizedSelection(selected, items)
-  const visible = filterProjects(items, search, status)
-  const optional = ['customer', 'status', 'startDate', 'endDate', 'progress']
+  const attributes = metadata.data?.attributes ?? []
+  const filterableAttributes = attributes.filter(
+    (attribute) => attribute.searchable,
+  )
+  const visible = filterProjects(
+    items,
+    search,
+    status,
+    attributeConditions,
+    filterableAttributes,
+  )
+  const attributeKey = (id: string) => `attributes.${id}`
+  const optional = [
+    'customer',
+    'status',
+    'startDate',
+    'endDate',
+    'progress',
+    ...attributes.map((attribute) => attributeKey(attribute.id)),
+  ]
   const columnLabels: Record<string, string> = {
     customer: t('customer'),
     status: t('status'),
     startDate: t('start'),
     endDate: t('end'),
     progress: t('progress'),
+    ...Object.fromEntries(
+      attributes.map((attribute) => [
+        attributeKey(attribute.id),
+        attribute.names[locale] || attribute.names.ja,
+      ]),
+    ),
   }
+  const attributeOf = (key: string) =>
+    key.startsWith('attributes.')
+      ? attributes.find((attribute) => attributeKey(attribute.id) === key)
+      : undefined
+  const attributeFormat = {
+    locale,
+    formatNumber: (value: number) => display.formatNumber(value),
+    formatDate: (value: string) => display.formatDate(value),
+    booleanLabel: (value: boolean) =>
+      t(value ? 'booleanTrue' : 'booleanFalse', { ns: 'processes' }),
+  } as const
   const shown = preferences.data?.columns.projects ?? optional
   const columnKind = (key: string): ColumnKind => {
+    const attribute = attributeOf(key)
+    if (attribute)
+      return attribute.type === 'number'
+        ? 'number'
+        : attribute.type === 'date'
+          ? 'date'
+          : 'code'
     if (key === 'status') return 'status'
     if (key === 'progress') return 'number'
     if (key === 'startDate' || key === 'endDate') return 'date'
@@ -104,32 +153,54 @@ export default function ProjectsPage() {
     { key: 'code', label: t('code'), kind: 'code', sortable: true },
     ...optional
       .filter((key) => shown.includes(key))
-      .map((key) => ({
-        key,
-        label: columnLabels[key],
-        kind: columnKind(key),
-        sortable: true,
-        render: (project: Project) =>
-          key === 'status' ? (
-            <StatusBadge
-              status={project.status}
-              label={t(`statuses.${project.status}`)}
-            />
-          ) : key === 'progress' ? (
-            display.formatNumber(project.progress / 100, {
-              style: 'percent',
-              maximumFractionDigits: 1,
-            })
-          ) : key === 'startDate' || key === 'endDate' ? (
-            project[key] ? (
-              display.formatDate(project[key])
+      .map((key): Column<Project> => {
+        const attribute = attributeOf(key)
+        if (attribute)
+          return {
+            key,
+            label: columnLabels[key],
+            kind: columnKind(key),
+            sortable: true,
+            sortValue: (project) =>
+              attributeSortValue(
+                project.attributes?.[attribute.id],
+                attribute,
+                locale,
+              ),
+            render: (project) =>
+              formatAttributeValue(
+                project.attributes?.[attribute.id],
+                attribute,
+                attributeFormat,
+              ),
+          }
+        return {
+          key,
+          label: columnLabels[key],
+          kind: columnKind(key),
+          sortable: true,
+          render: (project) =>
+            key === 'status' ? (
+              <StatusBadge
+                status={project.status}
+                label={t(`statuses.${project.status}`)}
+              />
+            ) : key === 'progress' ? (
+              display.formatNumber(project.progress / 100, {
+                style: 'percent',
+                maximumFractionDigits: 1,
+              })
+            ) : key === 'startDate' || key === 'endDate' ? (
+              project[key] ? (
+                display.formatDate(project[key])
+              ) : (
+                '—'
+              )
             ) : (
-              '—'
-            )
-          ) : (
-            project.customer
-          ),
-      })),
+              project.customer
+            ),
+        }
+      }),
     {
       key: 'actions',
       label: t('basics'),
@@ -255,10 +326,15 @@ export default function ProjectsPage() {
         }
         filters={
           <FilterBar
-            active={Boolean(search || status)}
+            active={Boolean(
+              search ||
+              status ||
+              Object.values(attributeConditions).some(Boolean),
+            )}
             onClear={() => {
               setSearch('')
               setStatus('')
+              setAttributeConditions({})
             }}
           >
             <Field
@@ -279,6 +355,54 @@ export default function ProjectsPage() {
                 ),
               ]}
             />
+            {filterableAttributes.map((attribute) => {
+              const label = attribute.names[locale] || attribute.names.ja
+              const value = attributeConditions[attribute.id] ?? ''
+              const onChange = (next: string) =>
+                setAttributeConditions((current) => ({
+                  ...current,
+                  [attribute.id]: next,
+                }))
+              return attribute.type === 'boolean' ||
+                attribute.type === 'select' ? (
+                <SelectField
+                  key={attribute.id}
+                  native
+                  label={label}
+                  value={value}
+                  onChange={onChange}
+                  options={[
+                    { value: '', label: t('all') },
+                    ...(attribute.type === 'boolean'
+                      ? [true, false].map((option) => ({
+                          value: String(option),
+                          label: attributeFormat.booleanLabel(option),
+                        }))
+                      : (attribute.options ?? []).map((option) => ({
+                          value: option.code,
+                          label: option.names[locale] || option.names.ja,
+                        }))),
+                  ]}
+                />
+              ) : (
+                <Field
+                  key={attribute.id}
+                  label={
+                    attribute.unit ? `${label} (${attribute.unit})` : label
+                  }
+                  value={value}
+                  onChange={onChange}
+                  type={
+                    attribute.type === 'number'
+                      ? 'number'
+                      : attribute.type === 'date'
+                        ? 'date'
+                        : 'search'
+                  }
+                  step={attribute.type === 'number' ? 'any' : undefined}
+                />
+              )
+            })}
           </FilterBar>
         }
       >

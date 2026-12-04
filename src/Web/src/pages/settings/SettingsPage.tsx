@@ -198,15 +198,6 @@ function PreferencesForm({ preferences }: { preferences: Preferences }) {
         {saved && <p role="status">{t('saved')}</p>}
         <Toolbar className={formLayout.actions}>
           <Button
-            type="submit"
-            variant="primary"
-            pending={save.isPending}
-            disabled={!dirty}
-            disabledReason={t('common:disabledReasons.unchanged')}
-          >
-            {t(save.isPending ? 'saving' : 'save')}
-          </Button>
-          <Button
             disabled={save.isPending}
             disabledReason={t('common:disabledReasons.pending')}
             onClick={() => {
@@ -215,6 +206,15 @@ function PreferencesForm({ preferences }: { preferences: Preferences }) {
             }}
           >
             {t('cancel')}
+          </Button>
+          <Button
+            type="submit"
+            variant="primary"
+            pending={save.isPending}
+            disabled={!dirty}
+            disabledReason={t('common:disabledReasons.unchanged')}
+          >
+            {t(save.isPending ? 'saving' : 'save')}
           </Button>
         </Toolbar>
       </form>

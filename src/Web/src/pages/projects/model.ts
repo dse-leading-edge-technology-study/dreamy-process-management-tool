@@ -1,16 +1,42 @@
-import type { Project } from '../../shared/api/types'
+import type { FieldDefinition, Project } from '../../shared/api/types'
+
+const normalize = (value: string) =>
+  value.normalize('NFKC').trim().toLocaleLowerCase()
+
+export function matchesAttribute(
+  project: Project,
+  definition: FieldDefinition,
+  condition: string,
+): boolean {
+  if (!condition) return true
+  const value = project.attributes?.[definition.id]
+  if (value === null || value === undefined || value === '') return false
+  if (definition.type === 'text')
+    return normalize(String(value)).includes(normalize(condition))
+  if (definition.type === 'number') return value === Number(condition)
+  return String(value) === condition
+}
 
 export function filterProjects(
   projects: readonly Project[],
   search: string,
   status: string,
+  attributeConditions: Readonly<Record<string, string>> = {},
+  attributes: readonly FieldDefinition[] = [],
 ): Project[] {
-  const query = search.normalize('NFKC').trim().toLocaleLowerCase()
+  const query = normalize(search)
   return projects.filter(
     (project) =>
       (!status || project.status === status) &&
       [project.code, project.name, project.names.ja, project.names.en].some(
         (value) => value.normalize('NFKC').toLocaleLowerCase().includes(query),
+      ) &&
+      attributes.every((definition) =>
+        matchesAttribute(
+          project,
+          definition,
+          attributeConditions[definition.id] ?? '',
+        ),
       ),
   )
 }

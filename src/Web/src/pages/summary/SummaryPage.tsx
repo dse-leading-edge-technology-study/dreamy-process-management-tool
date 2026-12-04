@@ -15,6 +15,7 @@ import { useTranslation } from '../../shared/i18n'
 import { useDisplayPreferences } from '../../shared/hooks'
 import { toDateOnly } from '../../shared/lib/dateOnly'
 import { processDelayDays } from '../../shared/lib/processDelay'
+import { formatAttributeValue } from '../../features/attributes/format'
 import {
   Button,
   Card,
@@ -47,6 +48,11 @@ export default function SummaryPage() {
   const summary = useQuery({
     queryKey: ['workspace', 'project-summary', id],
     queryFn: ({ signal }) => api.getProjectSummary(id!, signal),
+    enabled: Boolean(id),
+  })
+  const projectMetadata = useQuery({
+    queryKey: ['workspace', 'project-metadata', id],
+    queryFn: () => api.getProjectMetadata(id),
     enabled: Boolean(id),
   })
   const processes = useCollection('processes', { projectId: id, limit: 10000 })
@@ -96,7 +102,10 @@ export default function SummaryPage() {
       }
       if (receipt.status === 'unknown')
         throw new Error('Export result is not yet available')
-      const current = await api.getProjectSummary(id!)
+      const [current, metadata] = await Promise.all([
+        api.getProjectSummary(id!),
+        api.getProjectMetadata(id),
+      ])
       const [currentProcesses, currentWbs, currentAlerts] = await Promise.all([
         collectAll(api, 'processes', { projectId: id }, controller.signal),
         collectAll(api, 'wbs', { projectId: id }, controller.signal),
@@ -115,6 +124,7 @@ export default function SummaryPage() {
           missingEffortCount: metric('planned-effort')?.missingCount ?? 0,
           actualEffort: effort('actual-effort'),
           remainingEffort: effort('remaining-effort'),
+          attributes: metadata.attributes,
         },
         { locale, format, calculatedAt: current.calculatedAt },
       )
@@ -185,6 +195,7 @@ export default function SummaryPage() {
   const metricVisible = metricOptions.filter((metric) =>
     preferences.data!.summaryMetrics.includes(metric.id),
   )
+  const projectAttributes = projectMetadata.data?.attributes ?? []
   const columns = [
     {
       key: 'name',
@@ -292,42 +303,75 @@ export default function SummaryPage() {
       )}
       <div className={styles.overview}>
         <div className={styles.overviewGrid}>
-          <Card
-            title={t('indicators')}
-            actions={
-              <Button
-                variant="ghost"
-                className={styles.headerToggle}
-                aria-expanded={!collapsed}
-                onClick={() => setCollapsed(!collapsed)}
-              >
-                {t(collapsed ? 'indicators' : 'close')}
-              </Button>
-            }
-          >
-            {!collapsed && (
-              <dl className={styles.metrics}>
-                {metricVisible.map((metric) => (
-                  <div key={metric.id}>
-                    <dt>{metric.names[locale] || metric.names.ja}</dt>
-                    <dd>
-                      {metric.value === null
-                        ? '—'
-                        : display.formatNumber(metric.value)}
-                      {metric.value !== null && metric.unit && (
-                        <small> {metric.unit}</small>
-                      )}
-                      {Boolean(metric.missingCount) && (
-                        <small className={styles.note}>
-                          {t('missingEffort', { count: metric.missingCount })}
-                        </small>
-                      )}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
+          <div className={styles.overviewSide}>
+            <Card
+              title={t('indicators')}
+              actions={
+                <Button
+                  variant="ghost"
+                  className={styles.headerToggle}
+                  aria-expanded={!collapsed}
+                  onClick={() => setCollapsed(!collapsed)}
+                >
+                  {t(collapsed ? 'indicators' : 'close')}
+                </Button>
+              }
+            >
+              {!collapsed && (
+                <dl className={styles.metrics}>
+                  {metricVisible.map((metric) => (
+                    <div key={metric.id}>
+                      <dt>{metric.names[locale] || metric.names.ja}</dt>
+                      <dd>
+                        {metric.value === null
+                          ? '—'
+                          : display.formatNumber(metric.value)}
+                        {metric.value !== null && metric.unit && (
+                          <small> {metric.unit}</small>
+                        )}
+                        {Boolean(metric.missingCount) && (
+                          <small className={styles.note}>
+                            {t('missingEffort', { count: metric.missingCount })}
+                          </small>
+                        )}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              )}
+            </Card>
+            {projectAttributes.length > 0 && (
+              <Card title={t('attributes')}>
+                <dl className={styles.attributes}>
+                  {projectAttributes.map((attribute) => (
+                    <div key={attribute.id}>
+                      <dt>{attribute.names[locale] || attribute.names.ja}</dt>
+                      <dd>
+                        {formatAttributeValue(
+                          project.attributes?.[attribute.id],
+                          attribute,
+                          {
+                            locale,
+                            formatNumber: (value) =>
+                              display.formatNumber(value),
+                            formatDate: (value) => display.formatDate(value),
+                            booleanLabel: (value) =>
+                              t(value ? 'booleanTrue' : 'booleanFalse', {
+                                ns: 'processes',
+                              }),
+                          },
+                        )}
+                        {attribute.unit &&
+                          project.attributes?.[attribute.id] != null && (
+                            <small> {attribute.unit}</small>
+                          )}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              </Card>
             )}
-          </Card>
+          </div>
           <Card
             className={styles.warnings}
             title={t('warnings')}

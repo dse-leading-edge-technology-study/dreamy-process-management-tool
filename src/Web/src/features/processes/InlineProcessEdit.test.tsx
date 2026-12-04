@@ -52,6 +52,12 @@ async function setup(field = 'name') {
 describe('authorized inline editing', () => {
   it('validates a required name, saves the trimmed edit and reports dirty state', async () => {
     const { process, close, dirty } = await setup()
+    expect(
+      screen
+        .getByRole('button', { name: 'Cancel' })
+        .compareDocumentPosition(screen.getByRole('button', { name: 'Save' })) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
     fireEvent.change(
       screen.getByLabelText('Process name', { selector: 'input' }),
       { target: { value: '  ' } },
@@ -97,6 +103,19 @@ describe('authorized inline editing', () => {
   })
   it('saves a row color and can restore the default without changing type color', async () => {
     const { process, close } = await setup('barColor')
+    const actions = screen
+      .getAllByRole('button')
+      .map((button) => button.textContent)
+      .filter((name) =>
+        ['Cancel', i18n.t('processes:defaultColor'), 'Save'].includes(
+          name ?? '',
+        ),
+      )
+    expect(actions).toEqual([
+      'Cancel',
+      i18n.t('processes:defaultColor'),
+      'Save',
+    ])
     fireEvent.change(
       screen.getByLabelText(i18n.t('processes:barColor'), {
         selector: 'input',

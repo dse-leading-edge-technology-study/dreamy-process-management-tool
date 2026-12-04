@@ -26,13 +26,11 @@ for (const viewport of [
         }
       }),
     )
-    expect(cards.map((card) => card.title)).toEqual([
-      '指標',
-      '要確認',
-      'マイルストーン',
-      '課題',
-    ])
-    const [indicators, warnings] = cards
+    expect(
+      cards.map((card) => card.title).filter((title) => title !== '案件属性'),
+    ).toEqual(['指標', '要確認', 'マイルストーン', '課題'])
+    const card = (title: string) => cards.find((item) => item.title === title)!
+    const [indicators, warnings] = [card('指標'), card('要確認')]
     expect(indicators.top).toBe(warnings.top)
     expect(indicators.right).toBeLessThan(warnings.right)
     for (const card of cards)

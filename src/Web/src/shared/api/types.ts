@@ -447,7 +447,13 @@ export interface FieldDefinition {
   active?: boolean
   excelImportable?: boolean
   excelExportable?: boolean
+  // Entity that owns the attribute. Omitted means a process attribute.
+  target?: AttributeTarget
+  // Project attributes only: copy the project's value into a process attribute
+  // with the same ID when a process is created. Omitted means true.
+  copyToProcess?: boolean
 }
+export type AttributeTarget = 'project' | 'process'
 export interface ProcessMetadata {
   attributes: FieldDefinition[]
   editableFields: string[]
@@ -898,6 +904,8 @@ export interface ProjectSummary {
 }
 export interface ProjectMetadata {
   fields: FieldDefinition[]
+  // Published custom attributes whose target is the project.
+  attributes?: FieldDefinition[]
   statuses: { code: Project['status']; names: LocalizedName }[]
   assignees: { id: string; name: string }[]
   calendars: { id: string; names: LocalizedName }[]

@@ -17,6 +17,7 @@ import type {
   ListFilters,
   Preferences,
   Process,
+  Project,
   ResourceMap,
   IntegrationDefinition,
   MasterDefinition,
@@ -68,6 +69,12 @@ import {
   type ProcessRollup,
 } from './planning'
 import { expandTemplate } from './template'
+import {
+  attributeValueIssue,
+  inheritedProcessAttributes,
+  publishedAttributes,
+  withInheritedAttributes,
+} from './attributes'
 
 export interface StubScenario {
   attachmentScan?: 'clean' | 'pending' | 'rejected' | 'failed'
@@ -555,6 +562,15 @@ class PersistentWorkspaceApi implements StubApi {
       { code: 'completed', names: { ja: '完了', en: 'Completed' } },
     ]
     const terms = await this.terminology()
+    const attributes = publishedAttributes(
+      await this.db.all('masters'),
+      'project',
+    )
+      .filter((definition) => definition.active !== false)
+      .map((definition) => ({
+        ...definition,
+        editable: canEdit && definition.editable,
+      }))
     const descriptors: [
       string,
       string,
@@ -605,8 +621,13 @@ class PersistentWorkspaceApi implements StubApi {
         orderNumbers: [],
         productionNumbers: [],
         tags: [],
-        attributes: {},
+        attributes: Object.fromEntries(
+          attributes
+            .filter((definition) => definition.defaultValue !== null)
+            .map((definition) => [definition.id, definition.defaultValue]),
+        ),
       },
+      attributes,
       fields: descriptors.map(([id, ja, en, type, required]) => ({
         id,
         names: { ja, en },
@@ -919,12 +940,10 @@ class PersistentWorkspaceApi implements StubApi {
         )
         .map((alert) => alert.processId),
     )
-    const searchableAttributes = (await this.db.all('masters'))
-      .filter(
-        (master) =>
-          master.kind === 'attribute' && master.status === 'published',
-      )
-      .flatMap((master) => master.definitions ?? [])
+    const searchableAttributes = publishedAttributes(
+      await this.db.all('masters'),
+      resource === 'projects' ? 'project' : 'process',
+    )
       .filter((definition) => definition.searchable)
       .map((definition) => definition.id)
     const baseline = filters.baselineId
@@ -1309,60 +1328,29 @@ class PersistentWorkspaceApi implements StubApi {
         }
       }
     }
-    if (resource === 'processes') {
-      const process = entity as Process
-      const definitions = (await this.db.all('masters'))
-        .filter(
-          (master) =>
-            master.kind === 'attribute' && master.status === 'published',
-        )
-        .flatMap((master) => master.definitions ?? [])
+    if (resource === 'processes' || resource === 'projects') {
+      const owner = entity as Process | Project
+      const definitions = publishedAttributes(
+        await this.db.all('masters'),
+        resource === 'projects' ? 'project' : 'process',
+      )
       const errors: Record<string, string[]> = {}
       for (const definition of definitions) {
         if (definition.active === false) continue
-        const value = process.attributes[definition.id],
+        const value = owner.attributes?.[definition.id],
           key = `attributes.${definition.id}`
         if (value === null || value === undefined || value === '') {
           if (definition.required) errors[key] = ['required']
           continue
         }
-        if (
-          (definition.type === 'number' && typeof value !== 'number') ||
-          (definition.type === 'boolean' && typeof value !== 'boolean') ||
-          (['text', 'select', 'date'].includes(definition.type) &&
-            typeof value !== 'string')
-        )
-          errors[key] = ['invalid-type']
-        else if (definition.type === 'date' && !dateValid(value))
-          errors[key] = ['invalid-date']
-        else if (typeof value === 'number') {
-          if (definition.minimum !== undefined && value < definition.minimum)
-            errors[key] = ['below-minimum']
-          if (definition.maximum !== undefined && value > definition.maximum)
-            errors[key] = ['above-maximum']
-          if (
-            definition.precision !== undefined &&
-            Math.abs(
-              value * 10 ** definition.precision -
-                Math.round(value * 10 ** definition.precision),
-            ) > 1e-7
-          )
-            errors[key] = ['invalid-precision']
-        } else if (typeof value === 'string') {
-          if (
-            definition.maxLength !== undefined &&
-            [...value].length > definition.maxLength
-          )
-            errors[key] = ['too-long']
-          if (
-            definition.type === 'select' &&
-            !definition.options?.some((option) => option.code === value)
-          )
-            errors[key] = ['invalid-option']
-        }
+        const issue = attributeValueIssue(value, definition)
+        if (issue) errors[key] = [issue]
       }
       if (Object.keys(errors).length)
         throw problem(422, 'validation-failed', errors)
+    }
+    if (resource === 'processes') {
+      const process = entity as Process
       for (const dependencyId of process.dependencies) {
         const dependency = await processLookup(dependencyId)
         if (
@@ -1944,6 +1932,15 @@ class PersistentWorkspaceApi implements StubApi {
         ...input,
         ...entityBase(input.id),
       } as unknown as ResourceMap[K]
+      if (resource === 'processes') {
+        const process = entity as Process
+        const project = await this.db.read('projects', process.projectId)
+        if (project)
+          process.attributes = withInheritedAttributes(
+            await this.inheritedAttributes(project),
+            process.attributes,
+          )
+      }
       if (await this.db.read(resource, entity.id))
         throw problem(409, 'duplicate-id')
       await this.validate(resource, entity)
@@ -3386,6 +3383,7 @@ class PersistentWorkspaceApi implements StubApi {
         (validTo && (!dateValid(validTo) || startDate! > validTo))
       )
         throw problem(422, 'template-outside-validity')
+      const inherited = await this.inheritedAttributes(project)
       names.forEach(([ja, en], i) => {
         const generationKey = keyAt(i),
           before = all.find((row) => row.generationKey === generationKey)
@@ -3445,8 +3443,14 @@ class PersistentWorkspaceApi implements StubApi {
           source: 'generated',
           generationKey,
         }
-        if (structure) {
+        if (structure)
           after.attributes = { ...after.attributes, ...structure[i].attributes }
+        if (!before)
+          after.attributes = withInheritedAttributes(
+            inherited,
+            after.attributes,
+          )
+        if (structure) {
           after.relationships =
             structure[i].referenceIndex !== null
               ? [
@@ -3719,6 +3723,7 @@ class PersistentWorkspaceApi implements StubApi {
         throw problem(409, 'invalid-transition')
       const project = await this.require('projects', job.projectId)
       const rows = structuredClone(job.rows)
+      const inherited = await this.inheritedAttributes(project)
       let applied = false
       const approvalDiffs: ChangeDiff[] = [],
         pendingRows: JobRow[] = []
@@ -3836,15 +3841,22 @@ class PersistentWorkspaceApi implements StubApi {
               dependencies: [],
               milestone: false,
               calendarId: project.calendarId,
-              attributes: {},
+              attributes: { ...inherited },
               source: 'imported',
               generationKey: null,
             }
         if (typeof row.values.attributes === 'string')
-          process.attributes = JSON.parse(row.values.attributes) as Record<
-            string,
-            AttributeValue
-          >
+          process.attributes = {
+            ...(JSON.parse(row.values.attributes) as Record<
+              string,
+              AttributeValue
+            >),
+          }
+        if (!existing)
+          process.attributes = withInheritedAttributes(
+            inherited,
+            process.attributes,
+          )
         row.action = existing ? 'update' : 'create'
         row.before = existing ?? null
         row.after = process
@@ -4370,6 +4382,16 @@ class PersistentWorkspaceApi implements StubApi {
       return preferences
     })
   }
+  private async inheritedAttributes(
+    project: Project,
+  ): Promise<Record<string, AttributeValue>> {
+    const masters = await this.db.all('masters')
+    return inheritedProcessAttributes(
+      project.attributes ?? {},
+      publishedAttributes(masters, 'project'),
+      publishedAttributes(masters, 'process'),
+    )
+  }
   private async terminology(): Promise<Terminology> {
     return structuredClone(
       ((await this.db.metadata.get('terminology'))?.value as
@@ -4636,7 +4658,8 @@ class PersistentWorkspaceApi implements StubApi {
           (master) =>
             master.kind === 'attribute' && master.status === 'published',
         )
-        .flatMap((master) => master.definitions ?? master.schema ?? []),
+        .flatMap((master) => master.definitions ?? master.schema ?? [])
+        .filter((definition) => (definition.target ?? 'process') === 'process'),
       processTypes: masters
         .filter(
           (master) =>

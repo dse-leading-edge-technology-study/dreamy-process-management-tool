@@ -22,6 +22,23 @@
   font-size: var(--font-sm);
   font-weight: 400;
 }
+.attributes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr));
+  gap: var(--space-3) var(--space-6);
+  margin: 0;
+}
+.attributes dt {
+  color: var(--color-text-muted);
+  font-size: var(--font-sm);
+}
+.attributes dd {
+  margin: var(--space-1) 0 0;
+  overflow-wrap: anywhere;
+}
+.attributes small {
+  color: var(--color-text-muted);
+}
 .metrics .note {
   display: block;
 }
@@ -39,6 +56,11 @@
   grid-template-columns: fit-content(50%) minmax(0, 1fr);
   align-items: start;
   gap: 0.75rem;
+}
+.overviewSide {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
 }
 .warnings caption {
   position: absolute;
