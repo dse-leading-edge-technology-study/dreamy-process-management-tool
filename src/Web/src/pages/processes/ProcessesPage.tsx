@@ -1,3 +1,4 @@
+import { processProgressText } from '../../features/processes/progressText'
 import {
   useCallback,
   useEffect,
@@ -779,9 +780,7 @@ export default function ProcessesPage() {
             case 'progress':
               return (
                 <>
-                  {row.progressUnset
-                    ? '—'
-                    : `${display.formatNumber(row.progress)}%`}
+                  {processProgressText(row, display)}
                   {row.aggregated && <AggregatedMark label={t('aggregated')} />}
                 </>
               )
@@ -909,12 +908,12 @@ export default function ProcessesPage() {
     })
     return {
       id: row.id,
-      label: `${row.code} ${row.name} · ${display.formatNumber(row.progress)}%${row.effort == null ? '' : ` · ${display.formatNumber(row.effort)} ${row.unit}`}${row.plannedApportionedEffort == null ? '' : ` · ${t('plannedApportionedEffort')}: ${display.formatNumber(row.plannedApportionedEffort)} ${row.unit}`}`,
+      label: `${row.code} ${row.name} · ${processProgressText(row, display)}${row.effort == null ? '' : ` · ${display.formatNumber(row.effort)} ${row.unit}`}${row.plannedApportionedEffort == null ? '' : ` · ${t('plannedApportionedEffort')}: ${display.formatNumber(row.plannedApportionedEffort)} ${row.unit}`}`,
       barLabel: row.name,
       labelValues: {
         code: row.code,
         name: row.name,
-        progress: `${display.formatNumber(row.progress)}%`,
+        progress: processProgressText(row, display),
         assignees:
           row.assigneeIds
             .map((id) => {
@@ -934,7 +933,7 @@ export default function ProcessesPage() {
       end: row.endDate || null,
       status: pendingIds.has(row.id) ? 'pending' : row.status,
       color,
-      progress: row.progress,
+      progress: row.progressUnset ? undefined : row.progress,
       disabled:
         cross ||
         !canEdit ||

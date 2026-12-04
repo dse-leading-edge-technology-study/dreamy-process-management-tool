@@ -1,3 +1,4 @@
+import { processProgressText } from './progressText'
 import { useContext, useEffect, useRef, useState } from 'react'
 import { Circle, Flag, Square } from 'lucide-react'
 import { Controller, useForm } from 'react-hook-form'
@@ -284,9 +285,7 @@ export function ProcessDetail({
         </dd>
         <dt>{t('progress')}</dt>
         <dd>
-          {process.progressUnset
-            ? '—'
-            : `${formats.formatNumber(process.progress)}%`}
+          {processProgressText(process, formats)}
           {process.aggregated && <AggregatedMark label={t('aggregated')} />}
         </dd>
         <dt>{t('effort')}</dt>

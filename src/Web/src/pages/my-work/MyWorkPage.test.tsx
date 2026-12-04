@@ -214,6 +214,23 @@ describe('my work tabs and access', () => {
       expect((await api.get('processes', target.id)).progress).toBe(88),
     )
   })
+  it('shows unset aggregated progress as a dash and formats progress', async () => {
+    const api = setup()
+    const session = await api.getSession()
+    const mine = (await api.list('processes', { limit: 10000 })).items.filter(
+      (item) =>
+        item.projectId === 'project-1' &&
+        item.status !== 'completed' &&
+        item.assigneeIds.includes(session.user!.id),
+    )
+    const parent = mine.find((item) => item.progressUnset)!
+    expect(parent).toBeDefined()
+    const row = (
+      await screen.findByRole('button', { name: parent.names.ja })
+    ).closest('tr')!
+    expect(within(row).getByText('—')).toBeVisible()
+    expect(within(row).queryByText(`${parent.progress}%`)).toBeNull()
+  })
   async function openFirstProcess() {
     const api = setup()
     const session = await api.getSession()

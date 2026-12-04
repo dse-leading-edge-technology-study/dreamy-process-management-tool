@@ -1,3 +1,4 @@
+import { processProgressText } from '../../features/processes/progressText'
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
@@ -156,7 +157,7 @@ export function MyProcesses({ projects, userId, locale }: Props) {
             key: 'progress',
             label: t('progress'),
             kind: 'number',
-            render: (process) => `${process.progress}%`,
+            render: (process) => processProgressText(process, display),
           },
           {
             key: 'warnings',

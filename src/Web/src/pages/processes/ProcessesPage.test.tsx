@@ -119,6 +119,21 @@ describe('integrated process workspace', () => {
     expect(leaf.queryByText('Aggregated from child processes')).toBeNull()
   })
 
+  it('shows unset aggregated progress as a dash without a Gantt progress fill', async () => {
+    const parent = await api.get('processes', 'process-1-1')
+    const leaf = await api.get('processes', 'process-1-2')
+    setup('/projects/project-1/gantt')
+    const bar = (name: string) =>
+      screen.findByRole('button', { name: new RegExp(`^${name}.*: `) })
+    const fill = (element: HTMLElement) =>
+      element
+        .closest('[data-gesture-active]')!
+        .querySelector('span[aria-hidden="true"][style*="width"]')
+    const parentBar = await bar(`${parent.code} ${parent.name} · —`)
+    expect(fill(parentBar)).toBeNull()
+    expect(fill(await bar(`${leaf.code} ${leaf.name} · \\d`))).not.toBeNull()
+  })
+
   it('keeps a parent bold when its children do not match the search', async () => {
     const parent = await api.get('processes', 'process-1-1')
     const child = await api.get('processes', 'process-1-2')

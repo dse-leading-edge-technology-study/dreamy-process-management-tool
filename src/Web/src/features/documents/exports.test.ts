@@ -299,6 +299,22 @@ describe('actual document files', () => {
     expect(values).not.toHaveProperty('missingEffortCount')
     expect(values.milestones).toContain('2026-11-30')
   })
+  it('exports progress left unset by the policy as blank', async () => {
+    const file = await exportProcesses(
+      [
+        { ...process, id: 'unset', progress: 0, progressUnset: true },
+        { ...process, id: 'known', progress: 0 },
+      ],
+      { locale: 'en', format: 'xlsx' },
+    )
+    const workbook = new ExcelJS.Workbook()
+    await workbook.xlsx.load(await file.blob.arrayBuffer())
+    const sheet = workbook.getWorksheet('processes')!
+    const fields = sheet.getRow(1).values as string[]
+    const progress = (row: number) =>
+      sheet.getRow(row).getCell(fields.indexOf('progress')).value
+    expect([progress(3), progress(4)]).toEqual([null, 0])
+  })
   it('notes leaf processes excluded from the effort totals', async () => {
     const options = { locale: 'ja' as const, calculatedAt: '2026-12-01' }
     const data = {

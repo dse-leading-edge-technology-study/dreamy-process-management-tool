@@ -123,6 +123,14 @@ function label(field: string, locale: Locale) {
   if (field === 'projectId') return `${terms.Project} ID`
   return labels[field]?.[locale === 'ja' ? 0 : 1] ?? field
 }
+function processScalar(
+  row: Process,
+  field: (typeof processFields)[number],
+): FileValue {
+  // Progress the policy leaves unset is exported blank, not as a stored 0.
+  if (field === 'progress' && row.progressUnset) return null
+  return scalar(row[field as keyof Process])
+}
 function scalar(value: unknown): FileValue {
   if (value === undefined || value === null) return null
   return typeof value === 'string' ||
@@ -341,7 +349,7 @@ export async function exportProcesses(
                 ? 'update'
                 : field === 'name'
                   ? row.names[options.locale] || row.name
-                  : scalar(row[field])
+                  : processScalar(row, field)
             return `${label(field, options.locale)}: ${value ?? '—'}`
           })
           .join(' | '),
@@ -355,7 +363,7 @@ export async function exportProcesses(
       Object.fromEntries(
         fields.map((field) => [
           field,
-          field === 'action' ? 'update' : scalar(row[field]),
+          field === 'action' ? 'update' : processScalar(row, field),
         ]),
       ),
     ),
