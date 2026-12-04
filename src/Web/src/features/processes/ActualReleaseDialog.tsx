@@ -191,6 +191,7 @@ export function ActualReleaseDialog({
         <ApiFeedback error={prepare.error ?? submit.error ?? receiptError} />
         {preview && (
           <DataTable
+            tableId="actual-release-dialog"
             rows={preview.diffs}
             rowKey={(row) => row.entityId}
             columns={[

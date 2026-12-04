@@ -377,6 +377,7 @@ function ProjectCapacity({ id }: { id: string }) {
                 weekStartsOn={weekStartsOn}
                 density={display.density}
                 allowIsoWeekLabels={weekStartsOn === 1}
+                labelColumnsId="capacity-gantt"
                 labelColumns={[{ id: 'resource', label: t('resource') }]}
                 renderRowLabel={(row) => (
                   <div
@@ -605,6 +606,7 @@ function ProjectCapacity({ id }: { id: string }) {
             <p role="status">{t('loading')}</p>
           ) : (
             <DataTable
+              tableId="capacity"
               rows={(processes.data ?? []).filter((process) =>
                 selected.processIds.includes(process.id),
               )}

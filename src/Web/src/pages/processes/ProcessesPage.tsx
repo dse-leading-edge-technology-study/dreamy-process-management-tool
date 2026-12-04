@@ -50,6 +50,7 @@ import {
   Button,
   CheckboxField,
   ColumnWidthsContext,
+  columnMinWidth,
   DataTable,
   Dialog,
   EmptyState,
@@ -61,6 +62,7 @@ import {
   StatusBadge,
   Timeline,
   Toolbar,
+  minColumnWidth,
   timelineHeaderHeight,
 } from '../../shared/ui'
 import type {
@@ -99,6 +101,7 @@ import { InlineProcessEdit } from '../../features/processes/InlineProcessEdit'
 import { ScheduleOverlay } from '../../features/processes/ScheduleOverlay'
 import { ApiFeedback } from '../../features/processes/ApiFeedback'
 import { AggregatedMark } from '../../features/processes/AggregatedMark'
+import { ColumnWidthField } from '../../features/processes/ColumnWidthField'
 import styles from '../../features/processes/processes.module.css'
 
 const detailPanelInset = 24
@@ -1080,6 +1083,7 @@ export default function ProcessesPage() {
     state.mode === 'horizontal' && !cross && !groupedRows && !narrowPanes
   const table = (tableRows: Process[]) => (
     <DataTable
+      tableId="processes"
       fill={alignedPanes}
       columns={columns}
       rows={tableRows}
@@ -1693,6 +1697,7 @@ export default function ProcessesPage() {
                   onLabelWidthChange={(labelWidth) =>
                     saveTimelineSettings({ ...timelineSettings, labelWidth })
                   }
+                  labelColumnsId="processes-gantt"
                   labelColumns={['code', 'name', 'progress', 'assignees']
                     .filter((column) => timelineColumns.includes(column))
                     .map((column) => ({
@@ -1941,19 +1946,23 @@ export default function ProcessesPage() {
                   >
                     →
                   </Button>
-                  <Field
+                  <ColumnWidthField
                     label={t('columnWidth', {
                       name: column.names?.[locale] || t(column.id),
                     })}
-                    type="number"
-                    value={String(settings.columnWidths[column.id] ?? 140)}
-                    onChange={(value) => {
-                      if (Number(value) > 0)
-                        changeColumnWidths({
-                          ...settings.columnWidths,
-                          [column.id]: Number(value),
-                        })
-                    }}
+                    value={settings.columnWidths[column.id] ?? 140}
+                    min={(() => {
+                      const shown = columns.find(
+                        (item) => item.key === column.id,
+                      )
+                      return shown ? columnMinWidth(shown) : minColumnWidth
+                    })()}
+                    onCommit={(width) =>
+                      changeColumnWidths({
+                        ...settings.columnWidths,
+                        [column.id]: width,
+                      })
+                    }
                   />
                 </>
               )}

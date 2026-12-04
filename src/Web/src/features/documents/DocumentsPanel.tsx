@@ -320,6 +320,7 @@ export function DocumentsPanel({
       )}
       {!!documents.data?.items.length && (
         <DataTable
+          tableId="documents-panel"
           rows={documents.data.items}
           rowKey={(job) => job.id}
           caption={t('title')}

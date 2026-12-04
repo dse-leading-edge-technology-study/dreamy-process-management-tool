@@ -95,6 +95,7 @@ export function IntegrationHistory({
         <ErrorState onRetry={() => void jobs.refetch()} />
       ) : (
         <DataTable
+          tableId="integration-history-1"
           rows={rows}
           rowKey={(job) => job.id}
           onRowClick={(job) => {
@@ -242,6 +243,7 @@ export function IntegrationHistory({
               <dd>{selected.createdBy}</dd>
             </dl>
             <DataTable
+              tableId="integration-history-2"
               rows={selected.rows}
               rowKey={(row) => row.row}
               columns={[

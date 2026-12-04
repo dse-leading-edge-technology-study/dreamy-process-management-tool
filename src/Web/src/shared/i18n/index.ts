@@ -30,6 +30,7 @@ const ja = {
   columnWidthHint:
     'ドラッグまたは左右の矢印キーで列幅を変えます。ダブルクリックまたは Delete キーで初期の幅に戻します',
   resetColumnWidths: '列幅を元に戻す',
+  columnWidthSaveFailed: '列幅を保存できませんでした。',
   timeline: 'ガント',
   timelineLabelWidth: '工程列の幅',
   menu: 'メニュー',
@@ -173,6 +174,7 @@ const en = {
   columnWidthHint:
     'Drag or press the left and right arrow keys to resize. Double-click or press Delete to restore the initial width',
   resetColumnWidths: 'Reset column widths',
+  columnWidthSaveFailed: 'Column widths could not be saved.',
   timeline: 'Timeline',
   timelineLabelWidth: 'Process column width',
   menu: 'Menu',

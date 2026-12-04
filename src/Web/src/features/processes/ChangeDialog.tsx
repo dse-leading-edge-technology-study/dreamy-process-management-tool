@@ -794,6 +794,7 @@ export function ChangeDialog({
             {t('differences')} ({preview.diffs.length})
           </h3>
           <DataTable
+            tableId="change-dialog"
             rows={preview.diffs}
             rowKey={(diff) => diff.entityId}
             columns={[

@@ -78,6 +78,8 @@ test('resizes alert columns by drag and keyboard, keeps them after reload and re
   await expect.poll(() => width(target)).toBeGreaterThan(dragged + 8)
   const resized = await width(target)
 
+  // Changes are saved shortly after the last one.
+  await page.waitForTimeout(1000)
   await page.reload()
   await expect(scroller.locator('tbody tr').first()).toBeVisible()
   await expect.poll(() => width(target)).toBeCloseTo(resized, 0)
@@ -105,4 +107,23 @@ test('shares dragged process column widths with the display settings', async ({
   await page.getByText('表示', { exact: true }).click()
   await page.getByRole('button', { name: '表示列' }).click()
   await expect(page.getByLabel('状態の列幅')).toHaveValue(String(dragged))
+})
+
+test('resizes gantt label columns and keeps them after reload', async ({
+  page,
+}) => {
+  await page.goto('/projects/project-1/gantt')
+  const region = page.getByRole('region', { name: 'ガント', exact: true })
+  const handles = region.locator('[class*="labelHeader"] [role="separator"]')
+  await expect(handles.first()).toBeVisible()
+  const header = region.locator('[class*="labelHeader"]').first()
+  const initial = await width(header)
+  await dragBy(page, handles.first(), 120)
+  await expect.poll(() => width(header)).toBeGreaterThan(initial + 100)
+  const resized = await width(header)
+  await page.waitForTimeout(1000)
+  await page.reload()
+  await expect.poll(() => width(header)).toBeCloseTo(resized, 0)
+  await region.getByRole('button', { name: '列幅を元に戻す' }).click()
+  await expect.poll(() => width(header)).toBeCloseTo(initial, 0)
 })

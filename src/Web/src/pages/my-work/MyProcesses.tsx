@@ -130,6 +130,7 @@ export function MyProcesses({ projects, userId, locale }: Props) {
         ))}
       </Toolbar>
       <DataTable
+        tableId="my-processes"
         fill
         columns={[
           {

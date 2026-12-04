@@ -238,6 +238,7 @@ export function VersionMetadata({
           {finalize && item.policy?.finalizationUnit === 'process' && (
             <>
               <DataTable
+                tableId="version-metadata"
                 rows={item.snapshot.processes}
                 rowKey={(row) => row.id}
                 rowLabel={(row) =>

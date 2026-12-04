@@ -93,6 +93,7 @@ export function ProcessRelations({
   return (
     <Card title={t('relationships')}>
       <DataTable
+        tableId="process-relations"
         rows={process.relationships ?? []}
         rowKey={(row) => row.id}
         columns={[

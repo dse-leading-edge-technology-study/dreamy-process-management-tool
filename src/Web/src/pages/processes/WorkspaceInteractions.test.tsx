@@ -709,12 +709,11 @@ describe('workspace display and scheduling interactions', () => {
         name: i18n.t('processes:moveRight', { name: 'Planned effort' }),
       }),
     )
-    fireEvent.change(
-      dialog.getByLabelText(
-        i18n.t('processes:columnWidth', { name: 'Planned effort' }),
-      ),
-      { target: { value: '220' } },
+    const widthField = dialog.getByLabelText(
+      i18n.t('processes:columnWidth', { name: 'Planned effort' }),
     )
+    await userEvent.clear(widthField)
+    await userEvent.type(widthField, '220{Enter}')
     await userEvent.click(dialog.getByRole('button', { name: 'Save' }))
     await waitFor(async () =>
       expect((await api.getPreferences()).columns.processes).toContain(

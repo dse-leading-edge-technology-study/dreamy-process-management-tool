@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useId,
   useRef,
   useState,
   type CSSProperties,
@@ -18,7 +19,10 @@ import {
   type DateFormat,
 } from '../lib/dateOnly'
 import { getLocale, useTranslation } from '../i18n'
-import { Button } from './Button'
+import { RotateCcw } from 'lucide-react'
+import { Button, IconButton } from './Button'
+import { ColumnResizer } from './ColumnResizer'
+import { useColumnWidths } from './columnWidthsContext'
 import { SelectField } from './Fields'
 import {
   axisPeriods,
@@ -116,6 +120,8 @@ export interface TimelineProps {
   labelResizeDisabled?: boolean
   onLabelWidthChange?: (width: number) => void
   labelColumns?: readonly { id: string; label: string }[]
+  // Unique key per screen for saving the label column widths the user changes.
+  labelColumnsId?: string
   labelControls?: ReactNode
   // Hide the label pane when another view (such as a side-by-side list) already shows the rows.
   showLabels?: boolean
@@ -133,6 +139,11 @@ export interface TimelineProps {
     },
   ) => ReactNode
 }
+const labelColumnMinWidth = 48
+const labelColumnMaxWidth = 600
+const labelColumnGap = 8
+// Padding and the selection checkbox or column controls beside the columns.
+const labelPaneExtraWidth = 56
 function BarText({ children }: { children: string }) {
   const [outside, setOutside] = useState(false)
   return (
@@ -186,6 +197,7 @@ export function Timeline({
   labelResizeDisabled = false,
   onLabelWidthChange,
   labelColumns,
+  labelColumnsId = 'timeline',
   labelControls,
   showLabels = true,
   weekLabelMode: requestedWeekLabelMode,
@@ -220,7 +232,111 @@ export function Timeline({
     milestones.map((milestone) => milestone.rowId),
   )
   const clampWidth = (value: number) => Math.max(160, Math.min(960, value))
-  const paneWidth = showLabels ? clampWidth(resizingWidth ?? labelWidth) : 0
+  const labelColumnWidths = useColumnWidths(labelColumnsId)
+  const [labelColumnDraft, setLabelColumnDraft] = useState<{
+    id: string
+    width: number
+  } | null>(null)
+  const labelHeaders = useRef(new Map<string, HTMLElement>())
+  const labelColumnHint = useId()
+  const [labelRendered, setLabelRendered] = useState<Record<string, number>>({})
+  // Width of the corner's controls beside the header columns.
+  const [cornerExtraWidth, setCornerExtraWidth] = useState(0)
+  const labelColumnIds = labelColumns?.map((column) => column.id).join('|')
+  const hasSavedLabelWidths = Boolean(
+    labelColumns?.some(
+      (column) => labelColumnWidths.widths[column.id] !== undefined,
+    ),
+  )
+  useEffect(() => {
+    const grid = labelHeaders.current.values().next().value?.parentElement
+    const corner = grid?.parentElement
+    const others = corner
+      ? [...corner.children].filter(
+          (child): child is HTMLElement =>
+            child !== grid && child instanceof HTMLElement,
+        )
+      : []
+    const update = () => {
+      if (corner) {
+        const style = getComputedStyle(corner)
+        const gap = Number.parseFloat(style.columnGap) || 0
+        const visible = others.filter((child) => child.offsetParent !== null)
+        setCornerExtraWidth(
+          Math.ceil(
+            visible.reduce(
+              (total, child) =>
+                total + child.getBoundingClientRect().width + gap,
+              (Number.parseFloat(style.paddingLeft) || 0) +
+                (Number.parseFloat(style.paddingRight) || 0),
+            ),
+          ),
+        )
+      }
+      const next: Record<string, number> = {}
+      for (const [id, element] of labelHeaders.current) {
+        const width = Math.round(element.getBoundingClientRect().width)
+        if (width > 0) next[id] = width
+      }
+      setLabelRendered((current) =>
+        Object.keys(next).length === Object.keys(current).length &&
+        Object.entries(next).every(([id, width]) => current[id] === width)
+          ? current
+          : next,
+      )
+    }
+    const observer = new ResizeObserver(update)
+    for (const element of [...labelHeaders.current.values(), ...others])
+      observer.observe(element)
+    update()
+    return () => observer.disconnect()
+  }, [labelColumnIds, showLabels, scale, hasSavedLabelWidths])
+  const labelColumnWidth = (id: string) =>
+    labelColumnDraft?.id === id
+      ? labelColumnDraft.width
+      : labelColumnWidths.widths[id] === undefined
+        ? undefined
+        : Math.max(
+            labelColumnMinWidth,
+            Math.min(labelColumnMaxWidth, labelColumnWidths.widths[id]),
+          )
+  const labelColumnsCustomized = Boolean(
+    labelColumns?.some((column) => labelColumnWidth(column.id) !== undefined),
+  )
+  // Changed label columns keep their width; the pane grows to fit them.
+  const labelColumnsWidth = labelColumns
+    ? labelColumns.reduce(
+        (total, column) =>
+          total + (labelColumnWidth(column.id) ?? labelColumnMinWidth),
+        labelColumnGap * (labelColumns.length - 1) +
+          Math.max(labelPaneExtraWidth, cornerExtraWidth),
+      )
+    : 0
+  const paneWidth = showLabels
+    ? clampWidth(
+        Math.max(
+          resizingWidth ?? labelWidth,
+          labelColumnsCustomized ? labelColumnsWidth : 0,
+        ),
+      )
+    : 0
+  function changeLabelColumnWidth(id: string, width: number | undefined) {
+    if (!labelColumns) return
+    const next = { ...labelColumnWidths.widths }
+    if (width === undefined) delete next[id]
+    else {
+      // Keep the other columns at their current widths.
+      for (const column of labelColumns)
+        if (next[column.id] === undefined && column.id !== id) {
+          const measured = labelHeaders.current
+            .get(column.id)
+            ?.getBoundingClientRect().width
+          if (measured) next[column.id] = Math.round(measured)
+        }
+      next[id] = width
+    }
+    labelColumnWidths.save(next)
+  }
   const rowHeight = requestedRowHeight
   const axisTierHeight = density === 'compact' ? 20 : 28
   const length = daysBetween(start, end) + 1
@@ -498,7 +614,16 @@ export function Timeline({
                 headerHeight + rowVirtualizer.getTotalSize() + 18,
               ),
           '--label-width': `${paneWidth}px`,
-          '--label-columns': `repeat(${labelColumns?.length || 1}, minmax(0, 1fr))`,
+          '--label-columns': labelColumns?.length
+            ? labelColumns
+                .map((column) => {
+                  const width = labelColumnWidth(column.id)
+                  return width === undefined
+                    ? `minmax(${labelColumnsCustomized ? labelColumnMinWidth : 0}px, 1fr)`
+                    : `${width}px`
+                })
+                .join(' ')
+            : 'minmax(0, 1fr)',
           '--axis-tier-height': `${axisTierHeight}px`,
           '--axis-day-top': `${axisTierHeight * 2}px`,
         } as CSSProperties
@@ -518,13 +643,67 @@ export function Timeline({
           {showLabels && (
             <div className={styles.corner}>
               {labelControls}
+              {labelColumns && hasSavedLabelWidths && (
+                <IconButton
+                  label={t('resetColumnWidths')}
+                  size="compact"
+                  variant="ghost"
+                  onClick={() => {
+                    const next = { ...labelColumnWidths.widths }
+                    for (const column of labelColumns) delete next[column.id]
+                    labelColumnWidths.save(next)
+                  }}
+                >
+                  <RotateCcw size={14} aria-hidden="true" />
+                </IconButton>
+              )}
               {labelColumns ? (
                 <div className={styles.labelColumns}>
                   {labelColumns.map((column) => (
-                    <span key={column.id} title={column.label}>
-                      {column.label}
+                    <span
+                      key={column.id}
+                      className={styles.labelHeader}
+                      ref={(element) => {
+                        if (element)
+                          labelHeaders.current.set(column.id, element)
+                        else labelHeaders.current.delete(column.id)
+                      }}
+                    >
+                      <span title={column.label}>{column.label}</span>
+                      <ColumnResizer
+                        name={column.label}
+                        width={
+                          labelColumnWidth(column.id) ??
+                          labelRendered[column.id] ??
+                          labelColumnMinWidth
+                        }
+                        min={labelColumnMinWidth}
+                        max={labelColumnMaxWidth}
+                        measure={() =>
+                          labelHeaders.current
+                            .get(column.id)
+                            ?.getBoundingClientRect().width ||
+                          labelColumnWidth(column.id) ||
+                          labelColumnMinWidth
+                        }
+                        describedBy={labelColumnHint}
+                        onPreview={(width) =>
+                          setLabelColumnDraft(
+                            width === null ? null : { id: column.id, width },
+                          )
+                        }
+                        onChange={(width) =>
+                          changeLabelColumnWidth(column.id, width)
+                        }
+                        onReset={() =>
+                          changeLabelColumnWidth(column.id, undefined)
+                        }
+                      />
                     </span>
                   ))}
+                  <span id={labelColumnHint} hidden>
+                    {t('columnWidthHint')}
+                  </span>
                 </div>
               ) : (
                 t('timeline')

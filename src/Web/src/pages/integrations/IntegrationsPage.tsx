@@ -86,6 +86,7 @@ export default function IntegrationsPage() {
         <ErrorState onRetry={() => void collection.refetch()} />
       ) : (
         <DataTable
+          tableId="integrations"
           fill
           rows={collection.data.items}
           rowKey={(integration) => integration.id}

@@ -97,6 +97,7 @@ export function PlanDrafts({
           {t('createDraft')}
         </Button>
         <DataTable
+          tableId="plan-drafts-1"
           rows={drafts.data ?? []}
           rowKey={(draft) => draft.id}
           rowLabel={(draft) => draft.name}
@@ -489,6 +490,7 @@ function DraftEditor({
         )}
         {mode === 'promote' && !canonical.isPending && (
           <DataTable
+            tableId="plan-drafts-2"
             rows={draft?.processes ?? []}
             rowKey={(process) => process.id}
             columns={[

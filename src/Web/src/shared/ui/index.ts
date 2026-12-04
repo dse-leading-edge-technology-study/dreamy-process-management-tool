@@ -16,7 +16,13 @@ export type {
 export { Dialog, Drawer, ConfirmDialog } from './Dialog'
 export type { DialogProps, ConfirmDialogProps } from './Dialog'
 export { DataTable } from './DataTable'
-export { ColumnWidthsContext } from './columnWidthsContext'
+export {
+  ColumnWidthsContext,
+  clampColumnWidth,
+  columnMinWidth,
+  maxColumnWidth,
+  minColumnWidth,
+} from './columnWidthsContext'
 export type { ColumnWidths, ColumnWidthStore } from './columnWidthsContext'
 export type { DataTableProps, Column, ColumnKind, RowId } from './DataTable'
 export {

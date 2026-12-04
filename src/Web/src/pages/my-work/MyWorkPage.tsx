@@ -176,6 +176,7 @@ export default function MyWorkPage() {
           />
         ) : tab === 'assigned' ? (
           <DataTable
+            tableId="my-work-1"
             fill
             columns={[
               {
@@ -194,6 +195,7 @@ export default function MyWorkPage() {
           />
         ) : (
           <DataTable
+            tableId="my-work-2"
             fill
             columns={[
               { key: 'title', label: t('name'), kind: 'name' },

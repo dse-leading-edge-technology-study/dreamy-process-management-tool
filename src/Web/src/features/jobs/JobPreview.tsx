@@ -240,6 +240,7 @@ export function JobPreview({
             </Button>
           </Toolbar>
           <DataTable
+            tableId="job-preview"
             rows={rows}
             rowKey={(row) => row.row}
             caption={t('validation')}

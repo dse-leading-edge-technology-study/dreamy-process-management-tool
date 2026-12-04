@@ -434,6 +434,7 @@ export default function JobsPage() {
         ))}
       {jobs.data && (
         <DataTable
+          tableId="jobs"
           fill
           rows={jobs.data.items}
           rowKey={(job) => job.id}

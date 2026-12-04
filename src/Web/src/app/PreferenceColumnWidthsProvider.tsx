@@ -1,42 +1,190 @@
-import { useMemo, useState, type ReactNode } from 'react'
-import { usePreferences, useSavePreferences } from '../shared/api'
+import {
+  useEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import {
+  ApiError,
+  useApi,
+  usePreferences,
+  useSession,
+  type Preferences,
+} from '../shared/api'
 import {
   ColumnWidthsContext,
   type ColumnWidths,
   type ColumnWidthStore,
 } from '../shared/ui/columnWidthsContext'
 
-// Saves column widths per user (preferences) and per table.
+type Pending = Map<string, ColumnWidths | undefined>
+const preferencesKey = ['preferences']
+const saveDelayMs = 400
+
+function applyWidths(
+  saved: Preferences['tableColumnWidths'],
+  pending: Pending,
+): Record<string, ColumnWidths> {
+  const next: Record<string, ColumnWidths> = {}
+  for (const [id, widths] of Object.entries(saved ?? {}))
+    // Widths saved under the old generated keys are no longer read.
+    if (!id.startsWith('columns:')) next[id] = widths
+  for (const [id, widths] of pending) {
+    if (widths && Object.keys(widths).length) next[id] = widths
+    else delete next[id]
+  }
+  return next
+}
+
+// Saves column widths per user (preferences) and per table. Changes are shown
+// at once through the preferences cache, then saved one request at a time
+// with the latest preferences version.
 export function PreferenceColumnWidthsProvider({
   children,
 }: {
   children: ReactNode
 }) {
-  const preferences = usePreferences()
-  const { mutate } = useSavePreferences()
-  const [changed, setChanged] = useState<
-    Record<string, ColumnWidths | undefined>
-  >({})
-  const saved = preferences.data?.tableColumnWidths
-  const store = useMemo<ColumnWidthStore>(
-    () => ({
-      get: (tableId) =>
-        tableId in changed ? changed[tableId] : saved?.[tableId],
-      set: (tableId, widths) => {
-        setChanged((current) => ({ ...current, [tableId]: widths }))
-        if (!preferences.data) return
-        const next: Record<string, ColumnWidths> = {}
-        for (const [id, value] of Object.entries({
-          ...saved,
-          ...changed,
-          [tableId]: widths,
-        }))
-          if (value && Object.keys(value).length) next[id] = value
-        mutate({ ...preferences.data, tableColumnWidths: next })
-      },
-    }),
-    [changed, saved, preferences.data, mutate],
+  const api = useApi()
+  const client = useQueryClient()
+  // Sign-in and sign-out clear the cache, which detaches the observers below;
+  // re-rendering attaches them to the next user's queries.
+  const [, reattach] = useReducer((count: number) => count + 1, 0)
+  useEffect(
+    () =>
+      client.getQueryCache().subscribe((event) => {
+        const key = event.query.queryKey[0]
+        if (
+          event.type === 'removed' &&
+          (key === 'session' || key === 'preferences')
+        )
+          reattach()
+      }),
+    [client],
   )
+  const preferences = usePreferences()
+  const session = useSession()
+  const user = session.data?.user?.id ?? ''
+  const [failedUser, setFailedUser] = useState<string | null>(null)
+  const state = useRef({
+    user,
+    // Changes whenever unsaved widths are dropped for a user change.
+    generation: 0,
+    pending: new Map() as Pending,
+    timer: undefined as ReturnType<typeof setTimeout> | undefined,
+    saving: false,
+  })
+  useEffect(() => {
+    const current = state.current
+    if (current.user === user) return
+    const previous = current.user
+    current.user = user
+    // Widths changed before the session loaded belong to the first user.
+    if (!previous) return
+    // Sign-in and sign-out clear the preferences cache; drop the previous
+    // user's unsaved widths as well.
+    current.generation++
+    current.pending = new Map()
+    current.saving = false
+    clearTimeout(current.timer)
+    current.timer = undefined
+  }, [user])
+  useEffect(() => {
+    const current = state.current
+    return () => clearTimeout(current.timer)
+  }, [])
+  const store = useMemo<ColumnWidthStore>(() => {
+    const show = () =>
+      client.setQueryData<Preferences>(preferencesKey, (data) =>
+        data
+          ? {
+              ...data,
+              tableColumnWidths: applyWidths(
+                data.tableColumnWidths,
+                state.current.pending,
+              ),
+            }
+          : data,
+      )
+    const save = async () => {
+      const current = state.current
+      current.timer = undefined
+      if (current.saving || !current.pending.size) return
+      const owner = current.generation
+      const pending = current.pending
+      current.saving = true
+      let saved = false
+      try {
+        for (let attempt = 0; ; attempt++) {
+          const latest =
+            attempt === 0
+              ? client.getQueryData<Preferences>(preferencesKey)
+              : undefined
+          const base: Preferences =
+            latest ??
+            (await client.fetchQuery<Preferences>({
+              queryKey: preferencesKey,
+              queryFn: ({ signal }) => api.getPreferences(signal),
+              staleTime: 0,
+            }))
+          if (current.generation !== owner) return
+          const sent = new Map(pending)
+          try {
+            const result = await api.savePreferences({
+              ...base,
+              tableColumnWidths: applyWidths(base.tableColumnWidths, sent),
+            })
+            if (current.generation !== owner) return
+            for (const [id, widths] of sent)
+              if (pending.get(id) === widths) pending.delete(id)
+            client.setQueryData<Preferences>(preferencesKey, {
+              ...result,
+              tableColumnWidths: applyWidths(result.tableColumnWidths, pending),
+            })
+            saved = true
+            break
+          } catch (error) {
+            // Another tab or screen saved first: retry once on top of it.
+            if (
+              attempt === 0 &&
+              error instanceof ApiError &&
+              error.problem.status === 412
+            )
+              continue
+            throw error
+          }
+        }
+        setFailedUser(null)
+      } catch {
+        if (current.generation === owner) setFailedUser(current.user)
+      } finally {
+        if (current.generation === owner) {
+          current.saving = false
+          if (saved && pending.size) schedule()
+        }
+      }
+    }
+    const schedule = () => {
+      const current = state.current
+      clearTimeout(current.timer)
+      current.timer = setTimeout(() => void save(), saveDelayMs)
+    }
+    return {
+      get: (tableId) => preferences.data?.tableColumnWidths?.[tableId],
+      set: (tableId, widths) => {
+        state.current.pending.set(tableId, widths)
+        show()
+        schedule()
+      },
+      failed: failedUser !== null && failedUser === user,
+      retry: () => {
+        setFailedUser(null)
+        void save()
+      },
+    }
+  }, [api, client, preferences.data, failedUser, user])
   return (
     <ColumnWidthsContext.Provider value={store}>
       {children}

@@ -1,6 +1,5 @@
 import {
   type MouseEvent,
-  useContext,
   useEffect,
   useId,
   useLayoutEffect,
@@ -12,7 +11,14 @@ import {
 import { createPortal } from 'react-dom'
 import { useTranslation } from '../i18n'
 import { Button } from './Button'
-import { ColumnWidthsContext, type ColumnWidths } from './columnWidthsContext'
+import { ColumnResizer } from './ColumnResizer'
+import {
+  clampColumnWidth,
+  maxColumnWidth,
+  useColumnWidths,
+  columnMinWidth,
+  type ColumnWidths,
+} from './columnWidthsContext'
 import styles from './ui.module.css'
 export type RowId = string | number
 export type ColumnKind =
@@ -49,20 +55,18 @@ export interface DataTableProps<T> {
   scrollTop?: number
   rowHeight?: number
   onScrollChange?: (position: { scrollLeft: number; scrollTop: number }) => void
-  // Key for saving the widths the user changes. Defaults to the column keys.
-  tableId?: string
+  // Unique key per screen and table for saving the widths the user changes.
+  tableId: string
   // Controlled widths (px) for screens that also edit them elsewhere.
   columnWidths?: Readonly<ColumnWidths>
   onColumnWidthsChange?: (widths: ColumnWidths) => void
 }
 
 const selectionWidth = 40
-const minColumnWidth = 40
-const maxColumnWidth = 1600
 const fallbackColumnWidth = 120
-
-function clampColumnWidth(value: number) {
-  return Math.round(Math.max(minColumnWidth, Math.min(maxColumnWidth, value)))
+// The actions column always fits its buttons, so it is not resizable.
+function isResizable<T>(column: Column<T>) {
+  return column.kind !== 'actions'
 }
 
 function pixels(value: CSSProperties['width']) {
@@ -141,29 +145,23 @@ export function DataTable<T>({
   const { t } = useTranslation('common')
   const container = useRef<HTMLDivElement>(null)
   const headers = useRef(new Map<string, HTMLTableCellElement>())
-  const store = useContext(ColumnWidthsContext)
   const columnKeys = columns.map((item) => item.key).join('|')
-  const storageId =
-    tableId ??
-    `columns:${columns
-      .map((item) => item.key)
-      .sort()
-      .join('|')}`
-  const [ownWidths, setOwnWidths] = useState<ColumnWidths>({})
-  const savedWidths: Readonly<ColumnWidths> =
-    columnWidths ?? (store ? store.get(storageId) : ownWidths) ?? {}
+  const stored = useColumnWidths(tableId)
+  const store = stored.store
+  const savedWidths: Readonly<ColumnWidths> = columnWidths ?? stored.widths
   const [draft, setDraft] = useState<{ key: string; width: number } | null>(
     null,
   )
-  const drag = useRef<{
-    key: string
-    startX: number
-    startWidth: number
-    width?: number
-  } | null>(null)
-  const widths: Readonly<ColumnWidths> = draft
-    ? { ...savedWidths, [draft.key]: draft.width }
-    : savedWidths
+  const widths: ColumnWidths = {}
+  for (const item of columns) {
+    const width = draft?.key === item.key ? draft.width : savedWidths[item.key]
+    if (width !== undefined && isResizable(item))
+      widths[item.key] = clampColumnWidth(
+        width,
+        columnMinWidth(item),
+        maxColumnWidth,
+      )
+  }
   const customized = columns.some((item) => widths[item.key] !== undefined)
   // Widths of the columns the user has not changed, measured before the table
   // switches to fixed column widths.
@@ -191,6 +189,25 @@ export function DataTable<T>({
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setNatural((current) => ({ ...current, ...next }))
   }, [needsMeasure, columns])
+  // With fixed widths, widen the actions column whenever its buttons no longer
+  // fit, for example after rows load.
+  useLayoutEffect(() => {
+    if (!fixedLayout) return
+    const next: ColumnWidths = {}
+    for (const item of columns) {
+      if (isResizable(item)) continue
+      const header = headers.current.get(item.key)
+      const table = header?.closest('table')
+      if (!header || !table) continue
+      let width = header.scrollWidth
+      for (const row of table.tBodies[0]?.rows ?? [])
+        width = Math.max(width, row.cells[header.cellIndex]?.scrollWidth ?? 0)
+      if (width > (natural[item.key] ?? 0)) next[item.key] = Math.ceil(width)
+    }
+    if (Object.keys(next).length)
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setNatural((current) => ({ ...current, ...next }))
+  }, [fixedLayout, columns, natural, rows])
   useEffect(() => {
     let frame: number | undefined
     const update = () => {
@@ -228,22 +245,25 @@ export function DataTable<T>({
   }
   function saveWidths(next: ColumnWidths) {
     if (columnWidths !== undefined) onColumnWidthsChange?.(next)
-    else if (store)
-      store.set(storageId, Object.keys(next).length ? next : undefined)
-    else setOwnWidths(next)
+    else stored.save(next)
   }
   function changeWidth(key: string, width: number) {
     // Keep the other columns at their current widths so that loading rows
     // later does not change them.
     const current: ColumnWidths = {}
     for (const item of columns) {
-      if (isFlexible(item) || savedWidths[item.key] !== undefined) continue
+      if (
+        isFlexible(item) ||
+        !isResizable(item) ||
+        savedWidths[item.key] !== undefined
+      )
+        continue
       const measured = headers.current
         .get(item.key)
         ?.getBoundingClientRect().width
       if (measured) current[item.key] = Math.round(measured)
     }
-    saveWidths({ ...current, ...savedWidths, [key]: clampColumnWidth(width) })
+    saveWidths({ ...current, ...savedWidths, [key]: width })
   }
   function resetWidth(key: string) {
     const next = { ...savedWidths }
@@ -517,77 +537,28 @@ export function DataTable<T>({
                   ) : (
                     item.label
                   )}
-                  <div
-                    className={styles.columnResizer}
-                    role="separator"
-                    aria-orientation="vertical"
-                    // A name here would also become part of the header's name,
-                    // so the column is announced through the value text.
-                    aria-valuetext={t('columnWidthValue', {
-                      name:
-                        typeof item.label === 'string' ? item.label : item.key,
-                      width: clampColumnWidth(currentWidth(item)),
-                    })}
-                    aria-describedby={hintId}
-                    aria-valuemin={minColumnWidth}
-                    aria-valuemax={maxColumnWidth}
-                    aria-valuenow={clampColumnWidth(currentWidth(item))}
-                    tabIndex={0}
-                    data-active={draft?.key === item.key || undefined}
-                    onPointerDown={(event) => {
-                      if (event.button !== 0) return
-                      event.preventDefault()
-                      event.currentTarget.setPointerCapture?.(event.pointerId)
-                      drag.current = {
-                        key: item.key,
-                        startX: event.clientX,
-                        startWidth:
-                          headers.current.get(item.key)?.getBoundingClientRect()
-                            .width || currentWidth(item),
+                  {isResizable(item) && (
+                    <ColumnResizer
+                      name={
+                        typeof item.label === 'string' ? item.label : item.key
                       }
-                    }}
-                    onPointerMove={(event) => {
-                      const active = drag.current
-                      if (!active || active.key !== item.key) return
-                      const width = clampColumnWidth(
-                        active.startWidth + event.clientX - active.startX,
-                      )
-                      if (width === active.width) return
-                      active.width = width
-                      setDraft({ key: item.key, width })
-                    }}
-                    onPointerUp={() => {
-                      const active = drag.current
-                      drag.current = null
-                      setDraft(null)
-                      if (active?.width !== undefined)
-                        changeWidth(item.key, active.width)
-                    }}
-                    onPointerCancel={() => {
-                      drag.current = null
-                      setDraft(null)
-                    }}
-                    onDoubleClick={() => resetWidth(item.key)}
-                    onKeyDown={(event) => {
-                      const width =
+                      width={currentWidth(item)}
+                      min={columnMinWidth(item)}
+                      max={maxColumnWidth}
+                      measure={() =>
                         headers.current.get(item.key)?.getBoundingClientRect()
                           .width || currentWidth(item)
-                      const step = event.shiftKey ? 50 : 10
-                      if (event.key === 'ArrowLeft')
-                        changeWidth(item.key, width - step)
-                      else if (event.key === 'ArrowRight')
-                        changeWidth(item.key, width + step)
-                      else if (event.key === 'Home')
-                        changeWidth(item.key, minColumnWidth)
-                      else if (
-                        event.key === 'Delete' ||
-                        event.key === 'Backspace'
-                      )
-                        resetWidth(item.key)
-                      else return
-                      event.preventDefault()
-                    }}
-                  />
+                      }
+                      describedBy={hintId}
+                      onPreview={(width) =>
+                        setDraft(
+                          width === null ? null : { key: item.key, width },
+                        )
+                      }
+                      onChange={(width) => changeWidth(item.key, width)}
+                      onReset={() => resetWidth(item.key)}
+                    />
+                  )}
                 </th>
               ))}
             </tr>
@@ -774,11 +745,22 @@ export function DataTable<T>({
           {t('columnWidthHint')}
         </span>
       </div>
-      {columns.some((item) => savedWidths[item.key] !== undefined) && (
+      {(store?.failed ||
+        columns.some((item) => savedWidths[item.key] !== undefined)) && (
         <div className={styles.tableTools}>
-          <Button size="sm" variant="ghost" onClick={resetWidths}>
-            {t('resetColumnWidths')}
-          </Button>
+          {store?.failed && (
+            <p role="alert">
+              {t('columnWidthSaveFailed')}
+              <Button size="sm" variant="ghost" onClick={store.retry}>
+                {t('retry')}
+              </Button>
+            </p>
+          )}
+          {columns.some((item) => savedWidths[item.key] !== undefined) && (
+            <Button size="sm" variant="ghost" onClick={resetWidths}>
+              {t('resetColumnWidths')}
+            </Button>
+          )}
         </div>
       )}
     </>
