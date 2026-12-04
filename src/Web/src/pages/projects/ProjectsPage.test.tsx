@@ -367,7 +367,7 @@ describe('project list controls', () => {
     expect(
       await screen.findByRole('heading', { name: '該当なし' }),
     ).toBeVisible()
-    await userEvent.click(screen.getByRole('button', { name: 'リセット' }))
+    await userEvent.click(screen.getByRole('button', { name: '条件を解除' }))
     expect(
       await screen.findByRole('checkbox', {
         name: `${project.names.ja}を選択`,

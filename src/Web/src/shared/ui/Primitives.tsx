@@ -11,7 +11,11 @@ import { createPortal } from 'react-dom'
 import { AlertCircle, Inbox, MoreHorizontal } from 'lucide-react'
 import { useTranslation } from '../i18n'
 import { Button } from './Button'
-import { ProjectHeaderActionsContext } from './projectHeaderContext'
+import { PageTitle } from './ListPageHeader'
+import {
+  ProjectHeaderActionsContext,
+  useInlinePageTitle,
+} from './projectHeaderContext'
 import styles from './ui.module.css'
 export function Toolbar({
   children,
@@ -37,19 +41,15 @@ export function PageHeader({
   children,
 }: PageHeaderProps) {
   const projectActions = useContext(ProjectHeaderActionsContext)
+  const inline = useInlinePageTitle()
+  if (!inline && !projectActions && !actions && !children)
+    return <PageTitle title={title} subtitle={subtitle} />
   return (
     <header
       className={`${styles.pageHeader} ${projectActions ? styles.projectPageHeader : ''}`}
     >
       <div className={styles.pageTitle}>
-        <div>
-          <h1 className={projectActions ? styles.visuallyHidden : undefined}>
-            {title}
-          </h1>
-          {!projectActions && subtitle && (
-            <div className={styles.subtitle}>{subtitle}</div>
-          )}
-        </div>
+        <PageTitle title={title} subtitle={subtitle} />
         {actions &&
           (projectActions ? (
             createPortal(

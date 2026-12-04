@@ -11,13 +11,13 @@ import {
 } from '../../shared/hooks'
 import {
   Button,
-  Card,
   ComboBoxField,
   DataTable,
   Dialog,
   ErrorState,
   Field,
-  PageHeader,
+  FilterBar,
+  ListPageHeader,
   SelectField,
   StatusBadge,
   Toolbar,
@@ -175,8 +175,15 @@ export default function AlertsPage() {
     value ? display.formatDateTime(value) : '—'
   return (
     <>
-      <PageHeader
+      <ListPageHeader
         title={t('title')}
+        onSubmit={(event) => {
+          event.preventDefault()
+          applyParams(draft)
+        }}
+        onRefresh={() => {
+          void alerts.refetch()
+        }}
         actions={
           session.data?.user?.roles.includes('admin') && (
             <Link className={styles.link} to="/admin?kind=alert-rule">
@@ -184,16 +191,20 @@ export default function AlertsPage() {
             </Link>
           )
         }
-      />
-      <Card>
-        <form
-          className={styles.form}
-          onSubmit={(event) => {
-            event.preventDefault()
-            applyParams(draft)
-          }}
-        >
-          <div className={styles.filters}>
+        filters={
+          <FilterBar
+            active={
+              [...params.keys()].length > 0 ||
+              Object.values(draft).some((value) => value)
+            }
+            onClear={() => {
+              cancelKeyword()
+              setDraft({})
+              setParams({})
+              setCursors([])
+              setResetKey((key) => key + 1)
+            }}
+          >
             <Field
               label={t('search')}
               value={draft.q ?? ''}
@@ -219,79 +230,63 @@ export default function AlertsPage() {
             >
               {t('advanced')}
             </Button>
-            <Button
-              onClick={() => {
-                cancelKeyword()
-                setDraft({})
-                setParams({})
-                setCursors([])
-                setResetKey((key) => key + 1)
-              }}
-            >
-              {t('reset')}
-            </Button>
+          </FilterBar>
+        }
+      >
+        {advanced && (
+          <div className={styles.filters}>
+            <SelectField
+              label={t('type')}
+              placeholder={t('all')}
+              value={draft.type ?? ''}
+              onChange={(value) => changeDraft('type', value)}
+              options={typeOptions}
+            />
+            <SelectField
+              label={t('notification')}
+              placeholder={t('all')}
+              value={draft.notificationStatus ?? ''}
+              onChange={(value) => changeDraft('notificationStatus', value)}
+              options={options('notifications', ['sent', 'pending', 'failed'])}
+            />
+            {(['condition', 'subject', 'recipient'] as const).map((field) => (
+              <Field
+                key={field}
+                label={t(field)}
+                value={draft[field] ?? ''}
+                onChange={(value) => changeDraft(field, value)}
+              />
+            ))}
+            <ComboBoxField
+              label={t('target')}
+              value={draft.processId ?? ''}
+              onChange={(value) => changeDraft('processId', value)}
+              options={processOptions}
+              placeholder={t('targetPlaceholder')}
+            />
+            <Field
+              key={`from-${resetKey}`}
+              label={t('from')}
+              value={draft.from ?? ''}
+              onChange={(value) => changeDraft('from', value)}
+              type="date"
+            />
+            <Field
+              key={`to-${resetKey}`}
+              label={t('to')}
+              value={draft.to ?? ''}
+              onChange={(value) => changeDraft('to', value)}
+              type="date"
+              min={draft.from || undefined}
+            />
           </div>
-          {advanced && (
-            <div className={styles.filters}>
-              <SelectField
-                label={t('type')}
-                placeholder={t('all')}
-                value={draft.type ?? ''}
-                onChange={(value) => changeDraft('type', value)}
-                options={typeOptions}
-              />
-              <SelectField
-                label={t('notification')}
-                placeholder={t('all')}
-                value={draft.notificationStatus ?? ''}
-                onChange={(value) => changeDraft('notificationStatus', value)}
-                options={options('notifications', [
-                  'sent',
-                  'pending',
-                  'failed',
-                ])}
-              />
-              {(['condition', 'subject', 'recipient'] as const).map((field) => (
-                <Field
-                  key={field}
-                  label={t(field)}
-                  value={draft[field] ?? ''}
-                  onChange={(value) => changeDraft(field, value)}
-                />
-              ))}
-              <ComboBoxField
-                label={t('target')}
-                value={draft.processId ?? ''}
-                onChange={(value) => changeDraft('processId', value)}
-                options={processOptions}
-                placeholder={t('targetPlaceholder')}
-              />
-              <Field
-                key={`from-${resetKey}`}
-                label={t('from')}
-                value={draft.from ?? ''}
-                onChange={(value) => changeDraft('from', value)}
-                type="date"
-              />
-              <Field
-                key={`to-${resetKey}`}
-                label={t('to')}
-                value={draft.to ?? ''}
-                onChange={(value) => changeDraft('to', value)}
-                type="date"
-                min={draft.from || undefined}
-              />
-            </div>
-          )}
-          {advanced && (
-            <Toolbar>
-              <Button type="submit" variant="primary">
-                {t('filter')}
-              </Button>
-            </Toolbar>
-          )}
-        </form>
-      </Card>
+        )}
+        {advanced && (
+          <Toolbar>
+            <Button type="submit">{t('filter')}</Button>
+          </Toolbar>
+        )}
+      </ListPageHeader>
       {alerts.isPending && <p role="status">{t('loading')}</p>}
       {[definitions, alertTypes, processes].map(
         (query, index) =>

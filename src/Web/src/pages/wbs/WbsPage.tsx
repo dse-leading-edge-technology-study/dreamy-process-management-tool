@@ -17,11 +17,11 @@ import {
   Dialog,
   ErrorState,
   Field,
-  PageHeader,
+  FilterBar,
+  ListPageHeader,
   SelectField,
   StatusBadge,
   Timeline,
-  Toolbar,
 } from '../../shared/ui'
 import { hierarchyRows, timelineForWbs } from '../../features/wbs/planning'
 import { WbsEditor } from '../../features/wbs/WbsEditor'
@@ -104,9 +104,9 @@ export default function WbsPage() {
     value ? display.formatDate(value) : t('unscheduled')
   return (
     <div className={styles.page}>
-      <PageHeader
+      <ListPageHeader
         title={t('title')}
-        actions={
+        primaryAction={
           <Button
             variant="primary"
             disabled={!metadata.data || !canEdit}
@@ -118,65 +118,69 @@ export default function WbsPage() {
             {t('add')}
           </Button>
         }
+        actions={
+          <>
+            <Button
+              disabled={!selected || !canEdit}
+              disabledReason={t(
+                `common:disabledReasons.${!selected ? 'task' : 'permission'}`,
+              )}
+              onClick={() => setEditor({ task: selected!, evidence: false })}
+            >
+              {t('edit')}
+            </Button>
+            <Button
+              disabled={!selected || !canEdit}
+              disabledReason={t(
+                `common:disabledReasons.${!selected ? 'task' : 'permission'}`,
+              )}
+              onClick={() => setEditor({ task: selected!, evidence: true })}
+            >
+              {t('evidence')}
+            </Button>
+            <Button onClick={() => setHierarchy(true)}>{t('hierarchy')}</Button>
+            <Button
+              disabled={!selected || !canEdit}
+              disabledReason={t(
+                `common:disabledReasons.${!selected ? 'task' : 'permission'}`,
+              )}
+              onClick={() =>
+                navigate(
+                  `/projects/${id}/processes/new?wbsId=${encodeURIComponent(selected!.id)}`,
+                )
+              }
+            >
+              {t('convert')}
+            </Button>
+            <Button
+              disabled={!selected}
+              disabledReason={t('common:disabledReasons.task')}
+              onClick={() => setRelated(true)}
+            >
+              {t('related')}
+            </Button>
+          </>
+        }
+        filters={
+          <FilterBar active={Boolean(search)} onClear={() => setSearch('')}>
+            <Field
+              label={t('search')}
+              value={search}
+              onChange={setSearch}
+              type="search"
+            />
+            <SelectField
+              label={t('scale')}
+              value={scale}
+              onChange={(value) => setScale(value as typeof scale)}
+              options={(['day', 'week', 'month'] as const).map((value) => ({
+                value,
+                label: t(value),
+              }))}
+            />
+          </FilterBar>
+        }
       />
-      <Card>
-        <Toolbar>
-          <Field
-            label={t('search')}
-            value={search}
-            onChange={setSearch}
-            type="search"
-          />
-          <SelectField
-            label={t('scale')}
-            value={scale}
-            onChange={(value) => setScale(value as typeof scale)}
-            options={(['day', 'week', 'month'] as const).map((value) => ({
-              value,
-              label: t(value),
-            }))}
-          />
-          <Button
-            disabled={!selected || !canEdit}
-            disabledReason={t(
-              `common:disabledReasons.${!selected ? 'task' : 'permission'}`,
-            )}
-            onClick={() => setEditor({ task: selected!, evidence: false })}
-          >
-            {t('edit')}
-          </Button>
-          <Button
-            disabled={!selected || !canEdit}
-            disabledReason={t(
-              `common:disabledReasons.${!selected ? 'task' : 'permission'}`,
-            )}
-            onClick={() => setEditor({ task: selected!, evidence: true })}
-          >
-            {t('evidence')}
-          </Button>
-          <Button onClick={() => setHierarchy(true)}>{t('hierarchy')}</Button>
-          <Button
-            disabled={!selected || !canEdit}
-            disabledReason={t(
-              `common:disabledReasons.${!selected ? 'task' : 'permission'}`,
-            )}
-            onClick={() =>
-              navigate(
-                `/projects/${id}/processes/new?wbsId=${encodeURIComponent(selected!.id)}`,
-              )
-            }
-          >
-            {t('convert')}
-          </Button>
-          <Button
-            disabled={!selected}
-            disabledReason={t('common:disabledReasons.task')}
-            onClick={() => setRelated(true)}
-          >
-            {t('related')}
-          </Button>
-        </Toolbar>
-      </Card>
       {(tasks.isPending || project.isPending || metadata.isPending) && (
         <p role="status">{t('loading')}</p>
       )}

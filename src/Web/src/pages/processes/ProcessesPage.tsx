@@ -51,7 +51,7 @@ import {
   EmptyState,
   ErrorState,
   Field,
-  PageHeader,
+  ListPageHeader,
   SelectField,
   StatusBadge,
   Timeline,
@@ -1018,7 +1018,7 @@ export default function ProcessesPage() {
     <div
       className={`${styles.workspace} ${cross ? '' : styles.projectWorkspace}`}
     >
-      <PageHeader
+      <ListPageHeader
         title={t('title')}
         subtitle={
           display.density === 'standard'
@@ -1030,28 +1030,24 @@ export default function ProcessesPage() {
                 (project.data.names[locale] || project.data.name)
             : undefined
         }
+        primaryAction={newProcessAction}
         actions={
-          <>
-            {!cross && newProcessAction}
-            {cross && primaryProject && (
-              <>
-                <Link to={`/projects/${primaryProject}/versions`}>
-                  {t('versions')}
-                </Link>
-                <Link to={`/projects/${primaryProject}/generation`}>
-                  {t('generation')}
-                </Link>
-                <Link to={`/jobs?projectId=${primaryProject}`}>
-                  {t('jobs')}
-                </Link>
-              </>
-            )}
-          </>
+          cross &&
+          primaryProject && (
+            <>
+              <Link to={`/projects/${primaryProject}/versions`}>
+                {t('versions')}
+              </Link>
+              <Link to={`/projects/${primaryProject}/generation`}>
+                {t('generation')}
+              </Link>
+              <Link to={`/jobs?projectId=${primaryProject}`}>{t('jobs')}</Link>
+            </>
+          )
         }
       />
       <div className={styles.controls}>
         <Toolbar>
-          {cross && newProcessAction}
           <Button
             ref={fallbackFocus}
             onClick={() => dispatch({ type: 'drawer', open: true })}

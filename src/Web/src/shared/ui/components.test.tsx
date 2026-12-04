@@ -6,6 +6,7 @@ import {
   within,
 } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import {
   Button,
@@ -17,7 +18,9 @@ import {
   EmptyState,
   ErrorState,
   Field,
+  FilterBar,
   IconButton,
+  ListPageHeader,
   MoreMenu,
   PageHeader,
   SelectField,
@@ -444,6 +447,62 @@ describe('controlled foundation components', () => {
     )
     expect(screen.getByRole('alert')).toHaveTextContent('Unavailable')
     expect(screen.getByRole('button', { name: 'Restore' })).toBeVisible()
+  })
+})
+
+describe('ListPageHeader', () => {
+  it('orders actions as refresh, secondary, then the single primary action at the end', async () => {
+    const refresh = vi.fn()
+    render(
+      <ListPageHeader
+        title="Jobs"
+        summary="3 items"
+        onRefresh={refresh}
+        actions={<Button>Export</Button>}
+        primaryAction={<Button variant="primary">New import</Button>}
+        filters={
+          <FilterBar>
+            <Field label="Search" value="" onChange={() => {}} type="search" />
+          </FilterBar>
+        }
+      />,
+    )
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Jobs')
+    const buttons = screen
+      .getAllByRole('button')
+      .map((button) => button.getAttribute('aria-label') ?? button.textContent)
+    expect(buttons).toEqual(['最新の情報に更新', 'Export', 'New import'])
+    expect(screen.getByText('3 items')).toHaveAttribute('aria-live', 'polite')
+    await userEvent.click(
+      screen.getByRole('button', { name: '最新の情報に更新' }),
+    )
+    expect(refresh).toHaveBeenCalledOnce()
+  })
+  it('shows the clear button only while filters are active and keeps focus in the bar', async () => {
+    function Filters() {
+      const [value, setValue] = useState('')
+      return (
+        <FilterBar active={Boolean(value)} onClear={() => setValue('')}>
+          <Field
+            label="Search"
+            value={value}
+            onChange={setValue}
+            type="search"
+          />
+        </FilterBar>
+      )
+    }
+    render(<Filters />)
+    expect(
+      screen.queryByRole('button', { name: '条件を解除' }),
+    ).not.toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText('Search'), 'abc')
+    await userEvent.click(screen.getByRole('button', { name: '条件を解除' }))
+    expect(screen.getByLabelText('Search')).toHaveValue('')
+    expect(screen.getByLabelText('Search')).toHaveFocus()
+    expect(
+      screen.queryByRole('button', { name: '条件を解除' }),
+    ).not.toBeInTheDocument()
   })
 })
 
