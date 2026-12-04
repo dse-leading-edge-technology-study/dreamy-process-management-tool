@@ -34,6 +34,7 @@ export type {
 } from './Primitives'
 export { Timeline } from './Timeline'
 export { timelineHeaderHeight } from './timelineAxis'
+export type { WeekLabelMode } from './timelineAxis'
 export type {
   TimelineProps,
   TimelineRow,

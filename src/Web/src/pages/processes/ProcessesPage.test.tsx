@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -87,6 +88,132 @@ describe('integrated process workspace', () => {
         'data-parent',
         'false',
       )
+    }
+  })
+
+  it('starts sibling names at the same position and indents children', async () => {
+    const parent = await api.get('processes', 'process-1-1')
+    const child = await api.get('processes', 'process-1-2')
+    setup()
+    const list = within(
+      await screen.findByRole('region', { name: 'Process list' }),
+    )
+    const nameCell = async (name: string) =>
+      (await list.findByRole('button', { name })).closest<HTMLElement>(
+        '[style*="--tree-depth"]',
+      )!
+    const parentCell = await nameCell(parent.name)
+    const childCell = await nameCell(child.name)
+    expect(parentCell.style.getPropertyValue('--tree-depth')).toBe('0')
+    expect(childCell.style.getPropertyValue('--tree-depth')).toBe('1')
+    // Leaf rows keep an empty toggle slot so names line up with their parents.
+    expect(
+      within(parentCell.firstElementChild as HTMLElement).getByRole('button', {
+        name: `Expand ${parent.name}`,
+      }),
+    ).toBeInTheDocument()
+    expect(childCell.firstElementChild?.tagName).toBe('SPAN')
+    expect(childCell.firstElementChild).toBeEmptyDOMElement()
+    expect(parentCell.firstElementChild?.className).toBe(
+      childCell.firstElementChild?.className,
+    )
+  })
+
+  it('shows row details once and lets the side-by-side divider move', async () => {
+    const process = await api.get('processes', 'process-1-2')
+    setup('/projects/project-1/processes?from=2026-11-01&to=2026-11-30')
+    const user = userEvent.setup()
+    await screen.findByRole('button', { name: process.code })
+    await user.click(screen.getByText('View', { selector: 'summary' }))
+    await user.click(screen.getByRole('button', { name: 'Side by side' }))
+    const gantt = within(
+      await screen.findByRole('region', { name: 'Gantt only' }),
+    )
+    await gantt.findByRole('button', { name: new RegExp(`${process.code}.*:`) })
+    expect(gantt.queryByText(process.code)).not.toBeInTheDocument()
+    expect(gantt.queryByRole('checkbox')).not.toBeInTheDocument()
+    expect(gantt.queryByRole('combobox')).not.toBeInTheDocument()
+    expect(
+      within(screen.getByRole('region', { name: 'Process list' })).getByRole(
+        'button',
+        { name: process.code },
+      ),
+    ).toBeVisible()
+    const divider = screen.getByRole('separator', {
+      name: 'Divider between list and Gantt',
+    })
+    expect(divider).toHaveAttribute('aria-valuenow', '50')
+    divider.focus()
+    await user.keyboard('{ArrowRight}')
+    expect(divider).toHaveAttribute('aria-valuenow', '55')
+    await user.keyboard('{End}')
+    expect(divider).toHaveAttribute('aria-valuenow', '80')
+    await user.click(screen.getByText('View', { selector: 'summary' }))
+    await user.click(
+      screen.getByLabelText('Week labels', {
+        selector: 'button',
+        exact: false,
+      }),
+    )
+    await user.click(
+      await screen.findByRole('option', { name: 'ISO week number' }),
+    )
+    expect(gantt.getByTitle('2026-11-02')).toHaveTextContent('Week 45')
+  })
+
+  it('sizes the side-by-side divider from the pointer and the reachable range', async () => {
+    setup('/projects/project-1/processes?from=2026-11-01&to=2026-11-30')
+    const user = userEvent.setup()
+    await screen.findByRole('region', { name: 'Process list' })
+    await user.click(screen.getByText('View', { selector: 'summary' }))
+    await user.click(screen.getByRole('button', { name: 'Side by side' }))
+    const divider = await screen.findByRole('separator', {
+      name: 'Divider between list and Gantt',
+    })
+    expect(divider).toHaveAttribute(
+      'aria-controls',
+      screen.getByRole('region', { name: 'Process list' }).id,
+    )
+    // 1012px leaves 1000px for the panes; the Gantt keeps at least 320px.
+    vi.spyOn(divider.parentElement!, 'getBoundingClientRect').mockReturnValue(
+      new DOMRect(100, 0, 1012, 600),
+    )
+    fireEvent.pointerDown(divider, { pointerId: 1, clientX: 606 })
+    fireEvent.pointerMove(divider, { pointerId: 1, clientX: 406 })
+    expect(divider).toHaveAttribute('aria-valuenow', '30')
+    expect(divider).toHaveAttribute('aria-valuemax', '68')
+    fireEvent.pointerMove(divider, { pointerId: 1, clientX: 1100 })
+    expect(divider).toHaveAttribute('aria-valuenow', '68')
+    fireEvent.pointerUp(divider, { pointerId: 1 })
+    fireEvent.pointerMove(divider, { pointerId: 1, clientX: 406 })
+    expect(divider).toHaveAttribute('aria-valuenow', '68')
+  })
+
+  it('keeps Gantt row labels when narrow screens stack the side-by-side panes', async () => {
+    const matchMedia = window.matchMedia
+    window.matchMedia = vi.fn((query: string) => ({
+      ...matchMedia(query),
+      matches: query === '(max-width: 760px)',
+    }))
+    try {
+      const process = await api.get('processes', 'process-1-2')
+      setup('/projects/project-1/processes?from=2026-11-01&to=2026-11-30')
+      const user = userEvent.setup()
+      await screen.findByRole('button', { name: process.code })
+      await user.click(screen.getByText('View', { selector: 'summary' }))
+      await user.click(screen.getByRole('button', { name: 'Side by side' }))
+      const gantt = within(
+        await screen.findByRole('region', { name: 'Gantt only' }),
+      )
+      expect(await gantt.findByText(process.code)).toBeVisible()
+      expect(gantt.getAllByRole('checkbox').length).toBeGreaterThan(0)
+      expect(
+        screen.queryByRole('separator', {
+          name: 'Divider between list and Gantt',
+        }),
+      ).not.toBeInTheDocument()
+    } finally {
+      window.matchMedia = matchMedia
     }
   })
 
