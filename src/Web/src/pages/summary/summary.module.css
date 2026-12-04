@@ -45,5 +45,53 @@
 .sections {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
+  align-items: start;
   gap: 0.75rem;
+}
+.overview {
+  container-type: inline-size;
+}
+.overviewGrid {
+  display: grid;
+  grid-template-columns: fit-content(50%) minmax(0, 1fr);
+  align-items: start;
+  gap: 0.75rem;
+}
+.overviewSide {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+}
+.warnings caption {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.headerToggle {
+  /* Keep the standard 32px control without making the header row taller than its heading. */
+  margin-block: calc((1lh - var(--control-standard)) / 2);
+}
+.empty {
+  margin: 0;
+  color: var(--color-text-muted);
+}
+@container (max-width: 68rem) {
+  .overviewGrid .metrics {
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+}
+@container (max-width: 40rem) {
+  .overviewGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .overviewGrid .metrics {
+    flex-direction: row;
+  }
 }
