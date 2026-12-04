@@ -23,6 +23,8 @@ export interface SummaryExportData {
   wbs?: readonly Wbs[]
   alerts?: readonly Alert[]
   plannedEffort?: number | null
+  /** Leaf processes excluded from the effort totals because effort is unset. */
+  missingEffortCount?: number
   actualEffort?: number | null
   remainingEffort?: number | null
 }
@@ -103,6 +105,10 @@ const labels: Record<string, [string, string]> = {
   incomplete: ['未完了工程', 'Incomplete processes'],
   delayed: ['遅延工程', 'Delayed processes'],
   plannedEffort: ['計画工数', 'Planned effort'],
+  missingEffortCount: [
+    '工数未設定で除外した末端工程',
+    'Leaf processes excluded for unset effort',
+  ],
   actualEffort: ['実績工数', 'Actual effort'],
   remainingEffort: ['残工数', 'Remaining effort'],
   milestones: ['直近マイルストーン', 'Upcoming milestones'],
@@ -116,6 +122,14 @@ function label(field: string, locale: Locale) {
   if (field === 'project') return terms.Project
   if (field === 'projectId') return `${terms.Project} ID`
   return labels[field]?.[locale === 'ja' ? 0 : 1] ?? field
+}
+function processScalar(
+  row: Process,
+  field: (typeof processFields)[number],
+): FileValue {
+  // Progress the policy leaves unset is exported blank, not as a stored 0.
+  if (field === 'progress' && row.progressUnset) return null
+  return scalar(row[field as keyof Process])
 }
 function scalar(value: unknown): FileValue {
   if (value === undefined || value === null) return null
@@ -335,7 +349,7 @@ export async function exportProcesses(
                 ? 'update'
                 : field === 'name'
                   ? row.names[options.locale] || row.name
-                  : scalar(row[field])
+                  : processScalar(row, field)
             return `${label(field, options.locale)}: ${value ?? '—'}`
           })
           .join(' | '),
@@ -349,7 +363,7 @@ export async function exportProcesses(
       Object.fromEntries(
         fields.map((field) => [
           field,
-          field === 'action' ? 'update' : scalar(row[field]),
+          field === 'action' ? 'update' : processScalar(row, field),
         ]),
       ),
     ),
@@ -404,6 +418,9 @@ export async function exportSummary(
       ).length,
     },
     { field: 'plannedEffort', value: summary.plannedEffort ?? null },
+    ...(summary.missingEffortCount
+      ? [{ field: 'missingEffortCount', value: summary.missingEffortCount }]
+      : []),
     { field: 'actualEffort', value: summary.actualEffort ?? null },
     { field: 'remainingEffort', value: summary.remainingEffort ?? null },
     {

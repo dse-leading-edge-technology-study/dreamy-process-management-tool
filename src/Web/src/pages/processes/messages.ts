@@ -51,6 +51,9 @@ export const processes = {
     code: '工程番号',
     status: '状態',
     progress: '進捗',
+    aggregated: '子工程から集計した値',
+    aggregatedLegend:
+      '子工程から集計した値です。状態は直接編集できません。進捗は、子工程の重みの合計が 0 で進捗方針が手入力の場合だけ入力できます。',
     effort: '計画工数',
     startDate: '予定開始日',
     endDate: '予定完了日',
@@ -205,6 +208,9 @@ export const processes = {
     code: 'Process code',
     status: 'Status',
     progress: 'Progress',
+    aggregated: 'Aggregated from child processes',
+    aggregatedLegend:
+      'Aggregated from child processes. Status cannot be edited directly; progress can be entered only when child weights total 0 and the progress policy is manual.',
     effort: 'Planned effort',
     startDate: 'Planned start',
     endDate: 'Planned end',

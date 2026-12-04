@@ -225,3 +225,89 @@ test('product screens do not contain implementation or demo explanations', async
     )
   }
 })
+
+test('scrolled Gantt axis labels stay hidden below the corner header', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 700 })
+  await page.goto('/projects/project-1/gantt?from=2026-01-01&to=2027-12-31')
+  const timeline = page.getByRole('region', { name: 'ガント', exact: true })
+  await expect(timeline.locator('[data-selected]').first()).toBeVisible({
+    timeout: 20000,
+  })
+  for (const name of ['日', '週', '月']) {
+    await page.getByRole('button', { name: /表示単位/ }).click()
+    await page.getByRole('option', { name, exact: true }).click()
+    await expect(
+      page.getByRole('button', { name: `${name} 表示単位` }),
+    ).toBeVisible()
+    if (name === '日') {
+      const dayText = timeline.locator('[class*="axisDay"] > span')
+      await expect(dayText.first()).toBeVisible()
+      // Both lines of each day cell must fit above the axis bottom border.
+      expect(
+        await timeline.evaluate((element) => {
+          const axis = element.querySelector<HTMLElement>('[class*="axis"]')!
+          const contentBottom =
+            axis.getBoundingClientRect().top +
+            axis.clientTop +
+            axis.clientHeight
+          return [
+            ...element.querySelectorAll('[class*="axisDay"] > span'),
+          ].flatMap((span) => {
+            const text = span.getBoundingClientRect()
+            const cell = span.parentElement!.getBoundingClientRect()
+            return text.top >= cell.top - 0.01 &&
+              text.bottom <= cell.bottom + 0.01 &&
+              cell.bottom <= contentBottom + 0.01
+              ? []
+              : [`${span.textContent}:${text.top}-${text.bottom}`]
+          })
+        }),
+      ).toEqual([])
+    }
+    await expect
+      .poll(() =>
+        timeline.evaluate((element) => {
+          element.scrollLeft = element.scrollWidth
+          return element.scrollLeft
+        }),
+      )
+      .toBeGreaterThan(0)
+    // Wait until scrolled axis cells are rendered under the corner header.
+    await expect
+      .poll(() =>
+        timeline.evaluate((element) => {
+          const corner = element.querySelector('[class*="corner"]')!
+          const { left, right, bottom } = corner.getBoundingClientRect()
+          return [
+            ...element.querySelectorAll(
+              '[class*="axisDay"], [class*="axisPeriod"]',
+            ),
+          ].some((cell) => {
+            const box = cell.getBoundingClientRect()
+            return (
+              box.left < right && box.right > left && box.bottom >= bottom - 0.5
+            )
+          })
+        }),
+      )
+      .toBe(true)
+    expect(
+      await timeline.evaluate((element) => {
+        const corner = element.querySelector('[class*="corner"]')!
+        const axis = corner.parentElement!
+        const { left, right, bottom } = corner.getBoundingClientRect()
+        const axisBottom = axis.getBoundingClientRect().bottom
+        const leaks: string[] = []
+        for (let y = bottom + 0.5; y < axisBottom + 3; y += 1)
+          for (let x = left + 1; x < right; x += 2) {
+            const hit = document.elementFromPoint(x, y)
+            if (hit && axis.contains(hit) && hit !== axis)
+              leaks.push(`${x},${y}:${hit.textContent}`)
+          }
+        return leaks
+      }),
+    ).toEqual([])
+  }
+})

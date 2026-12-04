@@ -655,6 +655,126 @@ describe('configured WBS and generation behavior', () => {
   })
 })
 
+describe('hierarchical process rollup', () => {
+  async function hierarchy() {
+    const api = client()
+    await publishValues(api, 'master-progress-policy', {
+      missingWeight: 'exclude',
+      zeroWeight: 'simple-average',
+    })
+    const middle = await api.get('processes', 'process-1-3')
+    const child = (id: string, effort: number, progress: number) =>
+      api.create('processes', {
+        projectId: middle.projectId,
+        id,
+        name: id,
+        names: { ja: id, en: id },
+        description: '',
+        code: id,
+        parentId: middle.id,
+        wbsId: null,
+        order: 0,
+        status: progress === 100 ? 'completed' : 'in-progress',
+        startDate: middle.startDate,
+        endDate: middle.endDate,
+        actualStartDate: null,
+        actualEndDate: null,
+        fixed: false,
+        progress,
+        effort,
+        unit: 'h',
+        resourceIds: [],
+        assigneeIds: [],
+        dependencies: [],
+        milestone: false,
+        calendarId: middle.calendarId,
+        attributes: {},
+        source: 'manual',
+        generationKey: null,
+      })
+    await child('leaf-a', 10, 50)
+    await child('leaf-b', 6, 100)
+    return api
+  }
+  it('sums only leaf effort over three levels and counts unset leaves', async () => {
+    const api = await hierarchy()
+    const metric = async () =>
+      (await api.getProjectSummary('project-1')).metrics.find(
+        (row) => row.id === 'planned-effort',
+      )
+    // Leaves: process-1-2 and 1-4 (16 h each), leaf-a 10 h, leaf-b 6 h and
+    // process-1-5 without effort. Parent process-1-3 keeps its own 16 h.
+    expect(await metric()).toMatchObject({ value: 48, missingCount: 1 })
+    await publishValues(api, 'master-progress-policy', {
+      missingEffort: 'zero',
+    })
+    expect(await metric()).toMatchObject({ value: 48, missingCount: 0 })
+  })
+  it('aggregates parent progress and status from children and blocks direct edits', async () => {
+    const api = await hierarchy()
+    const middle = await api.get('processes', 'process-1-3')
+    expect(middle).toMatchObject({
+      aggregated: true,
+      progress: 68.75,
+      status: 'in-progress',
+    })
+    expect(middle.permissions?.editableFields).not.toContain('progress')
+    expect(middle.permissions?.editableFields).not.toContain('status')
+    expect(await api.get('processes', 'process-1-1')).toMatchObject({
+      progress: (68.75 * 16) / 48,
+      status: 'in-progress',
+    })
+    await expect(
+      api.update('processes', middle.id, {
+        version: middle.version,
+        progress: 10,
+      }),
+    ).rejects.toMatchObject({ problem: { code: 'aggregated-field' } })
+    const leaf = await api.get('processes', 'leaf-a')
+    expect(leaf.aggregated).toBeUndefined()
+    await api.update('processes', leaf.id, {
+      version: leaf.version,
+      progress: 100,
+      status: 'completed',
+    })
+    expect(await api.get('processes', 'process-1-3')).toMatchObject({
+      progress: 100,
+      status: 'completed',
+    })
+    const top = (
+      await api.list('processes', { projectId: 'project-1', parentId: null })
+    ).items[0]
+    expect(top).toMatchObject({
+      id: 'process-1-1',
+      progress: 1600 / 48,
+      status: 'in-progress',
+    })
+  })
+  it('never persists derived parent values when a parent is saved', async () => {
+    const stored = await client().get('processes', 'process-1-3')
+    const api = await hierarchy()
+    const middle = await api.get('processes', 'process-1-3')
+    const saved = await api.update('processes', middle.id, {
+      version: middle.version,
+      progress: middle.progress,
+      status: middle.status,
+      name: 'Renamed parent',
+    })
+    expect(saved).toMatchObject({ aggregated: true, progress: 68.75 })
+    for (const id of ['leaf-a', 'leaf-b']) {
+      const leaf = await api.get('processes', id)
+      await api.delete('processes', id, leaf.version)
+    }
+    const restored = await api.get('processes', 'process-1-3')
+    expect(restored).toMatchObject({
+      name: 'Renamed parent',
+      progress: stored.progress,
+      status: stored.status,
+    })
+    expect(restored.aggregated).toBeUndefined()
+  })
+})
+
 describe('persistent workspace adapter', () => {
   it('records a project view without adding an edit or a version', async () => {
     const api = client()
@@ -1849,7 +1969,7 @@ describe('persistent workspace adapter', () => {
     const filtered = await api.list('processes', {
       projectIds: ['project-1', 'project-2'],
       parentId: null,
-      status: 'in-progress',
+      status: 'not-started',
       assigneeId: 'user-local',
       startDate: '2026-11-01',
       endDate: '2026-11-30',
