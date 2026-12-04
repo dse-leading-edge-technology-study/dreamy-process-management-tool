@@ -458,3 +458,114 @@ describe('workspace shell', () => {
     expect(screen.queryByText('WU')).not.toBeInTheDocument()
   })
 })
+describe('tablet overlay menu', () => {
+  let tablet = true
+  const listeners = new Set<() => void>()
+  beforeEach(() => {
+    tablet = true
+    listeners.clear()
+    vi.mocked(window.matchMedia).mockImplementation(
+      (query: string) =>
+        ({
+          get matches() {
+            return query === '(max-width: 1279px)' && tablet
+          },
+          media: query,
+          addEventListener: (_: string, listener: () => void) =>
+            listeners.add(listener),
+          removeEventListener: (_: string, listener: () => void) =>
+            listeners.delete(listener),
+        }) as unknown as MediaQueryList,
+    )
+  })
+  function renderShell() {
+    render(
+      <AppProviders>
+        <MemoryRouter initialEntries={['/alerts']}>
+          <Routes>
+            <Route path="/" element={<AppLayout />}>
+              <Route
+                path="alerts"
+                element={
+                  <>
+                    <a href="#body">本文のリンク</a>
+                    <button
+                      onKeyDown={(event) => {
+                        if (event.key === 'Escape') event.preventDefault()
+                      }}
+                    >
+                      ダイアログ内のボタン
+                    </button>
+                  </>
+                }
+              />
+              <Route path="jobs" element={<p>取込画面</p>} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </AppProviders>,
+    )
+    const button = screen.getByRole('button', { name: 'メニュー' })
+    const shell = button.closest('[data-overlay]') as HTMLElement
+    return { button, shell }
+  }
+  it('links the menu button to the sidebar and closes on outside click and item selection', async () => {
+    const { button, shell } = renderShell()
+    const sidebar = screen.getByRole('complementary', {
+      name: 'メインナビゲーション',
+    })
+    expect(button).toHaveAttribute('aria-controls', sidebar.id)
+    expect(button).toHaveAttribute('aria-expanded', 'false')
+    await userEvent.click(button)
+    expect(button).toHaveAttribute('aria-expanded', 'true')
+    expect(shell).toHaveAttribute('data-overlay', 'true')
+    await userEvent.click(
+      shell.querySelector('[aria-hidden="true"][class*="backdrop"]')!,
+    )
+    expect(button).toHaveAttribute('aria-expanded', 'false')
+    await userEvent.click(button)
+    await userEvent.click(
+      within(sidebar).getByRole('link', { name: '取込・出力' }),
+    )
+    expect(screen.getByText('取込画面')).toBeInTheDocument()
+    expect(button).toHaveAttribute('aria-expanded', 'false')
+  })
+  it('closes when focus tabs past the last item and returns focus to the button on Escape', async () => {
+    const { button } = renderShell()
+    const sidebar = screen.getByRole('complementary', {
+      name: 'メインナビゲーション',
+    })
+    await userEvent.click(button)
+    const links = within(sidebar).getAllByRole('link')
+    links[links.length - 1].focus()
+    await userEvent.tab()
+    expect(sidebar).not.toContainElement(document.activeElement as HTMLElement)
+    expect(button).toHaveAttribute('aria-expanded', 'false')
+
+    await userEvent.click(button)
+    links[2].focus()
+    await userEvent.keyboard('{Escape}')
+    expect(button).toHaveAttribute('aria-expanded', 'false')
+    expect(button).toHaveFocus()
+  })
+  it('ignores Escape handled elsewhere and resets when the width changes', async () => {
+    const { button } = renderShell()
+    await userEvent.click(button)
+    screen.getByRole('button', { name: 'ダイアログ内のボタン' }).focus()
+    await userEvent.keyboard('{Escape}')
+    expect(button).toHaveAttribute('aria-expanded', 'true')
+    await userEvent.click(button)
+    await userEvent.click(button)
+    expect(button).toHaveAttribute('aria-expanded', 'true')
+    act(() => {
+      tablet = false
+      listeners.forEach((listener) => listener())
+    })
+    expect(button).toHaveAttribute('aria-expanded', 'true')
+    act(() => {
+      tablet = true
+      listeners.forEach((listener) => listener())
+    })
+    expect(button).toHaveAttribute('aria-expanded', 'false')
+  })
+})

@@ -194,7 +194,7 @@ export default function WbsPage() {
         />
       )}
       {tasks.data && (
-        <Card className={styles.pane}>
+        <Card className={`${styles.pane} ${styles.tasks}`}>
           <DataTable
             fill
             rowHeight={display.rowHeight}
@@ -349,9 +349,8 @@ export default function WbsPage() {
         </Card>
       )}
       {selected?.issueRecords && selected.issueRecords.length > 0 && (
-        <Card className={styles.pane} title={t('issues')}>
+        <Card className={styles.issues} title={t('issues')}>
           <DataTable
-            fill
             rows={selected.issueRecords}
             rowKey={(record) => record.id}
             columns={[

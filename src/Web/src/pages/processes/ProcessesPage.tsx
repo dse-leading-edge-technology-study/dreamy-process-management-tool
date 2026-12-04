@@ -214,14 +214,17 @@ export default function ProcessesPage() {
   })
   const [settingsOverride, setSettingsOverride] = useState<DisplaySettings>()
   const tabletColumns = useMediaQuery(tabletColumnsQuery)
+  const defaultColumns = useMemo(
+    () =>
+      tabletColumns
+        ? ['status', 'endDate']
+        : ['status', 'progress', 'startDate', 'endDate'],
+    [tabletColumns],
+  )
   const settings = useMemo<DisplaySettings>(
     () =>
       settingsOverride ?? {
-        columns:
-          preferences.data?.columns.processes ??
-          (tabletColumns
-            ? ['status', 'endDate']
-            : ['status', 'progress', 'startDate', 'endDate']),
+        columns: preferences.data?.columns.processes ?? defaultColumns,
         columnWidths: {},
         timeline: preferences.data?.timeline,
         groupBy: '',
@@ -233,7 +236,7 @@ export default function ProcessesPage() {
       settingsOverride,
       preferences.data?.columns,
       preferences.data?.timeline,
-      tabletColumns,
+      defaultColumns,
     ],
   )
   function setSettings(update: SetStateAction<DisplaySettings>) {
@@ -1848,16 +1851,20 @@ export default function ProcessesPage() {
               </Button>
               <Button
                 pending={savePreferences.isPending}
-                onClick={() =>
-                  preferences.data &&
+                onClick={() => {
+                  if (!preferences.data) return
+                  const { processes: saved, ...others } =
+                    preferences.data.columns
+                  // An unchanged width-dependent default stays unsaved so it never leaks to another width.
+                  const keepDefault =
+                    !saved && settings.columns.join() === defaultColumns.join()
                   savePreferences.mutate({
                     ...preferences.data,
-                    columns: {
-                      ...preferences.data.columns,
-                      processes: settings.columns,
-                    },
+                    columns: keepDefault
+                      ? others
+                      : { ...others, processes: settings.columns },
                   })
-                }
+                }}
               >
                 {t('save')}
               </Button>

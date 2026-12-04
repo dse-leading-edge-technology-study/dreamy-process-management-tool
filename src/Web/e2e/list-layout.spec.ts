@@ -535,6 +535,131 @@ test.describe('capacity at 1440x749', () => {
   })
 })
 
+test.describe('wbs at 1440x749', () => {
+  test.use({ viewport: { width: 1440, height: 749 } })
+  test('keeps task rows ahead of the Gantt and wrapped issues', async ({
+    page,
+  }) => {
+    await page.goto('/projects/project-1/wbs')
+    await expect(page.locator('main tbody tr').first()).toBeVisible()
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve, reject) => {
+          const open = indexedDB.open('process-workspace-v1')
+          open.onerror = () => reject(open.error)
+          open.onsuccess = () => {
+            const store = open.result
+              .transaction('entities', 'readwrite')
+              .objectStore('entities')
+            const all = store.getAll()
+            all.onsuccess = () => {
+              const task = (
+                all.result as {
+                  resource: string
+                  entity: { projectId: string; issueRecords?: unknown[] }
+                }[]
+              ).find(
+                (item) =>
+                  item.resource === 'wbs' &&
+                  item.entity.projectId === 'project-1',
+              )!
+              task.entity.issueRecords = Array.from({ length: 6 }, (_, i) => ({
+                id: `layout-issue-${i}`,
+                title: `課題 ${i} ${'折り返して表示する長い課題の説明です。'.repeat(4)}`,
+                status: 'open',
+                responsibleId: null,
+              }))
+              store.put(task).onsuccess = () => resolve()
+            }
+          }
+        }),
+    )
+    await page.reload()
+    await page.locator('main tbody tr').first().getByRole('checkbox').check()
+    await expect(page.getByText('課題 0', { exact: false })).toBeVisible()
+    const metrics = await page.evaluate(() => {
+      const main = document.querySelector('main')!
+      const [tasks, issues] = [
+        ...main.querySelectorAll<HTMLElement>('[class*="tableScroll"]'),
+      ]
+      const gantt = main.querySelector('[role="region"]')!
+      const box = (element: Element) => element.getBoundingClientRect()
+      const rowHeight = box(tasks.querySelector('tbody tr')!).height
+      const cell = issues.querySelector('tbody td')!
+      return {
+        mainOverflows: main.scrollHeight > main.clientHeight + 1,
+        taskRows:
+          (box(tasks).bottom - box(tasks.querySelector('thead')!).bottom) /
+          rowHeight,
+        tasksHeight: box(tasks).height,
+        ganttHeight: box(gantt).height,
+        issuesCardHeight: box(issues.closest('section, [class*="card"]')!)
+          .height,
+        issueWraps: getComputedStyle(cell).whiteSpace !== 'nowrap',
+        issuesScrollX: issues.scrollWidth > issues.clientWidth + 1,
+      }
+    })
+    expect(metrics.mainOverflows).toBe(false)
+    expect(metrics.taskRows).toBeGreaterThanOrEqual(5)
+    expect(metrics.tasksHeight).toBeGreaterThan(metrics.ganttHeight)
+    expect(metrics.tasksHeight).toBeGreaterThan(metrics.issuesCardHeight)
+    expect(metrics.issueWraps).toBe(true)
+    expect(metrics.issuesScrollX).toBe(false)
+  })
+})
+
+const filterRoutes = [
+  '/alerts',
+  '/jobs',
+  '/projects',
+  '/approvals',
+  '/admin',
+  '/admin/integrations',
+  '/projects/project-1/processes',
+  '/projects/project-1/wbs',
+  '/projects/project-1/capacity',
+]
+for (const [width, height, maxRows] of [
+  [1440, 749, 1],
+  [1024, 768, 2],
+] as const) {
+  test.describe(`list header at ${width}x${height}`, () => {
+    test.use({ viewport: { width, height } })
+    for (const route of filterRoutes) {
+      test(`${route} keeps conditions and actions in ${maxRows} row(s)`, async ({
+        page,
+      }) => {
+        await page.goto(route)
+        const bar = page.locator('main [class*="filterBar"]').first()
+        await expect(bar).toBeVisible()
+        await page.waitForLoadState('networkidle')
+        const metrics = await page.evaluate(() => {
+          const main = document.querySelector('main')!
+          const boxes = [
+            ...main.querySelectorAll('[class*="filterBar"] > *'),
+            ...main.querySelectorAll('[class*="listActions"]'),
+          ]
+            .map((element) => element.getBoundingClientRect())
+            .filter((box) => box.width > 0 && box.height > 0)
+            .sort((a, b) => a.top - b.top)
+          let rows = 0
+          let bottom = -Infinity
+          for (const box of boxes) {
+            if (box.top >= bottom - 1) rows += 1
+            bottom = Math.max(bottom, box.bottom)
+          }
+          return {
+            rows,
+            mainOverflows: main.scrollHeight > main.clientHeight + 1,
+          }
+        })
+        expect(metrics.rows).toBeLessThanOrEqual(maxRows)
+        expect(metrics.mainOverflows).toBe(false)
+      })
+    }
+  })
+}
+
 test.describe('tablet 1024x768', () => {
   test.use({ viewport: { width: 1024, height: 768 } })
 
@@ -553,9 +678,15 @@ test.describe('tablet 1024x768', () => {
     await expect(sidebar.getByText('警告センター')).toBeVisible()
     expect((await sidebar.boundingBox())!.width).toBeGreaterThan(64)
     expect((await main.boundingBox())!.width).toBe(mainWidth)
+    await sidebar.getByRole('link').first().focus()
     await page.keyboard.press('Escape')
     await expect(menu).toHaveAttribute('aria-expanded', 'false')
+    await expect(menu).toBeFocused()
     await expect(sidebar.getByText('警告センター')).toBeHidden()
+    await menu.click()
+    await sidebar.getByRole('link').last().focus()
+    await page.keyboard.press('Tab')
+    await expect(menu).toHaveAttribute('aria-expanded', 'false')
   })
 
   test('process list shows ten rows and the default columns without horizontal scroll', async ({

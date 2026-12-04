@@ -50,6 +50,9 @@
 .footer p {
   margin: 0;
 }
+.footer .calculatedAt {
+  margin-inline-start: auto;
+}
 .bucket {
   position: absolute;
   inset-block: 2px;
