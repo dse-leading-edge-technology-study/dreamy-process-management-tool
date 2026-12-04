@@ -1494,7 +1494,7 @@ export default function ProcessesPage() {
           <section
             id={listPaneId}
             aria-label={t('list')}
-            className={`${styles.pane} ${state.mode === 'gantt' ? styles.hidden : ''}`}
+            className={`${styles.pane} ${state.mode === 'gantt' ? styles.hidden : alignedPanes ? '' : styles.fillPane}`}
             style={
               state.mode === 'horizontal' || state.mode === 'vertical'
                 ? ({

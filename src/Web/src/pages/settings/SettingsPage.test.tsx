@@ -55,6 +55,11 @@ describe('settings persistence', () => {
     expect(save.closest(`.${formLayout.actions}`)).toHaveClass(
       formLayout.actions,
     )
+    expect(
+      screen
+        .getByRole('button', { name: '取消' })
+        .compareDocumentPosition(save) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
   })
 
   it('defaults to compact density and persists a standard density selection', async () => {

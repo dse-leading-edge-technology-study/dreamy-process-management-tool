@@ -108,3 +108,33 @@ test('keeps Gantt row labels when narrow screens stack the side-by-side panes', 
     page.getByRole('separator', { name: '一覧とガントの境界' }),
   ).toHaveCount(0)
 })
+
+test('stretches the list table to the bottom of its pane', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 760 })
+  await page.goto('/projects/project-1/processes')
+  await expect(page.locator('main tbody tr').first()).toBeVisible()
+  const pane = page.getByRole('region', { name: '工程一覧のみ', exact: true })
+  const bottom = (selector: string) =>
+    pane.evaluate(
+      (el, selector) =>
+        (selector ? el.querySelector(selector)! : el).getBoundingClientRect()
+          .bottom,
+      selector,
+    )
+  expect(
+    (await bottom('')) - (await bottom('div:has(> table)')),
+  ).toBeLessThanOrEqual(2)
+})
+
+test('keeps the timeline scale label on one line', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/projects/project-1/processes')
+  await page.locator('summary', { hasText: /^表示$/ }).click()
+  await page.getByRole('button', { name: 'ガントのみ', exact: true }).click()
+  const label = page.locator('main .react-aria-Label', { hasText: '表示単位' })
+  const { height, lineHeight } = await label.evaluate((el) => ({
+    height: el.getBoundingClientRect().height,
+    lineHeight: parseFloat(getComputedStyle(el).lineHeight),
+  }))
+  expect(height).toBeLessThan(lineHeight * 1.5)
+})

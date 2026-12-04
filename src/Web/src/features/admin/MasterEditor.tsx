@@ -324,14 +324,13 @@ export function MasterEditor({
       footer={
         <Toolbar>
           <Button
-            variant="primary"
-            pending={save.isPending}
-            disabled={locked}
-            disabledReason={lockedReason}
-            onClick={() => void submit()}
-            data-control="admin.M11"
+            disabled={busy}
+            disabledReason={t('common:disabledReasons.pending')}
+            onClick={() =>
+              dirty || form.formState.isDirty ? setDiscard(true) : onClose()
+            }
           >
-            {t('draft')}
+            {t('close')}
           </Button>
           <Button
             disabled={locked || !base || dirty || form.formState.isDirty}
@@ -365,13 +364,14 @@ export function MasterEditor({
             {t('request')}
           </Button>
           <Button
-            disabled={busy}
-            disabledReason={t('common:disabledReasons.pending')}
-            onClick={() =>
-              dirty || form.formState.isDirty ? setDiscard(true) : onClose()
-            }
+            variant="primary"
+            pending={save.isPending}
+            disabled={locked}
+            disabledReason={lockedReason}
+            onClick={() => void submit()}
+            data-control="admin.M11"
           >
-            {t('close')}
+            {t('draft')}
           </Button>
         </Toolbar>
       }
@@ -618,6 +618,13 @@ export function MasterEditor({
         footer={
           <Toolbar>
             <Button
+              disabled={runTrial.isPending}
+              disabledReason={t('common:disabledReasons.pending')}
+              onClick={() => setTrialOpen(false)}
+            >
+              {t('close')}
+            </Button>
+            <Button
               pending={runTrial.isPending}
               variant="primary"
               onClick={() =>
@@ -625,13 +632,6 @@ export function MasterEditor({
               }
             >
               {t('runTrial')}
-            </Button>
-            <Button
-              disabled={runTrial.isPending}
-              disabledReason={t('common:disabledReasons.pending')}
-              onClick={() => setTrialOpen(false)}
-            >
-              {t('close')}
             </Button>
           </Toolbar>
         }
@@ -736,6 +736,13 @@ export function MasterEditor({
         footer={
           <Toolbar>
             <Button
+              disabled={publish.isPending}
+              disabledReason={t('common:disabledReasons.pending')}
+              onClick={() => setRequestOpen(false)}
+            >
+              {t('cancel')}
+            </Button>
+            <Button
               pending={publish.isPending}
               disabled={!reason.trim()}
               disabledReason={t('common:disabledReasons.reason')}
@@ -743,13 +750,6 @@ export function MasterEditor({
               onClick={() => publish.mutate()}
             >
               {t('submitRequest')}
-            </Button>
-            <Button
-              disabled={publish.isPending}
-              disabledReason={t('common:disabledReasons.pending')}
-              onClick={() => setRequestOpen(false)}
-            >
-              {t('cancel')}
             </Button>
           </Toolbar>
         }

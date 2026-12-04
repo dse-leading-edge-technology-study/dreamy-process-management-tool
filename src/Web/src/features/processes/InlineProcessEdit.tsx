@@ -138,6 +138,25 @@ export function InlineProcessEdit({
           error={validation}
         />
       )}
+      {field === 'barColor' && (
+        <Button
+          disabled={mutation.isPending}
+          disabledReason={t('common:disabledReasons.pending')}
+          onClick={() => setValue(null)}
+        >
+          {t('defaultColor')}
+        </Button>
+      )}
+      <Button
+        disabled={mutation.isPending}
+        disabledReason={t('common:disabledReasons.pending')}
+        onClick={() => {
+          if (dirty) setConfirmCancel(true)
+          else onClose()
+        }}
+      >
+        {t('cancel')}
+      </Button>
       <Button
         variant="primary"
         pending={mutation.isPending}
@@ -159,25 +178,6 @@ export function InlineProcessEdit({
         }}
       >
         {t('save')}
-      </Button>
-      {field === 'barColor' && (
-        <Button
-          disabled={mutation.isPending}
-          disabledReason={t('common:disabledReasons.pending')}
-          onClick={() => setValue(null)}
-        >
-          {t('defaultColor')}
-        </Button>
-      )}
-      <Button
-        disabled={mutation.isPending}
-        disabledReason={t('common:disabledReasons.pending')}
-        onClick={() => {
-          if (dirty) setConfirmCancel(true)
-          else onClose()
-        }}
-      >
-        {t('cancel')}
       </Button>
       <ApiFeedback error={mutation.error ?? reloadError} />
       {mutation.error && (

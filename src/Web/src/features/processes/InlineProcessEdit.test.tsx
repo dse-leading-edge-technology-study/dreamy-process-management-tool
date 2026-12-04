@@ -52,6 +52,12 @@ async function setup(field = 'name') {
 describe('authorized inline editing', () => {
   it('validates a required name, saves the trimmed edit and reports dirty state', async () => {
     const { process, close, dirty } = await setup()
+    expect(
+      screen
+        .getByRole('button', { name: 'Cancel' })
+        .compareDocumentPosition(screen.getByRole('button', { name: 'Save' })) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
     fireEvent.change(
       screen.getByLabelText('Process name', { selector: 'input' }),
       { target: { value: '  ' } },
