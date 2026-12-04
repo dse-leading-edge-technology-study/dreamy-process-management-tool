@@ -107,9 +107,7 @@ test('saved English date preferences and both themes remain usable on desktop an
         '/jobs',
       ].entries()) {
         await page.goto(route)
-        await expect(
-          page.getByRole('main').getByRole('heading').first(),
-        ).toBeVisible()
+        await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
         await assertTextContrast(page)
         await expect
           .poll(() =>

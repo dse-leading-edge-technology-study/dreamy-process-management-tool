@@ -399,6 +399,25 @@ describe('alerts controls', () => {
       vi.useRealTimers()
     }
   })
+  it('does not treat a linked alert selection as a filter', async () => {
+    const api = createStubApi({ databaseName: crypto.randomUUID() })
+    clients.push(api)
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ApiProvider api={api}>
+          <MemoryRouter initialEntries={['/alerts?selected=alert-1']}>
+            <AlertsPage />
+          </MemoryRouter>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    expect(
+      await screen.findByRole('button', { name: '詳細条件' }),
+    ).toBeVisible()
+    expect(
+      screen.queryByRole('button', { name: '条件を解除' }),
+    ).not.toBeInTheDocument()
+  })
   it('narrows process options by project and drops only applied cross-project processes', async () => {
     const api = createStubApi({ databaseName: crypto.randomUUID() })
     clients.push(api)

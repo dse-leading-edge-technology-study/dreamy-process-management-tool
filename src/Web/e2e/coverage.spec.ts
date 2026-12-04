@@ -40,9 +40,7 @@ for (const [index, route] of routes.entries()) {
     page.on('pageerror', (error) => errors.push(error.message))
     await page.goto(route)
     await expect(page.getByRole('main')).toBeVisible()
-    await expect(
-      page.getByRole('main').getByRole('heading').first(),
-    ).toBeVisible()
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
     await expect(page.getByRole('main')).not.toContainText(
       /ページを開けませんでした|ページが見つかりません|Unable to open this page|Page not found/,
     )

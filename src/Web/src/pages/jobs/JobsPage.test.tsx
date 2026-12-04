@@ -358,6 +358,45 @@ describe('job controls', () => {
       ).not.toBeInTheDocument(),
     )
   })
+  it('keeps the project context out of filters and preserves it when clearing', async () => {
+    const api = createStubApi({ databaseName: crypto.randomUUID() })
+    clients.push(api)
+    function Location() {
+      return <output data-testid="location">{useLocation().search}</output>
+    }
+    render(
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <ApiProvider api={api}>
+          <MemoryRouter initialEntries={['/jobs?projectId=project-1']}>
+            <Location />
+            <JobsPage />
+          </MemoryRouter>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    const user = userEvent.setup()
+    expect(
+      screen.queryByRole('button', { name: '条件を解除' }),
+    ).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /状態$/ }))
+    await user.click(await screen.findByRole('option', { name: '失敗' }))
+    await waitFor(() =>
+      expect(screen.getByTestId('location')).toHaveTextContent('status=failed'),
+    )
+    await user.click(screen.getByRole('button', { name: '条件を解除' }))
+    await waitFor(() =>
+      expect(screen.getByTestId('location')).toHaveTextContent(
+        /^\?projectId=project-1$/,
+      ),
+    )
+    expect(
+      screen.queryByRole('button', { name: '条件を解除' }),
+    ).not.toBeInTheDocument()
+  })
   it('restores every filter control from history when the project changes', async () => {
     const api = createStubApi({ databaseName: crypto.randomUUID() })
     clients.push(api)
