@@ -197,6 +197,8 @@ export const ja = {
   excelExportable: 'Excel 出力可能',
   attributeTarget: '対象',
   attributeTargets: { process: '工程', project: '{{project}}' },
+  attributeTargetLocked:
+    '公開済みの属性の対象は変更できません。変更すると、保存済みの値が画面・検証・検索に出なくなります。別の対象で使う場合は、同じキーで新しい属性を追加してください。',
   copyToProcess: '工程を作成したときに{{project}}の値をコピーする',
   copyToProcessHint:
     '同じキー・型の工程属性があるときにコピーします。コピー後の値は工程側で変更でき、{{project}}の値を変えても工程には反映されません。',
@@ -485,6 +487,8 @@ export const en = {
   excelExportable: 'Excel exportable',
   attributeTarget: 'Target',
   attributeTargets: { process: 'Process', project: '{{Project}}' },
+  attributeTargetLocked:
+    'The target of a published attribute cannot be changed, because saved values would disappear from screens, validation, and search. To use it for another target, add a new attribute with the same key.',
   copyToProcess: 'Copy the {{project}} value when a process is created',
   copyToProcessHint:
     'Copied only when a process attribute with the same key and type exists. The copied value can be changed on the process, and later {{project}} changes are not applied to it.',

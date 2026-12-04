@@ -326,10 +326,15 @@ export default function ProjectsPage() {
         }
         filters={
           <FilterBar
-            active={Boolean(search || status)}
+            active={Boolean(
+              search ||
+              status ||
+              Object.values(attributeConditions).some(Boolean),
+            )}
             onClear={() => {
               setSearch('')
               setStatus('')
+              setAttributeConditions({})
             }}
           >
             <Field
@@ -350,6 +355,54 @@ export default function ProjectsPage() {
                 ),
               ]}
             />
+            {filterableAttributes.map((attribute) => {
+              const label = attribute.names[locale] || attribute.names.ja
+              const value = attributeConditions[attribute.id] ?? ''
+              const onChange = (next: string) =>
+                setAttributeConditions((current) => ({
+                  ...current,
+                  [attribute.id]: next,
+                }))
+              return attribute.type === 'boolean' ||
+                attribute.type === 'select' ? (
+                <SelectField
+                  key={attribute.id}
+                  native
+                  label={label}
+                  value={value}
+                  onChange={onChange}
+                  options={[
+                    { value: '', label: t('all') },
+                    ...(attribute.type === 'boolean'
+                      ? [true, false].map((option) => ({
+                          value: String(option),
+                          label: attributeFormat.booleanLabel(option),
+                        }))
+                      : (attribute.options ?? []).map((option) => ({
+                          value: option.code,
+                          label: option.names[locale] || option.names.ja,
+                        }))),
+                  ]}
+                />
+              ) : (
+                <Field
+                  key={attribute.id}
+                  label={
+                    attribute.unit ? `${label} (${attribute.unit})` : label
+                  }
+                  value={value}
+                  onChange={onChange}
+                  type={
+                    attribute.type === 'number'
+                      ? 'number'
+                      : attribute.type === 'date'
+                        ? 'date'
+                        : 'search'
+                  }
+                  step={attribute.type === 'number' ? 'any' : undefined}
+                />
+              )
+            })}
           </FilterBar>
         }
       >
@@ -384,64 +437,6 @@ export default function ProjectsPage() {
             {t('targetHint', { target: t(`targets.${target}`) })}
           </p>
         )}
-      {filterableAttributes.length > 0 && (
-        <Toolbar role="group" aria-label={t('attributeFilters')}>
-          {filterableAttributes.map((attribute) => {
-            const label = attribute.names[locale] || attribute.names.ja
-            const value = attributeConditions[attribute.id] ?? ''
-            const onChange = (next: string) =>
-              setAttributeConditions((current) => ({
-                ...current,
-                [attribute.id]: next,
-              }))
-            return attribute.type === 'boolean' ||
-              attribute.type === 'select' ? (
-              <SelectField
-                key={attribute.id}
-                native
-                label={label}
-                value={value}
-                onChange={onChange}
-                options={[
-                  { value: '', label: t('all') },
-                  ...(attribute.type === 'boolean'
-                    ? [true, false].map((option) => ({
-                        value: String(option),
-                        label: attributeFormat.booleanLabel(option),
-                      }))
-                    : (attribute.options ?? []).map((option) => ({
-                        value: option.code,
-                        label: option.names[locale] || option.names.ja,
-                      }))),
-                ]}
-              />
-            ) : (
-              <Field
-                key={attribute.id}
-                label={attribute.unit ? `${label} (${attribute.unit})` : label}
-                value={value}
-                onChange={onChange}
-                type={
-                  attribute.type === 'number'
-                    ? 'number'
-                    : attribute.type === 'date'
-                      ? 'date'
-                      : 'search'
-                }
-                step={attribute.type === 'number' ? 'any' : undefined}
-              />
-            )
-          })}
-          <Button
-            variant="ghost"
-            disabled={!Object.values(attributeConditions).some(Boolean)}
-            disabledReason={t('common:disabledReasons.unchanged')}
-            onClick={() => setAttributeConditions({})}
-          >
-            {t('reset')}
-          </Button>
-        </Toolbar>
-      )}
       {denied && (
         <ErrorState
           title={t('denied')}

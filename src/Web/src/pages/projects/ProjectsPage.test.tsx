@@ -1,12 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import {
-  act,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  within,
-} from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -420,11 +413,18 @@ describe('project list controls', () => {
       await screen.findByRole('columnheader', { name: /機種/ }),
     ).toBeVisible()
     expect(screen.getByRole('cell', { name: 'MX 型' })).toBeVisible()
-    const filters = screen.getByRole('group', { name: '案件属性で絞り込み' })
-    await userEvent.selectOptions(within(filters).getByLabelText('機種'), 'lx')
+    expect(
+      screen.queryByRole('button', { name: '条件を解除' }),
+    ).not.toBeInTheDocument()
+    await userEvent.selectOptions(screen.getByLabelText('機種'), 'lx')
     expect(
       screen.queryByRole('link', { name: first.names.ja }),
     ).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: second.names.ja })).toBeVisible()
+    await userEvent.click(screen.getByRole('button', { name: '条件を解除' }))
+    expect(screen.getByLabelText('機種')).toHaveValue('')
+    expect(
+      await screen.findByRole('link', { name: first.names.ja }),
+    ).toBeVisible()
   })
 })

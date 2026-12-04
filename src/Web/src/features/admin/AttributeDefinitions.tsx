@@ -9,6 +9,7 @@ import {
   Toolbar,
 } from '../../shared/ui'
 import styles from './admin.module.css'
+import { movesPublishedTarget } from './attributeTargets'
 
 export function AttributeDefinitions({
   definitions,
@@ -17,6 +18,7 @@ export function AttributeDefinitions({
   disabledReason,
   title,
   targetSelectable = false,
+  publishedDefinitions = [],
 }: {
   definitions: FieldDefinition[]
   onChange: (value: FieldDefinition[]) => void
@@ -25,6 +27,7 @@ export function AttributeDefinitions({
   title?: string
   // Attribute masters choose whether each attribute belongs to projects or processes.
   targetSelectable?: boolean
+  publishedDefinitions?: readonly FieldDefinition[]
 }) {
   const { t } = useTranslation('admin')
   const unavailable = disabledReason ?? t('common:disabledReasons.permission')
@@ -117,9 +120,32 @@ export function AttributeDefinitions({
                   copyToProcess: target === 'project' ? true : undefined,
                 })
               }
+              aria-describedby={
+                movesPublishedTarget(
+                  definition,
+                  definitions,
+                  publishedDefinitions,
+                )
+                  ? `target-change-${index}`
+                  : undefined
+              }
               required
             />
           )}
+          {targetSelectable &&
+            movesPublishedTarget(
+              definition,
+              definitions,
+              publishedDefinitions,
+            ) && (
+              <p
+                id={`target-change-${index}`}
+                role="alert"
+                className={styles.hint}
+              >
+                {t('attributeTargetLocked')}
+              </p>
+            )}
           <Field
             label={t('fieldKey')}
             value={definition.id}

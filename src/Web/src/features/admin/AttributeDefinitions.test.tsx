@@ -182,3 +182,44 @@ it('hides the target choice outside attribute masters', () => {
   expect(screen.getByLabelText(/^(属性 ID|Attribute ID)/)).toBeVisible()
   expect(screen.queryByLabelText(/^(対象|Target)/)).not.toBeInTheDocument()
 })
+
+it('warns when a published attribute is moved to another target', async () => {
+  await i18n.changeLanguage('ja')
+  const published: FieldDefinition = {
+    id: 'model',
+    names: { ja: '型式', en: 'Model' },
+    type: 'text',
+    required: false,
+    editable: true,
+    searchable: true,
+    defaultValue: null,
+  }
+  function PublishedHarness() {
+    const [definitions, setDefinitions] = useState([published])
+    return (
+      <AttributeDefinitions
+        definitions={definitions}
+        onChange={setDefinitions}
+        disabled={false}
+        targetSelectable
+        publishedDefinitions={[published]}
+      />
+    )
+  }
+  render(<PublishedHarness />)
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  fireEvent.change(screen.getByLabelText(/^対象/), {
+    target: { value: 'project' },
+  })
+  expect(screen.getByRole('alert')).toHaveTextContent(
+    '公開済みの属性の対象は変更できません',
+  )
+  fireEvent.click(screen.getByRole('button', { name: '属性を追加' }))
+  const rows = screen.getAllByLabelText(/^対象/)
+  fireEvent.change(screen.getAllByLabelText(/^属性 ID/)[1], {
+    target: { value: 'model' },
+  })
+  fireEvent.change(rows[0], { target: { value: 'process' } })
+  fireEvent.change(rows[1], { target: { value: 'project' } })
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+})

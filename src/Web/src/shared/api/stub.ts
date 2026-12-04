@@ -63,7 +63,12 @@ import { evaluateArithmetic } from './expression'
 import { validateEntityShape } from './validation'
 import { allocateEffort, aggregateProgress } from './planning'
 import { expandTemplate } from './template'
-import { inheritedProcessAttributes, publishedAttributes } from './attributes'
+import {
+  attributeValueIssue,
+  inheritedProcessAttributes,
+  publishedAttributes,
+  withInheritedAttributes,
+} from './attributes'
 
 export interface StubScenario {
   attachmentScan?: 'clean' | 'pending' | 'rejected' | 'failed'
@@ -1244,40 +1249,8 @@ class PersistentWorkspaceApi implements StubApi {
           if (definition.required) errors[key] = ['required']
           continue
         }
-        if (
-          (definition.type === 'number' && typeof value !== 'number') ||
-          (definition.type === 'boolean' && typeof value !== 'boolean') ||
-          (['text', 'select', 'date'].includes(definition.type) &&
-            typeof value !== 'string')
-        )
-          errors[key] = ['invalid-type']
-        else if (definition.type === 'date' && !dateValid(value))
-          errors[key] = ['invalid-date']
-        else if (typeof value === 'number') {
-          if (definition.minimum !== undefined && value < definition.minimum)
-            errors[key] = ['below-minimum']
-          if (definition.maximum !== undefined && value > definition.maximum)
-            errors[key] = ['above-maximum']
-          if (
-            definition.precision !== undefined &&
-            Math.abs(
-              value * 10 ** definition.precision -
-                Math.round(value * 10 ** definition.precision),
-            ) > 1e-7
-          )
-            errors[key] = ['invalid-precision']
-        } else if (typeof value === 'string') {
-          if (
-            definition.maxLength !== undefined &&
-            [...value].length > definition.maxLength
-          )
-            errors[key] = ['too-long']
-          if (
-            definition.type === 'select' &&
-            !definition.options?.some((option) => option.code === value)
-          )
-            errors[key] = ['invalid-option']
-        }
+        const issue = attributeValueIssue(value, definition)
+        if (issue) errors[key] = [issue]
       }
       if (Object.keys(errors).length)
         throw problem(422, 'validation-failed', errors)
@@ -1869,10 +1842,10 @@ class PersistentWorkspaceApi implements StubApi {
         const process = entity as Process
         const project = await this.db.read('projects', process.projectId)
         if (project)
-          process.attributes = {
-            ...(await this.inheritedAttributes(project)),
-            ...process.attributes,
-          }
+          process.attributes = withInheritedAttributes(
+            await this.inheritedAttributes(project),
+            process.attributes,
+          )
       }
       if (await this.db.read(resource, entity.id))
         throw problem(409, 'duplicate-id')
@@ -3333,7 +3306,6 @@ class PersistentWorkspaceApi implements StubApi {
           milestone: false,
           calendarId: project.calendarId,
           attributes: {
-            ...(before ? {} : inherited),
             ...conditions,
             templateId: template.id,
             templateVersion: template.version,
@@ -3346,8 +3318,14 @@ class PersistentWorkspaceApi implements StubApi {
           source: 'generated',
           generationKey,
         }
-        if (structure) {
+        if (structure)
           after.attributes = { ...after.attributes, ...structure[i].attributes }
+        if (!before)
+          after.attributes = withInheritedAttributes(
+            inherited,
+            after.attributes,
+          )
+        if (structure) {
           after.relationships =
             structure[i].referenceIndex !== null
               ? [
@@ -3744,12 +3722,16 @@ class PersistentWorkspaceApi implements StubApi {
             }
         if (typeof row.values.attributes === 'string')
           process.attributes = {
-            ...(existing ? {} : inherited),
             ...(JSON.parse(row.values.attributes) as Record<
               string,
               AttributeValue
             >),
           }
+        if (!existing)
+          process.attributes = withInheritedAttributes(
+            inherited,
+            process.attributes,
+          )
         row.action = existing ? 'update' : 'create'
         row.before = existing ?? null
         row.after = process

@@ -24,6 +24,7 @@ import {
   DataTable,
 } from '../../shared/ui'
 import { AttributeDefinitions } from './AttributeDefinitions'
+import { movesPublishedTarget } from './attributeTargets'
 import { CalendarSettings } from './CalendarSettings'
 import {
   TemplateChildrenEditor,
@@ -67,6 +68,12 @@ export function MasterEditor({
   const [names, setNames] = useState(initial?.names ?? { ja: '', en: '' })
   const [description, setDescription] = useState(initial?.description ?? '')
   const [definitions, setDefinitions] = useState(initial?.definitions ?? [])
+  // A published master keeps its live definitions while edits go to the draft.
+  const publishedDefinitions =
+    master?.kind === 'attribute' &&
+    (master.status === 'published' || master.draft)
+      ? (master.definitions ?? [])
+      : []
   const [inputDefinitions, setInputDefinitions] = useState(
     initial?.inputDefinitions ?? [],
   )
@@ -231,6 +238,14 @@ export function MasterEditor({
       )
     ) {
       setError(new Error(t('required')))
+      return
+    }
+    if (
+      definitions.some((field) =>
+        movesPublishedTarget(field, definitions, publishedDefinitions),
+      )
+    ) {
+      setError(new Error(t('attributeTargetLocked')))
       return
     }
     try {
@@ -499,6 +514,7 @@ export function MasterEditor({
             <AttributeDefinitions
               definitions={definitions}
               targetSelectable={definition.kind === 'attribute'}
+              publishedDefinitions={publishedDefinitions}
               disabled={locked}
               disabledReason={lockedReason}
               onChange={(value) => {

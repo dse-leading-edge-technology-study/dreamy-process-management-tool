@@ -21,9 +21,64 @@ export function publishedAttributes(
     .filter((definition) => attributeTarget(definition) === target)
 }
 
+function validDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
+  const date = new Date(`${value}T00:00:00Z`)
+  return (
+    Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value
+  )
+}
+
+// Returns the validation error code of a non-empty attribute value, or null.
+export function attributeValueIssue(
+  value: AttributeValue,
+  definition: FieldDefinition,
+): string | null {
+  if (
+    (definition.type === 'number' && typeof value !== 'number') ||
+    (definition.type === 'boolean' && typeof value !== 'boolean') ||
+    (['text', 'select', 'date'].includes(definition.type) &&
+      typeof value !== 'string')
+  )
+    return 'invalid-type'
+  if (definition.type === 'date' && !validDate(value as string))
+    return 'invalid-date'
+  if (typeof value === 'number') {
+    let issue: string | null = null
+    if (definition.minimum !== undefined && value < definition.minimum)
+      issue = 'below-minimum'
+    if (definition.maximum !== undefined && value > definition.maximum)
+      issue = 'above-maximum'
+    if (
+      definition.precision !== undefined &&
+      Math.abs(
+        value * 10 ** definition.precision -
+          Math.round(value * 10 ** definition.precision),
+      ) > 1e-7
+    )
+      issue = 'invalid-precision'
+    return issue
+  }
+  if (typeof value === 'string') {
+    let issue: string | null = null
+    if (
+      definition.maxLength !== undefined &&
+      [...value].length > definition.maxLength
+    )
+      issue = 'too-long'
+    if (
+      definition.type === 'select' &&
+      !definition.options?.some((option) => option.code === value)
+    )
+      issue = 'invalid-option'
+    return issue
+  }
+  return null
+}
+
 // Values copied from a project into a newly created process. Only project
 // attributes that allow copying and have a matching process attribute (same ID
-// and type) are copied; later project edits are not propagated.
+// and type) and pass that process attribute's checks are copied; later project edits are not propagated.
 export function inheritedProcessAttributes(
   projectAttributes: Readonly<Record<string, AttributeValue>>,
   projectDefinitions: readonly FieldDefinition[],
@@ -39,7 +94,26 @@ export function inheritedProcessAttributes(
       (candidate) =>
         candidate.id === definition.id && candidate.active !== false,
     )
-    if (target?.type === definition.type) inherited[definition.id] = value
+    if (
+      target?.type === definition.type &&
+      attributeValueIssue(value, target) === null
+    )
+      inherited[definition.id] = value
   }
   return inherited
+}
+
+// Fills inherited values only where the process value is missing or empty, so
+// payloads that send empty defaults for every attribute still receive copies.
+export function withInheritedAttributes(
+  inherited: Readonly<Record<string, AttributeValue>>,
+  attributes: Readonly<Record<string, AttributeValue>> = {},
+): Record<string, AttributeValue> {
+  const merged = { ...attributes }
+  for (const [key, value] of Object.entries(inherited)) {
+    const current = merged[key]
+    if (current === null || current === undefined || current === '')
+      merged[key] = value
+  }
+  return merged
 }

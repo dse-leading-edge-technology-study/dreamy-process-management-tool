@@ -1,10 +1,17 @@
 import { useEffect, useState } from 'react'
 import { Controller, useForm, useWatch } from 'react-hook-form'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ApiError, useApi, useCollection, useEntity } from '../../shared/api'
+import {
+  ApiError,
+  inheritedProcessAttributes,
+  useApi,
+  useCollection,
+  useEntity,
+} from '../../shared/api'
 import type {
   AttributeValue,
   CreateInput,
+  FieldDefinition,
   Process,
   UpdateInput,
 } from '../../shared/api'
@@ -108,6 +115,11 @@ export function ProcessEditor({
     queryKey: ['process-metadata', projectId],
     queryFn: () => api.getProcessMetadata(projectId),
   })
+  const projectMetadata = useQuery({
+    queryKey: ['workspace', 'project-metadata', projectId],
+    queryFn: () => api.getProjectMetadata(projectId),
+    enabled: !process,
+  })
   const [base, setBase] = useState(process)
   const [confirmCancel, setConfirmCancel] = useState(false)
   const [scheduleProcess, setScheduleProcess] = useState<Process>()
@@ -175,6 +187,18 @@ export function ProcessEditor({
       !base.actualEndDate)
   const fieldDisabled = (field: string) => !canEdit || !editable(field)
   const attributes = metadata.data?.attributes ?? []
+  // New processes start with the project values that are copied on creation.
+  const inherited = base
+    ? {}
+    : inheritedProcessAttributes(
+        project.data?.attributes ?? {},
+        projectMetadata.data?.attributes ?? [],
+        attributes,
+      )
+  const initialValue = (definition: FieldDefinition) =>
+    definition.id in inherited
+      ? inherited[definition.id]
+      : definition.defaultValue
   const mutation = useMutation({
     mutationFn: async (form: EditForm) => {
       const attributes = Object.fromEntries(
@@ -189,7 +213,7 @@ export function ProcessEditor({
             definition.id,
             definition.id in form.attributes
               ? form.attributes[definition.id]
-              : definition.defaultValue,
+              : initialValue(definition),
           ]),
       )
       const allowed: UpdateInput<'processes'> = { version: base?.version ?? 0 }
@@ -314,7 +338,7 @@ export function ProcessEditor({
       const value =
         definition.id in form.attributes
           ? form.attributes[definition.id]
-          : definition.defaultValue
+          : initialValue(definition)
       let message = ''
       if (definition.required && (value == null || value === ''))
         message = t('required')
@@ -659,7 +683,7 @@ export function ProcessEditor({
               value={
                 definition.id in values.attributes
                   ? values.attributes[definition.id]
-                  : definition.defaultValue
+                  : initialValue(definition)
               }
               disabled={
                 !canEdit || !definition.editable || !editable('attributes')

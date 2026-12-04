@@ -10,6 +10,7 @@ import type {
   CreateInput,
   FieldDefinition,
   MasterDefinition,
+  Process,
 } from './types'
 
 const clients: ReturnType<typeof createStubApi>[] = []
@@ -2277,6 +2278,17 @@ describe('project custom attributes', () => {
     })
     expect(created.attributes).toMatchObject({ model: 'M-1' })
     expect(created.attributes.plant).toBeUndefined()
+    // The process editor sends every editable attribute with its default.
+    const edited = await api.create('processes', {
+      ...input,
+      code: 'COPY-2',
+      wbsId: null,
+      parentId: null,
+      dependencies: [],
+      generationKey: null,
+      attributes: { model: null, plant: null },
+    })
+    expect(edited.attributes).toMatchObject({ model: 'M-1', plant: null })
     const current = await api.get('projects', project.id)
     await api.update('projects', project.id, {
       version: current.version,
@@ -2285,5 +2297,63 @@ describe('project custom attributes', () => {
     expect((await api.get('processes', created.id)).attributes.model).toBe(
       'M-1',
     )
+  })
+  it('copies valid project values on generation and import and skips invalid ones', async () => {
+    const api = client()
+    const options = (...codes: string[]) =>
+      codes.map((code) => ({ code, names: { ja: code, en: code } }))
+    await publishAttributes(api, [
+      attribute('model', 'project'),
+      attribute('model', 'process'),
+      attribute('grade', 'project', {
+        type: 'select',
+        options: options('A', 'B'),
+      }),
+      attribute('grade', 'process', { type: 'select', options: options('A') }),
+      attribute('size', 'project', { type: 'number' }),
+      attribute('size', 'process', { type: 'number', maximum: 10 }),
+    ])
+    const project = await api.get('projects', 'project-1')
+    const updated = await api.update('projects', project.id, {
+      version: project.version,
+      attributes: { ...project.attributes, model: 'M-1', grade: 'B', size: 20 },
+    })
+    const preview = await api.trialGeneration({
+      projectId: project.id,
+      baseVersion: updated.version,
+      startDate: '2026-12-01',
+      policy: 'preserve-manual',
+    })
+    const generated = preview.diffs.filter((diff) => !diff.before)
+    expect(generated.length).toBeGreaterThan(0)
+    for (const diff of generated) {
+      const attributes = (diff.after as Process).attributes
+      expect(attributes.model).toBe('M-1')
+      expect(attributes.grade).toBeUndefined()
+      expect(attributes.size).toBeUndefined()
+    }
+    const job = await api.createImport({
+      projectId: project.id,
+      name: 'Import',
+      format: 'xlsx',
+      idempotencyKey: 'project-attribute-import',
+      rows: [
+        {
+          code: 'IMP-1',
+          name: 'Imported',
+          startDate: '2026-12-01',
+          endDate: '2026-12-02',
+          effort: 1,
+        },
+      ],
+    })
+    const committed = await api.commitImport(job.id, job.version)
+    expect(committed.status).toBe('completed')
+    const imported = (
+      await api.list('processes', { projectId: project.id, limit: 1000 })
+    ).items.find((item) => item.code === 'IMP-1')!
+    expect(imported.attributes.model).toBe('M-1')
+    expect(imported.attributes.grade).toBeUndefined()
+    expect(imported.attributes.size).toBeUndefined()
   })
 })
