@@ -60,7 +60,7 @@ export function TruncatedText({ text, className = '' }: TruncatedTextProps) {
         }}
         onFocus={show}
         onBlur={hide}
-        onClick={() => (position ? hide() : show())}
+        onClick={show}
         onKeyDown={(event) => {
           if (event.key === 'Escape' && position) {
             event.stopPropagation()

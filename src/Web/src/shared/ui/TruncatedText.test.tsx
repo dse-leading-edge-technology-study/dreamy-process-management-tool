@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { TruncatedText } from './TruncatedText'
 
@@ -36,5 +37,28 @@ describe('TruncatedText', () => {
     expect(tooltip()).toHaveTextContent(text)
     fireEvent.blur(element)
     expect(tooltip()).toBeNull()
+  })
+  const tooltip = () => document.querySelector('[class*="textTooltip"]')
+  it('keeps the full text open after a mouse click that follows hover and focus', async () => {
+    mockWidths(400, 120)
+    render(<TruncatedText text={text} />)
+    const element = screen.getByText(text, { selector: 'strong' })
+    await userEvent.click(element)
+    expect(element).toHaveFocus()
+    expect(tooltip()).toHaveTextContent(text)
+    await userEvent.click(element)
+    expect(tooltip()).toHaveTextContent(text)
+  })
+  it('keeps the full text open after a touch tap', () => {
+    mockWidths(400, 120)
+    render(<TruncatedText text={text} />)
+    const element = screen.getByText(text, { selector: 'strong' })
+    // Touch browsers emulate mouseenter, then focus and click, on a single tap.
+    fireEvent.pointerDown(element, { pointerType: 'touch' })
+    fireEvent.mouseEnter(element)
+    fireEvent.focus(element)
+    fireEvent.pointerUp(element, { pointerType: 'touch' })
+    fireEvent.click(element)
+    expect(tooltip()).toHaveTextContent(text)
   })
 })
