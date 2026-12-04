@@ -59,10 +59,58 @@ test('shows whole load ratios in day cells with details on hover', async ({
       .map((element) => element.textContent),
   )
   expect(clipped).toEqual([])
+  const capped = await cells.first().evaluate((element) => {
+    const probe = element.cloneNode() as HTMLElement
+    probe.textContent = '9999+'
+    probe.setAttribute('data-long', '')
+    element.after(probe)
+    const fits = probe.scrollWidth <= probe.clientWidth
+    probe.remove()
+    return fits
+  })
+  expect(capped).toBe(true)
   await cell.hover()
   const tooltip = page.getByRole('tooltip')
   await expect(tooltip).toContainText('負荷率: 100%')
   await expect(tooltip).toContainText('需要工数')
   await expect(tooltip).toContainText('有効工数')
   await expect(cell).toHaveAttribute('aria-describedby', /.+/)
+  const box = await tooltip.boundingBox()
+  if (!box) throw new Error('tooltip has no box')
+  await page.mouse.move(box.x + 8, box.y + 8, { steps: 8 })
+  await page.waitForTimeout(300)
+  await expect(tooltip).toContainText('負荷率: 100%')
+})
+
+test('keeps the tooltip while keyboard focus scrolls the timeline', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 700 })
+  await page.goto('/projects/project-1/capacity')
+  const timeline = page.getByRole('region', { name: '資源負荷' })
+  const cells = timeline.locator('button[data-load]')
+  await expect(cells.first()).toBeVisible()
+  const name = await cells.evaluateAll((elements) => {
+    const region = elements[0].closest('[role="region"]')
+    const right = region?.getBoundingClientRect().right ?? 0
+    return elements
+      .find((element) => element.getBoundingClientRect().left >= right)
+      ?.getAttribute('aria-label')
+  })
+  expect(name).toBeTruthy()
+  const target = timeline.getByRole('button', { name: name ?? '', exact: true })
+  await expect(target).not.toBeInViewport()
+  await target.focus()
+  await expect(target).toBeFocused()
+  await expect
+    .poll(() => timeline.evaluate((element) => element.scrollLeft))
+    .toBeGreaterThan(0)
+  await page.waitForTimeout(300)
+  await expect(target).toBeInViewport()
+  const tooltip = page.getByRole('tooltip')
+  await expect(tooltip).toBeVisible()
+  await expect(target).toHaveAttribute(
+    'aria-describedby',
+    (await tooltip.getAttribute('id')) ?? '',
+  )
 })

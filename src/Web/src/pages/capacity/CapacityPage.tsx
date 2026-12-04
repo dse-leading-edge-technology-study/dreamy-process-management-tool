@@ -40,6 +40,16 @@ import styles from './capacity.module.css'
 type SummaryRow = ReturnType<typeof groupCapacity>[number]
 type Period = { startDate: string; endDate: string }
 type Contribution = { row: SummaryRow; period: Period; resource: string }
+function tooltipPlacement(target: HTMLElement) {
+  const rect = target.getBoundingClientRect()
+  const above = rect.bottom + 120 > window.innerHeight
+  // No gap between the cell and the tooltip so the pointer can move onto it.
+  return {
+    left: Math.max(8, Math.min(rect.left, window.innerWidth - 248)),
+    top: above ? rect.top : rect.bottom,
+    above,
+  }
+}
 type CellTooltip = {
   key: string
   lines: string[]
@@ -78,33 +88,60 @@ function ProjectCapacity({ id }: { id: string }) {
   const [contribution, setContribution] = useState<Contribution | null>(null)
   const [tooltip, setTooltip] = useState<CellTooltip | null>(null)
   const tooltipRef = useRef<HTMLDivElement>(null)
+  const hideTimer = useRef<number | undefined>(undefined)
   const tooltipId = useId()
+  const tooltipTarget = tooltip?.target
+  const cancelHide = () => window.clearTimeout(hideTimer.current)
+  // A short delay lets the pointer travel from a cell onto its tooltip (WCAG 1.4.13).
+  const hideSoon = () => {
+    cancelHide()
+    hideTimer.current = window.setTimeout(() => setTooltip(null), 120)
+  }
+  useEffect(() => cancelHide, [])
   useEffect(() => {
-    if (!tooltip) return
-    const hide = () => setTooltip(null)
-    const dismiss = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') hide()
+    if (!tooltipTarget) return
+    let frame: number | undefined
+    const follow = () => {
+      if (frame !== undefined) return
+      frame = window.requestAnimationFrame(() => {
+        frame = undefined
+        const rect = tooltipTarget.getBoundingClientRect()
+        const bounds = tooltipTarget
+          .closest('[role="region"]')
+          ?.getBoundingClientRect()
+        const outside =
+          !tooltipTarget.isConnected ||
+          (bounds !== undefined &&
+            (rect.right <= bounds.left ||
+              rect.left >= bounds.right ||
+              rect.bottom <= bounds.top ||
+              rect.top >= bounds.bottom))
+        setTooltip((current) =>
+          current?.target !== tooltipTarget
+            ? current
+            : outside
+              ? null
+              : { ...current, ...tooltipPlacement(tooltipTarget) },
+        )
+      })
     }
-    window.addEventListener('scroll', hide, true)
-    window.addEventListener('resize', hide)
+    const dismiss = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setTooltip(null)
+    }
+    window.addEventListener('scroll', follow, true)
+    window.addEventListener('resize', follow)
     window.addEventListener('keydown', dismiss)
     return () => {
-      window.removeEventListener('scroll', hide, true)
-      window.removeEventListener('resize', hide)
+      if (frame !== undefined) window.cancelAnimationFrame(frame)
+      window.removeEventListener('scroll', follow, true)
+      window.removeEventListener('resize', follow)
       window.removeEventListener('keydown', dismiss)
     }
-  }, [tooltip])
+  }, [tooltipTarget])
   const showTooltip = (target: HTMLElement, key: string, lines: string[]) => {
-    const rect = target.getBoundingClientRect()
-    const above = rect.bottom + 120 > window.innerHeight
-    setTooltip({
-      key,
-      lines,
-      left: Math.max(8, Math.min(rect.left, window.innerWidth - 248)),
-      top: above ? rect.top - 4 : rect.bottom + 4,
-      above,
-      target,
-    })
+    cancelHide()
+    if (contribution) return
+    setTooltip({ key, lines, target, ...tooltipPlacement(target) })
   }
   const project = useEntity('projects', id)
   const resources = useCollectionPages('resources')
@@ -452,7 +489,7 @@ function ProjectCapacity({ id }: { id: string }) {
                                     document.activeElement !==
                                       event.currentTarget
                                   )
-                                    setTooltip(null)
+                                    hideSoon()
                                 }}
                                 onFocus={(event) =>
                                   showTooltip(
@@ -465,13 +502,15 @@ function ProjectCapacity({ id }: { id: string }) {
                                   if (!event.currentTarget.matches(':hover'))
                                     setTooltip(null)
                                 }}
-                                onClick={() =>
+                                onClick={() => {
+                                  cancelHide()
+                                  setTooltip(null)
                                   setContribution({
                                     row: item,
                                     period: cellPeriod,
                                     resource: row.label,
                                   })
-                                }
+                                }}
                               >
                                 {cellText}
                               </button>
@@ -510,6 +549,7 @@ function ProjectCapacity({ id }: { id: string }) {
               top: tooltip.top,
               transform: tooltip.above ? 'translateY(-100%)' : undefined,
             }}
+            onMouseEnter={cancelHide}
             onMouseLeave={(event) => {
               if (
                 !(
@@ -518,7 +558,7 @@ function ProjectCapacity({ id }: { id: string }) {
                 ) &&
                 document.activeElement !== tooltip.target
               )
-                setTooltip(null)
+                hideSoon()
             }}
           >
             {tooltip.lines.map((line) => (

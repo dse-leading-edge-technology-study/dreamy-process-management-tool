@@ -16,6 +16,9 @@ describe('capacity projection', () => {
     [133.33, '133'],
     [250, '250'],
     [1000.4, '1000'],
+    [9999.4, '9999'],
+    [9999.5, '9999+'],
+    [123456, '9999+'],
   ])('rounds cell ratio %s to %s without a percent sign', (ratio, label) => {
     expect(capacityCellLabel(ratio)).toBe(label)
   })

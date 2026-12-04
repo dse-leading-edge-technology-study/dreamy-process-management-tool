@@ -26,9 +26,11 @@ export function capacityStatus(
   }
 }
 
-// Cells show a rounded integer without "%" so 3-4 digit ratios fit a day column.
+// Cells show a rounded integer without "%" and cap at 5 characters so every
+// ratio fits a day column; the exact value stays in the label and tooltip.
 export function capacityCellLabel(ratio: number) {
-  return String(Math.round(ratio) || 0)
+  const rounded = Math.round(ratio) || 0
+  return rounded >= 10000 ? '9999+' : String(rounded)
 }
 
 type CapacityInput = Omit<CapacityRow, 'remaining'>

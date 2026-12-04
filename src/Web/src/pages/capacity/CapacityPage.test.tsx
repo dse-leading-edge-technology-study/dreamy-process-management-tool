@@ -228,8 +228,8 @@ describe('CapacityPage', () => {
             resourceId: 'r1',
             date: '2026-11-28',
             capacity: 1,
-            demand: 100,
-            remaining: -99,
+            demand: 1000,
+            remaining: -999,
             unit: 'h',
             processIds: [],
           },
@@ -283,8 +283,8 @@ describe('CapacityPage', () => {
       screen.getByRole('button', { name: /設計.*33\.33%.*通常/ }),
     ).toHaveTextContent(/^33$/)
     expect(
-      screen.getByRole('button', { name: /設計.*10,000%/ }),
-    ).toHaveTextContent(/^10000$/)
+      screen.getByRole('button', { name: /設計.*100,000%/ }),
+    ).toHaveTextContent(/^9999\+$/)
     expect(screen.getByText('マスの数値は負荷率（%）')).toBeVisible()
     expect(overload).not.toHaveAttribute('title')
 
@@ -296,12 +296,27 @@ describe('CapacityPage', () => {
     expect(tooltip).toHaveTextContent('需要工数: 10')
     expect(tooltip).toHaveTextContent('有効工数: 3')
     expect(tooltip).toHaveTextContent('状態: 過負荷')
-    await user.unhover(overload)
-    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+    await user.hover(tooltip)
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    expect(screen.getByRole('tooltip')).toBe(tooltip)
+    await user.unhover(tooltip)
+    await waitFor(() =>
+      expect(screen.queryByRole('tooltip')).not.toBeInTheDocument(),
+    )
 
     act(() => overload.focus())
     expect(screen.getByRole('tooltip')).toHaveTextContent('負荷率: 333.33%')
     await user.keyboard('{Escape}')
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+
+    await user.hover(overload)
+    expect(screen.getByRole('tooltip')).toBeInTheDocument()
+    await user.click(overload)
+    expect(
+      await screen.findByRole('dialog', { name: '寄与工程' }),
+    ).toBeVisible()
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+    act(() => overload.focus())
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
   })
 })
