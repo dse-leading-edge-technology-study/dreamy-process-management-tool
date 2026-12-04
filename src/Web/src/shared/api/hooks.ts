@@ -2,6 +2,8 @@ import { useContext, useEffect, useReducer, useRef } from 'react'
 import {
   type InvalidateQueryFilters,
   type QueryClient,
+  MutationObserver,
+  useIsMutating,
   useMutation,
   useQuery,
   useQueryClient,
@@ -138,15 +140,66 @@ export function usePreferences() {
     queryFn: ({ signal }) => api.getPreferences(signal),
   })
 }
+const savePreferencesKey = ['save-preferences']
 export function useSavePreferences() {
   const api = useApi(),
     client = useQueryClient()
   return useMutation({
+    mutationKey: savePreferencesKey,
     mutationFn: (input: Preferences) => api.savePreferences(input),
     onSuccess: (preferences) =>
       client.setQueryData(['preferences'], preferences),
     retry: false,
   })
+}
+/**
+ * Runs a preference save that bypasses `useSavePreferences` (such as the
+ * debounced column width save) as part of the same one-at-a-time queue.
+ */
+export function savePreferencesInQueue(
+  client: QueryClient,
+  save: () => Promise<Preferences>,
+) {
+  return new MutationObserver<Preferences, unknown, void>(client, {
+    mutationKey: savePreferencesKey,
+    mutationFn: save,
+    retry: false,
+  }).mutate()
+}
+export function isSavingPreferences(client: QueryClient) {
+  return client.isMutating({ mutationKey: savePreferencesKey }) > 0
+}
+/**
+ * Every preference save sends the same version, so a save started while another
+ * is in flight fails with 412. `saving` disables the controls, and `run` starts
+ * a save with the latest preferences once no other save is running (only the
+ * last queued save is kept, as it reflects the latest choice).
+ */
+export function usePreferencesSaving() {
+  const client = useQueryClient()
+  const saving = useIsMutating({ mutationKey: savePreferencesKey }) > 0
+  // Re-render (and flush the queue) once the preferences have loaded.
+  usePreferences()
+  const queued = useRef<(preferences: Preferences) => void>(undefined)
+  const latest = () =>
+    isSavingPreferences(client)
+      ? undefined
+      : client.getQueryData<Preferences>(['preferences'])
+  const flush = () => {
+    const action = queued.current
+    const preferences = latest()
+    if (!action || !preferences) return
+    queued.current = undefined
+    action(preferences)
+  }
+  useEffect(flush)
+  return {
+    saving,
+    run: (action: (preferences: Preferences) => void) => {
+      queued.current = action
+      flush()
+    },
+  }
 }
 const terminologyRefreshMs = 5 * 60_000
 const terminologyQuery = (api: ReturnType<typeof useApi>) => ({

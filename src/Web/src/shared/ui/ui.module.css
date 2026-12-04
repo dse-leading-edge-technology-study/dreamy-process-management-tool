@@ -868,3 +868,92 @@ textarea.input {
     padding-bottom: 12px;
   }
 }
+.columnPickerCompact {
+  padding-inline: 4px;
+  gap: 2px;
+}
+.columnPickerMenu {
+  position: fixed;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  min-width: 200px;
+  max-width: calc(100vw - 16px);
+  max-height: min(480px, calc(100vh - 16px));
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 12%);
+}
+.columnPickerOptions {
+  display: grid;
+  min-height: 0;
+  overflow-y: auto;
+}
+.columnPickerItem {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--control-standard);
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.columnPickerItem:hover:not([aria-disabled='true']),
+.columnPickerItem:focus-visible {
+  background: var(--hover);
+}
+.columnPickerItem:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+.columnPickerItem[aria-disabled='true'] {
+  color: var(--muted);
+  cursor: default;
+}
+.columnPickerCheck {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--surface);
+}
+[aria-checked='true'] > .columnPickerCheck {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--primary-text);
+}
+[aria-checked='true'][aria-disabled='true'] > .columnPickerCheck {
+  opacity: 0.55;
+}
+.columnPickerReason {
+  margin-inline-start: auto;
+  padding-inline-start: 12px;
+  color: var(--muted);
+  font-size: var(--font-sm);
+}
+.columnPickerNote {
+  flex-shrink: 0;
+  margin: 0;
+  padding: 4px 8px;
+  color: var(--muted);
+  font-size: var(--font-sm);
+  white-space: normal;
+}
+.columnPickerSeparator {
+  flex-shrink: 0;
+  height: 1px;
+  margin: 4px 0;
+  background: var(--border);
+}
