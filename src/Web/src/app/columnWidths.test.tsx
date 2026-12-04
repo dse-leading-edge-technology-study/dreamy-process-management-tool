@@ -8,7 +8,7 @@ import {
 } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient } from '@tanstack/react-query'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   ApiProvider,
   createWorkspaceApi,
@@ -31,6 +31,14 @@ const columns = [
 const resizer = (name: string) =>
   within(screen.getByRole('columnheader', { name })).getByRole('separator')
 
+// Saves still running when a test ends; awaited so none settles after the
+// test environment is gone.
+const inFlight = new Set<Promise<unknown>>()
+afterEach(async () => {
+  await Promise.allSettled([...inFlight])
+  inFlight.clear()
+})
+
 // Preferences kept per signed-in user, saved with optimistic versions.
 async function fakeApi() {
   const stub = createWorkspaceApi('stub')
@@ -41,6 +49,17 @@ async function fakeApi() {
   ])
   const state = { user: 'user-1', failure: false }
   const saves: Preferences[] = []
+  const save = async (input: Preferences) => {
+    saves.push(input)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    if (state.failure) throw problem(500, 'server-error')
+    const previous = store.get(state.user)!
+    if (input.version !== previous.version)
+      throw problem(412, 'version-conflict')
+    const saved = { ...input, version: previous.version + 1 }
+    store.set(state.user, saved)
+    return saved
+  }
   const overrides: Partial<WorkspaceApi> = {
     getSession: async (): Promise<Session> => ({
       authenticated: true,
@@ -53,16 +72,10 @@ async function fakeApi() {
       } as Session['user'],
     }),
     getPreferences: async () => store.get(state.user)!,
-    savePreferences: async (input) => {
-      saves.push(input)
-      await new Promise((resolve) => setTimeout(resolve, 20))
-      if (state.failure) throw problem(500, 'server-error')
-      const previous = store.get(state.user)!
-      if (input.version !== previous.version)
-        throw problem(412, 'version-conflict')
-      const saved = { ...input, version: previous.version + 1 }
-      store.set(state.user, saved)
-      return saved
+    savePreferences: (input) => {
+      const request = save(input)
+      inFlight.add(request)
+      return request
     },
   }
   const api = new Proxy(stub, {
@@ -394,7 +407,7 @@ describe('gantt label columns', () => {
 
 describe('column width save failures', () => {
   it('shows the failure only for the table or gantt whose widths failed', async () => {
-    const { api, state } = await fakeApi()
+    const { api, state, store } = await fakeApi()
     const client = newClient()
     render(
       <AppProviders queryClient={client}>
@@ -455,5 +468,8 @@ describe('column width save failures', () => {
     state.failure = false
     await userEvent.click(within(gantt).getByRole('button', { name: '再試行' }))
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+    await waitFor(() =>
+      expect(store.get('user-1')!.tableColumnWidths?.gantt).toBeDefined(),
+    )
   })
 })

@@ -97,7 +97,13 @@ export function PreferenceColumnWidthsProvider({
   }, [user])
   useEffect(() => {
     const current = state.current
-    return () => clearTimeout(current.timer)
+    return () => {
+      // Requests still in flight are ignored once the provider is gone.
+      current.generation++
+      current.saving = false
+      clearTimeout(current.timer)
+      current.timer = undefined
+    }
   }, [])
   const store = useMemo<ColumnWidthStore>(() => {
     const show = () =>
@@ -161,6 +167,7 @@ export function PreferenceColumnWidthsProvider({
             throw error
           }
         }
+        if (current.generation !== owner) return
         setFailed((previous) => {
           if (!previous) return previous
           const tables = new Set(previous.tables)
