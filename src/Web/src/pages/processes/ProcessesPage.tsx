@@ -27,8 +27,7 @@ import {
   useCollection,
   useEntity,
   usePreferences,
-  useSavePreferences,
-  usePreferencesSaving,
+  usePreferenceSaveQueue,
   useSession,
 } from '../../shared/api'
 import type {
@@ -43,6 +42,7 @@ import {
   Button,
   CheckboxField,
   ColumnPicker,
+  SaveStatus,
   ColumnWidthsContext,
   columnMinWidth,
   DataTable,
@@ -335,7 +335,6 @@ export default function ProcessesPage() {
   const [accepted, setAccepted] = useState<Change>()
   const fallbackFocus = useRef<HTMLButtonElement>(null)
   const session = useSession()
-  const timelineSave = useSavePreferences()
   const timelineSettings = settings.timeline ?? {
     labelWidth: 420,
     columns: defaultTimelineColumns,
@@ -344,13 +343,11 @@ export default function ProcessesPage() {
   const timelineColumns = timelineSettings.columns.includes('name')
     ? timelineSettings.columns
     : [...timelineSettings.columns, 'name']
-  const columnSave = useSavePreferences()
-  // All preference saves send the same version, so only one may run at a time
-  // (otherwise the later one fails with 412).
-  // Separate queues so a pending column save and a pending Gantt save both run.
-  const columnQueue = usePreferencesSaving()
-  const timelineQueue = usePreferencesSaving()
-  const preferencesSaving = columnQueue.saving
+  // All preference saves send the same version, so they wait for each other
+  // (otherwise the later one fails with 412). Separate queues so a pending
+  // column save and a pending Gantt save both run.
+  const columnQueue = usePreferenceSaveQueue('process-columns')
+  const timelineQueue = usePreferenceSaveQueue('process-gantt')
   const preferencesReason = !preferences.data
     ? t('common:disabledReasons.loading')
     : undefined
@@ -359,31 +356,29 @@ export default function ProcessesPage() {
     setSettingsOverride((current) => ({ ...current, columns }))
     // Saves requested while another preference save runs (including retries
     // and the layout dialog) wait for it instead of being dropped.
-    columnQueue.run((saved) => {
-      const others = { ...saved.columns }
-      delete others.processes
-      // Choosing the width-dependent default clears the saved columns, so the
-      // default keeps following the screen width.
-      columnSave.mutate(
-        {
+    columnQueue.run({
+      build: (saved) => {
+        const others = { ...saved.columns }
+        delete others.processes
+        // Choosing the width-dependent default clears the saved columns, so
+        // the default keeps following the screen width.
+        return {
           ...saved,
           columns:
             columns.join() === defaultColumns.join()
               ? others
               : { ...others, processes: columns },
-        },
-        {
-          // Once saved, the columns follow the saved preferences again (unless
-          // a later choice is still waiting to be saved).
-          onSuccess: () =>
-            setSettingsOverride((current) => {
-              if (current.columns !== columns) return current
-              const next = { ...current }
-              delete next.columns
-              return next
-            }),
-        },
-      )
+        }
+      },
+      // Once saved, the columns follow the saved preferences again (unless a
+      // later choice is still waiting to be saved).
+      onSuccess: () =>
+        setSettingsOverride((current) => {
+          if (current.columns !== columns) return current
+          const next = { ...current }
+          delete next.columns
+          return next
+        }),
     })
   }
   function moveProcessColumn(id: string, offset: -1 | 1) {
@@ -397,9 +392,7 @@ export default function ProcessesPage() {
   }
   function saveTimelineSettings(next: typeof timelineSettings) {
     setSettingsOverride((current) => ({ ...current, timeline: next }))
-    timelineQueue.run((saved) =>
-      timelineSave.mutate({ ...saved, timeline: next }),
-    )
+    timelineQueue.run({ build: (saved) => ({ ...saved, timeline: next }) })
   }
   const projects = useCollection('projects')
   const resources = useProcessOptions(
@@ -1299,8 +1292,9 @@ export default function ProcessesPage() {
                 ]}
                 value={settings.columns}
                 defaultValue={defaultColumns}
-                disabled={!preferences.data || preferencesSaving}
+                disabled={!preferences.data}
                 disabledReason={preferencesReason}
+                saving={columnQueue.saving}
                 onChange={saveProcessColumns}
                 actions={[
                   {
@@ -1739,7 +1733,7 @@ export default function ProcessesPage() {
                   weekLabelMode={weekLabelMode}
                   onWeekLabelModeChange={setWeekLabelMode}
                   labelWidth={timelineSettings.labelWidth}
-                  labelResizeDisabled={preferencesSaving || !preferences.data}
+                  labelResizeDisabled={!preferences.data}
                   onLabelWidthChange={(labelWidth) =>
                     saveTimelineSettings({ ...timelineSettings, labelWidth })
                   }
@@ -1763,8 +1757,9 @@ export default function ProcessesPage() {
                         timelineColumns.includes(column),
                       )}
                       defaultValue={defaultTimelineColumns}
-                      disabled={preferencesSaving || !preferences.data}
+                      disabled={!preferences.data}
                       disabledReason={preferencesReason}
+                      saving={timelineQueue.saving}
                       onChange={(columns) =>
                         saveTimelineSettings({ ...timelineSettings, columns })
                       }
@@ -1860,14 +1855,8 @@ export default function ProcessesPage() {
           )}
         </div>
       )}
-      <ApiFeedback
-        error={timelineSave.error}
-        onRetry={() => saveTimelineSettings(timelineSettings)}
-      />
-      <ApiFeedback
-        error={columnSave.error}
-        onRetry={() => saveProcessColumns(settings.columns)}
-      />
+      <ApiFeedback error={timelineQueue.error} onRetry={timelineQueue.retry} />
+      <ApiFeedback error={columnQueue.error} onRetry={columnQueue.retry} />
       {state.drawerOpen && (
         <SearchDrawer
           filters={{ ...state.filters, baselineId: baselineId || undefined }}
@@ -1889,11 +1878,11 @@ export default function ProcessesPage() {
           onClose={() => setColumnPicker(false)}
           footer={
             <>
+              <SaveStatus saving={columnQueue.saving} />
               <Button onClick={() => setColumnPicker(false)}>
                 {t('close')}
               </Button>
               <Button
-                pending={preferencesSaving}
                 disabled={!preferences.data}
                 disabledReason={preferencesReason}
                 onClick={() => saveProcessColumns(settings.columns)}
@@ -1955,10 +1944,7 @@ export default function ProcessesPage() {
               )}
             </div>
           ))}
-          <ApiFeedback
-            error={columnSave.error}
-            onRetry={() => saveProcessColumns(settings.columns)}
-          />
+          <ApiFeedback error={columnQueue.error} onRetry={columnQueue.retry} />
         </Dialog>
       )}
       {contextProcess && (

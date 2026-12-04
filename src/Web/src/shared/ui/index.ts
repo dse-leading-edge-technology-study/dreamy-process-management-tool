@@ -45,7 +45,7 @@ export { tabClassName, tabListClassName } from './tabStyles'
 export { TruncatedText } from './TruncatedText'
 export type { TruncatedTextProps } from './TruncatedText'
 export type { TabProps, SegmentedControlProps } from './Tabs'
-export { ColumnPicker } from './ColumnPicker'
+export { ColumnPicker, SaveStatus } from './ColumnPicker'
 export type {
   ColumnPickerProps,
   ColumnPickerOption,

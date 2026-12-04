@@ -21,7 +21,7 @@ function Picker(props: Partial<ColumnPickerProps>) {
         onChange={setValue}
         {...props}
       />
-      <output>{value.join(',')}</output>
+      <output aria-label="value">{value.join(',')}</output>
       <button type="button">Outside</button>
     </>
   )
@@ -42,13 +42,17 @@ describe('ColumnPicker', () => {
     expect(name).toHaveAttribute('aria-checked', 'true')
     expect(name).toHaveAttribute('aria-disabled', 'true')
     await user.keyboard(' ')
-    expect(screen.getByRole('status')).toHaveTextContent('status')
+    expect(screen.getByRole('status', { name: 'value' })).toHaveTextContent(
+      'status',
+    )
     await user.keyboard('{ArrowDown}{ArrowDown}')
     const start = menu.getByRole('menuitemcheckbox', { name: 'Start' })
     expect(start).toHaveFocus()
     await user.keyboard(' ')
     expect(start).toHaveAttribute('aria-checked', 'true')
-    expect(screen.getByRole('status')).toHaveTextContent('status,start')
+    expect(screen.getByRole('status', { name: 'value' })).toHaveTextContent(
+      'status,start',
+    )
     await user.keyboard('{Home}')
     expect(name).toHaveFocus()
     await user.keyboard('{ArrowUp}')
@@ -67,10 +71,14 @@ describe('ColumnPicker', () => {
     const reset = screen.getByRole('menuitem', { name: '初期の表示に戻す' })
     expect(reset).toHaveAttribute('aria-disabled', 'true')
     await user.click(screen.getByRole('menuitemcheckbox', { name: 'Status' }))
-    expect(screen.getByRole('status')).toHaveTextContent(/^$/)
+    expect(screen.getByRole('status', { name: 'value' })).toHaveTextContent(
+      /^$/,
+    )
     expect(reset).not.toHaveAttribute('aria-disabled')
     await user.click(reset)
-    expect(screen.getByRole('status')).toHaveTextContent('status')
+    expect(screen.getByRole('status', { name: 'value' })).toHaveTextContent(
+      'status',
+    )
     expect(screen.getByRole('menu')).toBeVisible()
     await user.click(screen.getByRole('button', { name: 'Outside' }))
     expect(screen.queryByRole('menu')).toBeNull()
@@ -148,23 +156,29 @@ describe('ColumnPicker', () => {
     expect(onChange).not.toHaveBeenCalled()
   })
 
-  it('marks brief saves as busy without adding lines that move the items', async () => {
+  it('announces saving outside the menu and keeps choices available', async () => {
     const user = userEvent.setup()
-    const view = render(<Picker />)
+    const onChange = vi.fn()
+    const view = render(<Picker onChange={onChange} />)
     await user.click(screen.getByRole('button', { name: '表示列' }))
     const menu = screen.getByRole('menu')
     const items = () =>
       Array.from(menu.children, (child) => child.getAttribute('role'))
     const before = items()
-    view.rerender(<Picker disabled />)
-    expect(menu).toHaveAttribute('aria-busy', 'true')
-    expect(items()).toEqual(before)
-    expect(within(menu).queryByText(/処理中です/, { selector: 'p' })).toBeNull()
-    expect(
-      screen.getByRole('menuitemcheckbox', { name: 'Start' }),
-    ).toHaveAccessibleDescription('処理中です。完了するまでお待ちください。')
-    view.rerender(<Picker disabled disabledReason="読み込み中です" />)
+    const status = screen.getByText('', { selector: '[role="status"]' })
+    expect(status).toBeEmptyDOMElement()
+    view.rerender(<Picker saving onChange={onChange} />)
+    expect(status).toHaveTextContent('保存しています…')
+    expect(menu).not.toContainElement(status)
     expect(menu).not.toHaveAttribute('aria-busy')
+    expect(items()).toEqual(before)
+    const start = screen.getByRole('menuitemcheckbox', { name: 'Start' })
+    expect(start).not.toHaveAttribute('aria-disabled')
+    await user.click(start)
+    expect(onChange).toHaveBeenCalledOnce()
+    view.rerender(<Picker onChange={onChange} />)
+    expect(status).toBeEmptyDOMElement()
+    view.rerender(<Picker disabled disabledReason="読み込み中です" />)
     expect(
       within(menu).getByText('読み込み中です', { selector: 'p' }),
     ).toBeVisible()

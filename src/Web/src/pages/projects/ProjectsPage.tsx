@@ -5,8 +5,7 @@ import {
   useApi,
   useCollection,
   usePreferences,
-  useSavePreferences,
-  usePreferencesSaving,
+  usePreferenceSaveQueue,
   type Project,
 } from '../../shared/api'
 import { useTranslation } from '../../shared/i18n'
@@ -53,8 +52,9 @@ export default function ProjectsPage() {
   })
   const preferences = usePreferences()
   const display = useDisplayPreferences()
-  const savePreferences = useSavePreferences()
-  const preferencesSaving = usePreferencesSaving()
+  const columnQueue = usePreferenceSaveQueue('project-columns')
+  // Choices shown at once while they wait for earlier saves.
+  const [shownOverride, setShownOverride] = useState<string[]>()
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState('')
   const [attributeConditions, setAttributeConditions] = useState<
@@ -111,7 +111,37 @@ export default function ProjectsPage() {
     booleanLabel: (value: boolean) =>
       t(value ? 'booleanTrue' : 'booleanFalse', { ns: 'processes' }),
   } as const
-  const shown = preferences.data?.columns.projects ?? optional
+  const shown = shownOverride ?? preferences.data?.columns.projects ?? optional
+  function saveColumns(projects: string[]) {
+    setShownOverride(projects)
+    columnQueue.run({
+      build: (saved) => {
+        const others = { ...saved.columns }
+        delete others.projects
+        // Showing every column clears the saved setting, so attribute columns
+        // added later are shown as for other users.
+        const isDefault =
+          projects.length === optional.length &&
+          optional.every((key) => projects.includes(key))
+        return {
+          ...saved,
+          columns: isDefault ? others : { ...others, projects },
+        }
+      },
+      // Once saved, follow the saved preferences again unless a later choice
+      // is still waiting. A failed choice goes back to the saved columns until
+      // it is retried (the queue keeps it, so a retry works after leaving and
+      // returning to the list).
+      onSuccess: () =>
+        setShownOverride((current) =>
+          current === projects ? undefined : current,
+        ),
+      onError: () =>
+        setShownOverride((current) =>
+          current === projects ? undefined : current,
+        ),
+    })
+  }
   const columnKind = (key: string): ColumnKind => {
     const attribute = attributeOf(key)
     if (attribute)
@@ -308,27 +338,14 @@ export default function ProjectsPage() {
               ]}
               value={optional.filter((key) => shown.includes(key))}
               defaultValue={optional}
-              disabled={!preferences.data || preferencesSaving.saving}
+              disabled={!preferences.data}
+              saving={columnQueue.saving}
               disabledReason={
                 preferences.data
                   ? undefined
                   : t('common:disabledReasons.loading')
               }
-              onChange={(projects) =>
-                preferencesSaving.run((saved) => {
-                  const others = { ...saved.columns }
-                  delete others.projects
-                  // Showing every column clears the saved setting, so attribute
-                  // columns added later are shown as for other users.
-                  const isDefault =
-                    projects.length === optional.length &&
-                    optional.every((key) => projects.includes(key))
-                  savePreferences.mutate({
-                    ...saved,
-                    columns: isDefault ? others : { ...others, projects },
-                  })
-                })
-              }
+              onChange={saveColumns}
             />
             <Button
               pending={opening}
@@ -449,14 +466,7 @@ export default function ProjectsPage() {
           }}
         />
       )}
-      {savePreferences.isError && (
-        <ErrorState
-          onRetry={() => {
-            if (savePreferences.variables)
-              savePreferences.mutate(savePreferences.variables)
-          }}
-        />
-      )}
+      {Boolean(columnQueue.error) && <ErrorState onRetry={columnQueue.retry} />}
       {metadata.isError && (
         <ErrorState onRetry={() => void metadata.refetch()} />
       )}

@@ -15,8 +15,7 @@ import {
   type Preferences,
   type Session,
   type WorkspaceApi,
-  usePreferencesSaving,
-  useSavePreferences,
+  usePreferenceSaveQueue,
 } from '../shared/api'
 import { problem } from '../shared/api/errors'
 import { DataTable, Timeline } from '../shared/ui'
@@ -479,19 +478,18 @@ describe('column width save failures', () => {
 describe('column width saves in the preference save queue', () => {
   // Saves another preference the way the column pickers do.
   function OtherSave() {
-    const save = useSavePreferences()
-    const { saving, run } = usePreferencesSaving()
+    const { saving, run } = usePreferenceSaveQueue('other')
     return (
       <button
         type="button"
         data-saving={saving}
         onClick={() =>
-          run((preferences) =>
-            save.mutate({
+          run({
+            build: (preferences) => ({
               ...preferences,
               locale: preferences.locale === 'en' ? 'ja' : 'en',
             }),
-          )
+          })
         }
       >
         Other save
@@ -530,8 +528,8 @@ describe('column width saves in the preference save queue', () => {
     expect(saves).toHaveLength(1)
     await waitFor(() => expect(saves).toHaveLength(2), { timeout: 2000 })
     // A save requested while the width save runs waits for it.
-    expect(other).toHaveAttribute('data-saving', 'true')
     fireEvent.click(other)
+    await waitFor(() => expect(other).toHaveAttribute('data-saving', 'true'))
     expect(saves).toHaveLength(2)
     await waitFor(() => expect(store.get('user-1')!.version).toBe(4), {
       timeout: 2000,
