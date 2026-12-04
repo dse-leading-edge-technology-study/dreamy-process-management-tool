@@ -15,8 +15,10 @@ describe('alert filtering', () => {
         recipient: 'user-01',
         from: '2026-11-01',
         to: '2026-11-26',
+        projectId: 'project-2',
       }),
     )
+    expect(filters.projectId).toBe('project-2')
     expect(filters.search).toBe('工程')
     expect(filters.status).toBe('resolved')
     expect(filters.conditions).toEqual(

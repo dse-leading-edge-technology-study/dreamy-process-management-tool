@@ -1,0 +1,110 @@
+import { expect, test, type Page } from '@playwright/test'
+
+async function columnWidths(page: Page) {
+  await expect(page.locator('main tbody tr').first()).toBeVisible()
+  return page
+    .locator('main thead th')
+    .evaluateAll((cells) =>
+      cells.map((cell) => cell.getBoundingClientRect().width),
+    )
+}
+
+test('gives surplus width to the name column instead of the code column', async ({
+  page,
+}) => {
+  const measure = async (width: number) => {
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto('/projects/project-1/processes')
+    const [selection, code, name] = await columnWidths(page)
+    const codeCell = page.locator('main tbody tr td:nth-child(2)').first()
+    const lineHeight = await codeCell.evaluate(
+      (cell) => parseFloat(getComputedStyle(cell).lineHeight) || 20,
+    )
+    expect((await codeCell.boundingBox())!.height).toBeLessThan(lineHeight * 2)
+    return { selection, code, name }
+  }
+  const narrow = await measure(1440)
+  const wide = await measure(2560)
+  for (const widths of [narrow, wide]) {
+    expect(widths.selection).toBeLessThanOrEqual(48)
+    expect(widths.code).toBeLessThan(200)
+  }
+  expect(Math.abs(wide.code - narrow.code)).toBeLessThanOrEqual(1)
+  expect(wide.name - narrow.name).toBeGreaterThan(1000)
+})
+
+test('indents child process names to the right of their parent', async ({
+  page,
+}) => {
+  await page.goto('/projects/project-1/processes')
+  const rows = page.locator('main tbody tr')
+  const parentName = rows.locator('td:nth-child(3) [data-parent="true"]')
+  const childName = rows.locator('td:nth-child(3) [data-parent="false"]')
+  const left = (name: typeof parentName) =>
+    name.first().evaluate((el) => el.getBoundingClientRect().left)
+  await expect(parentName.first()).toBeVisible()
+  expect(await left(childName)).toBeGreaterThan(await left(parentName))
+  await page
+    .getByRole('button', { name: /を展開$/ })
+    .first()
+    .click()
+  await expect(page.getByRole('button', { name: /を折畳$/ })).toBeVisible()
+  expect(await left(childName)).toBeGreaterThan(await left(parentName))
+})
+
+test('shows process columns once in the side-by-side view', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/projects/project-4/processes?from=2026-10-01&to=2027-03-31')
+  await expect(page.locator('main tbody tr').first()).toBeVisible()
+  await page.getByText('表示', { exact: true }).click()
+  await page.getByRole('button', { name: '左右分割' }).click()
+  const list = page.getByRole('region', { name: '工程一覧' })
+  const gantt = page
+    .getByRole('region', { name: 'ガントのみ' })
+    .getByRole('region')
+  await expect(gantt).toBeVisible()
+  const firstRow = list.locator('tbody tr').first()
+  const code = await firstRow.locator('td:nth-child(2) button').innerText()
+  await expect(gantt.getByText(code, { exact: true })).toHaveCount(0)
+  await expect(gantt.getByRole('checkbox')).toHaveCount(0)
+  const top = (row: ReturnType<typeof page.locator>) =>
+    row.evaluate((el) => Math.round(el.getBoundingClientRect().top))
+  expect(await top(gantt.locator('[data-has-milestones]').first())).toBe(
+    await top(firstRow),
+  )
+
+  const listScroller = list.locator('div:has(> table)').first()
+  await listScroller.evaluate((el) => {
+    el.scrollTop = el.scrollHeight
+  })
+  await expect
+    .poll(() => gantt.evaluate((el) => Math.round(el.scrollTop)))
+    .toBeGreaterThan(0)
+  const [listScroll, ganttScroll] = await Promise.all([
+    listScroller.evaluate((el) => el.scrollTop),
+    gantt.evaluate((el) => el.scrollTop),
+  ])
+  expect(Math.abs(listScroll - ganttScroll)).toBeLessThanOrEqual(1)
+})
+
+test('keeps Gantt row labels when narrow screens stack the side-by-side panes', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 700, height: 900 })
+  await page.goto('/projects/project-1/processes?from=2026-11-01&to=2026-11-30')
+  const list = page.getByRole('region', { name: '工程一覧' })
+  await expect(list.locator('tbody tr').first()).toBeVisible()
+  const code = await list
+    .locator('tbody tr td:nth-child(2) button')
+    .first()
+    .innerText()
+  await page.getByText('表示', { exact: true }).click()
+  await page.getByRole('button', { name: '左右分割' }).click()
+  const gantt = page.getByRole('region', { name: 'ガントのみ' })
+  await expect(gantt.getByText(code, { exact: true })).toBeVisible()
+  await expect(
+    page.getByRole('separator', { name: '一覧とガントの境界' }),
+  ).toHaveCount(0)
+})

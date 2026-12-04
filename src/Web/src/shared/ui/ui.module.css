@@ -507,6 +507,10 @@ textarea.input {
   width: 99%;
   min-width: 200px;
 }
+.table th[data-grow='true'],
+.table td[data-grow='true'] {
+  width: 99%;
+}
 .table th[data-kind='code'],
 .table td[data-kind='code'] {
   max-width: 200px;

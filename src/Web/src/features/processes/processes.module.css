@@ -114,6 +114,52 @@
 .hidden {
   display: none;
 }
+.aligned > .pane {
+  display: flex;
+  flex-direction: column;
+}
+.horizontal.aligned {
+  grid-template-columns: var(
+    --aligned-columns,
+    minmax(240px, 1fr) 12px minmax(320px, 1fr)
+  );
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 0;
+}
+.alignedFooter {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  gap: var(--density-pane-gap, 12px);
+  padding-top: var(--density-pane-gap, 12px);
+}
+.alignedFooter:empty {
+  display: none;
+}
+.paneSplitter {
+  cursor: col-resize;
+  touch-action: none;
+  position: relative;
+}
+.paneSplitter::after {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  left: 5px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--color-border, var(--border));
+}
+.paneSplitter:hover::after,
+.paneSplitter:focus-visible::after {
+  background: var(--color-primary, var(--primary));
+}
+/* Reserve the horizontal scrollbar on both panes so their rows scroll over the same height. */
+.aligned > .pane > div:has(> table),
+.aligned > .pane > [role='region'] {
+  overflow-x: scroll;
+}
 .timelineColumns {
   position: relative;
   flex-shrink: 0;
@@ -207,10 +253,22 @@
   display: flex;
   align-items: center;
   gap: 4px;
+  padding-inline-start: calc(var(--tree-depth, 0) * 16px);
   white-space: nowrap;
 }
 .treeName button {
   flex-shrink: 0;
+}
+.treeToggle {
+  display: inline-flex;
+  justify-content: center;
+  flex: none;
+  width: 24px;
+}
+.treeName .treeToggle > button {
+  width: 100%;
+  min-width: 0;
+  padding-inline: 0;
 }
 .typeIcon {
   display: inline-flex;

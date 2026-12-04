@@ -165,3 +165,28 @@ export function getVisibleTree<
     .forEach((row) => visit(row, 0))
   return result
 }
+
+// Depth within the loaded rows; a row whose parent is not loaded starts at 0.
+export function getProcessDepths(
+  rows: readonly { id: string; parentId: string | null }[],
+): Map<string, number> {
+  const parents = new Map(rows.map((row) => [row.id, row.parentId]))
+  const depths = new Map<string, number>()
+  for (const row of rows) {
+    const chain: string[] = []
+    let id: string | null = row.id
+    while (
+      id !== null &&
+      parents.has(id) &&
+      !depths.has(id) &&
+      !chain.includes(id)
+    ) {
+      chain.push(id)
+      id = parents.get(id) ?? null
+    }
+    let depth = id !== null && depths.has(id) ? depths.get(id)! + 1 : 0
+    for (let index = chain.length - 1; index >= 0; index--)
+      depths.set(chain[index], depth++)
+  }
+  return depths
+}

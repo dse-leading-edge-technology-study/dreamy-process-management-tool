@@ -173,6 +173,30 @@ describe('controlled foundation components', () => {
       'selection',
     )
   })
+  it('keeps fixed column widths and gives the leftover width to the growing column', () => {
+    render(
+      <DataTable
+        rows={[{ id: 'a', code: 'A-1', name: 'A' }]}
+        rowKey={(row) => row.id}
+        columns={[
+          { key: 'code', label: 'Code', kind: 'code', width: 110 },
+          { key: 'name', label: 'Name', kind: 'name', width: 240, grow: true },
+        ]}
+        onSelectionChange={() => {}}
+      />,
+    )
+    const code = screen.getByRole('columnheader', { name: 'Code' })
+    const name = screen.getByRole('columnheader', { name: 'Name' })
+    expect(code).not.toHaveAttribute('data-grow')
+    expect(code.style.width).toBe('110px')
+    expect(name).toHaveAttribute('data-grow', 'true')
+    expect(name.style.width).toBe('')
+    expect(name.style.minWidth).toBe('240px')
+    expect(screen.getByRole('cell', { name: 'A' })).toHaveAttribute(
+      'data-grow',
+      'true',
+    )
+  })
   it('shows a sort indicator only on the active column and supports keyboard sorting', async () => {
     const user = userEvent.setup()
     render(

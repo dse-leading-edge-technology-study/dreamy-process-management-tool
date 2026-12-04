@@ -319,3 +319,12 @@
   transform: translateX(-50%);
   text-shadow: 0 1px var(--surface);
 }
+.trackGestureDates {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 4;
+  padding: 0 4px;
+  background: var(--surface);
+  pointer-events: none;
+}

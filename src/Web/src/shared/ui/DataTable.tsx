@@ -20,7 +20,10 @@ export interface Column<T> {
   render?: (item: T) => ReactNode
   sortable?: boolean
   sortValue?: (item: T) => string | number | null | undefined
+  // Fixed width, or the minimum width when `grow` is set.
   width?: CSSProperties['width']
+  // Give this column the space left over by the other columns.
+  grow?: boolean
   whiteSpace?: CSSProperties['whiteSpace']
 }
 export interface DataTableProps<T> {
@@ -42,6 +45,14 @@ export interface DataTableProps<T> {
   scrollTop?: number
   rowHeight?: number
   onScrollChange?: (position: { scrollLeft: number; scrollTop: number }) => void
+}
+
+function cellStyle<T>(column: Column<T>): CSSProperties {
+  return {
+    width: column.grow ? undefined : column.width,
+    minWidth: column.width,
+    whiteSpace: column.whiteSpace,
+  }
 }
 
 function isClipped(element: HTMLElement) {
@@ -266,12 +277,9 @@ export function DataTable<T>({
                 key={item.key}
                 scope="col"
                 data-kind={item.kind}
+                data-grow={item.grow || undefined}
                 className={item.sortable ? styles.sortHeader : undefined}
-                style={{
-                  width: item.width,
-                  minWidth: item.width,
-                  whiteSpace: item.whiteSpace,
-                }}
+                style={cellStyle(item)}
                 aria-sort={
                   sort?.key === item.key
                     ? sort.direction
@@ -367,6 +375,7 @@ export function DataTable<T>({
                   <td
                     key={item.key}
                     data-kind={item.kind}
+                    data-grow={item.grow || undefined}
                     aria-describedby={
                       tooltip?.rowId === id && tooltip.key === item.key
                         ? tooltipId
@@ -425,11 +434,7 @@ export function DataTable<T>({
                           }
                         : undefined
                     }
-                    style={{
-                      width: item.width,
-                      minWidth: item.width,
-                      whiteSpace: item.whiteSpace,
-                    }}
+                    style={cellStyle(item)}
                   >
                     {onRowClick && index === 0 ? (
                       <button

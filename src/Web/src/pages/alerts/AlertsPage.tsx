@@ -22,6 +22,8 @@ import {
   StatusBadge,
   Toolbar,
 } from '../../shared/ui'
+import { toDateOnly } from '../../shared/lib/dateOnly'
+import { processDelayDays } from '../../shared/lib/processDelay'
 import { errorMessage } from '../../features/jobs/errors'
 import { collectAll } from '../../features/jobs/collectAll'
 import { alertFilters } from './filters'
@@ -44,7 +46,9 @@ export default function AlertsPage() {
   const [cursors, setCursors] = useState<string[]>([])
   const [resetKey, setResetKey] = useState(0)
   const [advanced, setAdvanced] = useState(() =>
-    [...params.keys()].some((key) => key !== 'q' && key !== 'status'),
+    [...params.keys()].some(
+      (key) => !['q', 'status', 'projectId', 'selected'].includes(key),
+    ),
   )
   const [selected, setSelected] = useState<Alert | null>(null)
   const [status, setStatus] = useState<Alert['status']>('acknowledged')
@@ -146,10 +150,27 @@ export default function AlertsPage() {
   const processById = new Map(
     (processes.data?.items ?? []).map((process) => [process.id, process]),
   )
-  const projectCodes = new Map(
-    (projects.data?.items ?? []).map((project) => [project.id, project.code]),
+  const projectById = new Map(
+    (projects.data?.items ?? []).map((project) => [project.id, project]),
   )
-  const processItems = processes.data?.items ?? []
+  const projectLabel = (projectId: string) => {
+    const project = projectById.get(projectId)
+    return project
+      ? `${project.code} ${project.names[locale] || project.name}${project.deletedAt ? ` [${t('deleted')}]` : ''}`
+      : projectId
+  }
+  const projectOptions = [
+    { value: '', label: t('all') },
+    ...(projects.data?.items ?? [])
+      .filter((project) => !project.deletedAt || project.id === draft.projectId)
+      .map((project) => ({
+        value: project.id,
+        label: projectLabel(project.id),
+      })),
+  ]
+  const processItems = (processes.data?.items ?? []).filter(
+    (process) => !draft.projectId || process.projectId === draft.projectId,
+  )
   const baseLabels = new Map(
     processItems.map((process) => [
       process.id,
@@ -163,7 +184,7 @@ export default function AlertsPage() {
     const base = baseLabels.get(process.id)!
     const detail =
       baseCounts.get(base)! > 1
-        ? ` [${projectCodes.get(process.projectId) ?? process.projectId}${process.deletedAt ? `, ${t('deleted')}` : ''}]`
+        ? ` [${projectById.get(process.projectId)?.code ?? process.projectId}${process.deletedAt ? `, ${t('deleted')}` : ''}]`
         : ''
     return { value: process.id, label: base + detail }
   })
@@ -171,6 +192,7 @@ export default function AlertsPage() {
     { value: '', label: t('all') },
     ...values.map((value) => ({ value, label: t(`${prefix}.${value}`) })),
   ]
+  const today = toDateOnly(new Date(), display.timeZone)
   const time = (value: string | undefined) =>
     value ? display.formatDateTime(value) : '—'
   return (
@@ -194,13 +216,14 @@ export default function AlertsPage() {
         filters={
           <FilterBar
             active={
-              [...params.keys()].length > 0 ||
+              [...params.keys()].some((key) => key !== 'selected') ||
               Object.values(draft).some((value) => value)
             }
             onClear={() => {
+              const linked = params.get('selected')
               cancelKeyword()
               setDraft({})
-              setParams({})
+              setParams(linked ? { selected: linked } : {})
               setCursors([])
               setResetKey((key) => key + 1)
             }}
@@ -223,6 +246,32 @@ export default function AlertsPage() {
                 applyParams({ status: value })
               }}
               options={options('states', statuses)}
+            />
+            <SelectField
+              label={t('project')}
+              placeholder={t('all')}
+              value={draft.projectId ?? ''}
+              onChange={(value) => {
+                // Keep processes whose project is still unknown (not yet loaded).
+                const mismatch = (processId?: string | null) =>
+                  !!processId &&
+                  !!value &&
+                  processById.has(processId) &&
+                  processById.get(processId)!.projectId !== value
+                const appliedProcessId = params.get('processId') ?? ''
+                setDraft((current) => ({
+                  ...current,
+                  projectId: value,
+                  processId: mismatch(current.processId)
+                    ? ''
+                    : (current.processId ?? ''),
+                }))
+                applyParams({
+                  projectId: value,
+                  processId: mismatch(appliedProcessId) ? '' : appliedProcessId,
+                })
+              }}
+              options={projectOptions}
             />
             <Button
               aria-expanded={advanced}
@@ -288,7 +337,7 @@ export default function AlertsPage() {
         )}
       </ListPageHeader>
       {alerts.isPending && <p role="status">{t('loading')}</p>}
-      {[definitions, alertTypes, processes].map(
+      {[definitions, alertTypes, processes, projects].map(
         (query, index) =>
           query.error && (
             <ErrorState
@@ -354,21 +403,51 @@ export default function AlertsPage() {
               ),
             },
             {
+              key: 'project',
+              label: t('project'),
+              kind: 'name',
+              render: (alert) =>
+                projectById.get(alert.projectId)?.deletedAt ? (
+                  projectLabel(alert.projectId)
+                ) : (
+                  <Link
+                    className={styles.link}
+                    to={`/projects/${encodeURIComponent(alert.projectId)}`}
+                  >
+                    {projectLabel(alert.projectId)}
+                  </Link>
+                ),
+            },
+            {
               key: 'process',
               label: t('related'),
-              kind: 'code',
-              render: (alert) =>
-                alert.processId ? (
+              kind: 'name',
+              render: (alert) => {
+                if (!alert.processId) return '—'
+                const process = processById.get(alert.processId)
+                return (
                   <Link
                     className={styles.link}
                     to={`/projects/${encodeURIComponent(alert.projectId)}/processes/${encodeURIComponent(alert.processId)}`}
                   >
-                    {processById.get(alert.processId)?.names[locale] ??
-                      alert.processId}
+                    {process
+                      ? `${process.code} ${process.names[locale] || process.name}`
+                      : alert.processId}
                   </Link>
-                ) : (
-                  '—'
-                ),
+                )
+              },
+            },
+            {
+              key: 'delay',
+              label: t('delayDays'),
+              kind: 'number',
+              render: (alert) => {
+                const process = alert.processId
+                  ? processById.get(alert.processId)
+                  : undefined
+                const days = process ? processDelayDays(process, today) : null
+                return days === null ? '—' : t('days', { count: days })
+              },
             },
             {
               key: 'recipientIds',
