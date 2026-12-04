@@ -23,6 +23,8 @@ export interface SummaryExportData {
   wbs?: readonly Wbs[]
   alerts?: readonly Alert[]
   plannedEffort?: number | null
+  /** Leaf processes excluded from the effort totals because effort is unset. */
+  missingEffortCount?: number
   actualEffort?: number | null
   remainingEffort?: number | null
 }
@@ -103,6 +105,10 @@ const labels: Record<string, [string, string]> = {
   incomplete: ['未完了工程', 'Incomplete processes'],
   delayed: ['遅延工程', 'Delayed processes'],
   plannedEffort: ['計画工数', 'Planned effort'],
+  missingEffortCount: [
+    '工数未設定で除外した末端工程',
+    'Leaf processes excluded for unset effort',
+  ],
   actualEffort: ['実績工数', 'Actual effort'],
   remainingEffort: ['残工数', 'Remaining effort'],
   milestones: ['直近マイルストーン', 'Upcoming milestones'],
@@ -404,6 +410,9 @@ export async function exportSummary(
       ).length,
     },
     { field: 'plannedEffort', value: summary.plannedEffort ?? null },
+    ...(summary.missingEffortCount
+      ? [{ field: 'missingEffortCount', value: summary.missingEffortCount }]
+      : []),
     { field: 'actualEffort', value: summary.actualEffort ?? null },
     { field: 'remainingEffort', value: summary.remainingEffort ?? null },
     {

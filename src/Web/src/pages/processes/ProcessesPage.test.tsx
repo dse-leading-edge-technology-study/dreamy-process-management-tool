@@ -90,6 +90,35 @@ describe('integrated process workspace', () => {
     }
   })
 
+  it('marks aggregated parent values and explains the marker', async () => {
+    // Seed policy leaves progress unset because child process-1-5 has no effort.
+    const parent = await api.get('processes', 'process-1-1')
+    expect(parent).toMatchObject({ aggregated: true, progressUnset: true })
+    setup()
+    const list = within(
+      await screen.findByRole('region', { name: 'Process list' }),
+    )
+    const row = within(
+      (await list.findByRole('button', { name: parent.name })).closest(
+        '[role="row"], tr',
+      ) as HTMLElement,
+    )
+    expect(row.getAllByText('Aggregated from child processes')).toHaveLength(2)
+    expect(row.getByText('—')).toBeInTheDocument()
+    expect(
+      await screen.findByText(/aggregated from child processes/i, {
+        selector: 'p',
+      }),
+    ).toBeInTheDocument()
+    const child = await api.get('processes', 'process-1-2')
+    const leaf = within(
+      (await list.findByRole('button', { name: child.name })).closest(
+        '[role="row"], tr',
+      ) as HTMLElement,
+    )
+    expect(leaf.queryByText('Aggregated from child processes')).toBeNull()
+  })
+
   it('keeps a parent bold when its children do not match the search', async () => {
     const parent = await api.get('processes', 'process-1-1')
     const child = await api.get('processes', 'process-1-2')

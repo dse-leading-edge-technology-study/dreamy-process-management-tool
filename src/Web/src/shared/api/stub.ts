@@ -65,6 +65,7 @@ import {
   aggregateProgress,
   rollupProcesses,
   summarizeLeafEffort,
+  type ProcessRollup,
 } from './planning'
 import { expandTemplate } from './template'
 
@@ -330,20 +331,17 @@ class PersistentWorkspaceApi implements StubApi {
       const project = await this.db.read('projects', String(projectId))
       if (!project || project.deletedAt) throw problem(404, 'not-found')
     }
-    const rolled =
-      resource === 'processes'
-        ? ((
-            await this.rollupProcesses(
-              (await this.db.all('processes')).filter(
-                (row) => row.projectId === projectId,
-              ),
-            )
-          ).find((row) => row.id === id) as ResourceMap[K] | undefined)
-        : undefined
-    return this.decorate(
-      resource,
-      await this.prepare(resource, rolled ?? entity),
+    return this.decorate(resource, await this.prepare(resource, entity))
+  }
+  /** Reads a process for an API response with its hierarchy rollup applied. */
+  private async presentProcess(id: string): Promise<Process> {
+    const raw = await this.require('processes', id)
+    const rollup = await this.processRollup(
+      (await this.db.all('processes')).filter(
+        (row) => row.projectId === raw.projectId,
+      ),
     )
+    return this.decorate('processes', this.applyRollup(raw, rollup.get(raw.id)))
   }
   private async progressSettings() {
     const values = (await this.db.all('masters')).find(
@@ -370,32 +368,43 @@ class PersistentWorkspaceApi implements StubApi {
           : ('exclude' as const),
     }
   }
-  private async rollupProcesses(rows: Process[]): Promise<Process[]> {
-    const parents = new Set(
-      rows.filter((row) => !row.deletedAt).map((row) => row.parentId),
-    )
-    if (![...parents].some(Boolean))
-      return rows.map((row) => this.withoutRollup(row))
-    const rollup = rollupProcesses(
+  private async processRollup(
+    rows: Process[],
+    aggregation?: NonNullable<ResourceMap['wbs']['progressAggregation']>,
+  ): Promise<Map<string, ProcessRollup>> {
+    if (!rows.some((row) => row.parentId && !row.deletedAt)) return new Map()
+    return rollupProcesses(
       rows,
-      (await this.progressSettings()).aggregation,
+      aggregation ?? (await this.progressSettings()).aggregation,
     )
-    return rows.map((row) => {
-      const value = rollup.get(row.id)
-      return value
-        ? {
-            ...row,
-            progress: value.progress,
-            status: value.status,
-            aggregated: true,
-          }
-        : this.withoutRollup(row)
-    })
   }
-  private withoutRollup(row: Process): Process {
-    if (!('aggregated' in row)) return row
+  /**
+   * Projects derived rollup fields onto a process. Derived fields are never
+   * persisted; stale copies are removed when the process is not a parent.
+   */
+  private applyRollup(row: Process, value: ProcessRollup | undefined): Process {
+    const copy = this.withoutRollup(row)
+    if (!value) return copy
+    return {
+      ...copy,
+      progress: value.progress ?? copy.progress,
+      status: value.status,
+      aggregated: true,
+      ...(value.manual ? { manualProgress: true } : {}),
+      ...(value.progress === null ? { progressUnset: true } : {}),
+    }
+  }
+  private withoutRollup<T extends Process>(row: T): T {
+    if (
+      !('aggregated' in row) &&
+      !('manualProgress' in row) &&
+      !('progressUnset' in row)
+    )
+      return row
     const copy = { ...row }
     delete copy.aggregated
+    delete copy.manualProgress
+    delete copy.progressUnset
     return copy
   }
   private async prepare<K extends ResourceName>(
@@ -804,7 +813,8 @@ class PersistentWorkspaceApi implements StubApi {
           ).filter(
             (key) =>
               !(entity as Process).aggregated ||
-              !['progress', 'status'].includes(key),
+              (key !== 'status' &&
+                (key !== 'progress' || (entity as Process).manualProgress)),
           ),
         },
       }
@@ -884,10 +894,12 @@ class PersistentWorkspaceApi implements StubApi {
       : (await this.db.all(resource)).filter((entity) =>
           this.visible(resource, entity),
         )
-    if (resource === 'processes')
-      items = (await this.rollupProcesses(
-        items as Process[],
-      )) as ResourceMap[K][]
+    if (resource === 'processes') {
+      const rollup = await this.processRollup(items as Process[])
+      items = (items as Process[]).map((row) =>
+        this.applyRollup(row, rollup.get(row.id)),
+      ) as ResourceMap[K][]
+    }
     const liveProjectIds = new Set(
       (await this.db.all('projects'))
         .filter((row) => !row.deletedAt && this.visible('projects', row))
@@ -1119,6 +1131,8 @@ class PersistentWorkspaceApi implements StubApi {
     signal?: AbortSignal,
   ) {
     await this.gate(signal)
+    if (resource === 'processes')
+      return this.presentProcess(id) as Promise<ResourceMap[K]>
     return this.require(resource, id)
   }
   private async validate<K extends ResourceName>(
@@ -1945,11 +1959,11 @@ class PersistentWorkspaceApi implements StubApi {
       }
       if (!['activities', 'alerts'].includes(resource))
         await this.record(resource, entity)
-      return resource === 'projects' ||
-        resource === 'wbs' ||
-        resource === 'processes'
-        ? this.require(resource, entity.id)
-        : entity
+      return resource === 'processes'
+        ? (this.presentProcess(entity.id) as Promise<ResourceMap[K]>)
+        : resource === 'projects' || resource === 'wbs'
+          ? this.require(resource, entity.id)
+          : entity
     })
   }
   async update<K extends ResourceName>(
@@ -1993,17 +2007,26 @@ class PersistentWorkspaceApi implements StubApi {
             (previous as Process).actualEndDate))
       )
         throw problem(422, 'actual-release-required')
-      if (
-        resource === 'processes' &&
-        (previous as Process).aggregated &&
-        (['progress', 'status'] as const).some(
-          (key) =>
-            key in input &&
-            (input as UpdateInput<'processes'>)[key] !==
-              (previous as Process)[key],
+      let rollup: ProcessRollup | undefined
+      if (resource === 'processes') {
+        const process = previous as Process,
+          candidate = input as UpdateInput<'processes'>
+        rollup = (
+          await this.processRollup(
+            (await this.db.all('processes')).filter(
+              (row) => row.projectId === process.projectId,
+            ),
+          )
+        ).get(process.id)
+        if (
+          rollup &&
+          (('status' in candidate && candidate.status !== rollup.status) ||
+            ('progress' in candidate &&
+              !rollup.manual &&
+              candidate.progress !== (rollup.progress ?? process.progress)))
         )
-      )
-        throw problem(422, 'aggregated-field')
+          throw problem(422, 'aggregated-field')
+      }
       if (
         resource === 'changes' ||
         resource === 'jobs' ||
@@ -2034,6 +2057,17 @@ class PersistentWorkspaceApi implements StubApi {
       } as ResourceMap[K])
       if (resource !== 'changes')
         delete (entity as unknown as Record<string, unknown>).reason
+      if (resource === 'processes') {
+        const process = entity as Process
+        delete process.aggregated
+        delete process.manualProgress
+        delete process.progressUnset
+        // Rolled-up values are derived on read; keep the stored raw values.
+        if (rollup) {
+          process.status = (previous as Process).status
+          if (!rollup.manual) process.progress = (previous as Process).progress
+        }
+      }
       if (
         'name' in input &&
         !('names' in input) &&
@@ -2157,11 +2191,11 @@ class PersistentWorkspaceApi implements StubApi {
       }
       if (!['versions', 'activities', 'alerts'].includes(resource))
         await this.record(resource, entity)
-      return resource === 'projects' ||
-        resource === 'wbs' ||
-        resource === 'processes'
-        ? this.require(resource, id)
-        : entity
+      return resource === 'processes'
+        ? (this.presentProcess(id) as Promise<ResourceMap[K]>)
+        : resource === 'projects' || resource === 'wbs'
+          ? this.require(resource, id)
+          : entity
     })
   }
   async delete<K extends ResourceName>(
@@ -4622,18 +4656,18 @@ class PersistentWorkspaceApi implements StubApi {
   ): Promise<ProjectSummary> {
     await this.gate(signal)
     const project = await this.require('projects', projectId)
-    const processes = await this.rollupProcesses(
-      (await this.db.all('processes')).filter(
-        (row) =>
-          row.projectId === projectId &&
-          !row.deletedAt &&
-          this.visible('processes', row),
-      ),
+    const settings = await this.progressSettings()
+    const rows = (await this.db.all('processes')).filter(
+      (row) =>
+        row.projectId === projectId &&
+        !row.deletedAt &&
+        this.visible('processes', row),
     )
-    const effort = summarizeLeafEffort(
-      processes,
-      (await this.progressSettings()).missingEffort,
+    const rollup = await this.processRollup(rows, settings.aggregation)
+    const processes = rows.map((row) =>
+      this.applyRollup(row, rollup.get(row.id)),
     )
+    const effort = summarizeLeafEffort(processes, settings.missingEffort)
     const wbs = (await this.db.all('wbs')).filter(
       (row) => row.projectId === projectId && !row.deletedAt,
     )

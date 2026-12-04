@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { allocateEffort, aggregateProgress } from './planning'
+import {
+  allocateEffort,
+  aggregateProgress,
+  rollupProcesses,
+  rollupStatus,
+  summarizeLeafEffort,
+} from './planning'
+import type { Process } from './types'
 
 const policy = {
   zeroWeight: 'unset' as const,
@@ -114,5 +121,129 @@ describe('published planning policies', () => {
     expect(() => allocateEffort(1, [0, 0], 0.1, 'last')).toThrow(
       'invalid-allocation',
     )
+  })
+})
+
+type Row = Pick<
+  Process,
+  'id' | 'parentId' | 'progress' | 'status' | 'effort' | 'deletedAt'
+>
+const row = (id: string, parentId: string | null, patch: Partial<Row> = {}) =>
+  ({
+    id,
+    parentId,
+    progress: 0,
+    status: 'not-started',
+    effort: 8,
+    ...patch,
+  }) as Row
+
+describe('hierarchical rollup', () => {
+  it.each([
+    [['completed', 'completed'], 'completed'],
+    [['not-started', 'not-started'], 'not-started'],
+    [['not-started', 'blocked'], 'blocked'],
+    [['blocked', 'completed'], 'blocked'],
+    [['blocked', 'blocked'], 'blocked'],
+    [['not-started', 'completed'], 'in-progress'],
+    [['blocked', 'in-progress'], 'in-progress'],
+  ] as const)('derives status %j as %s', (statuses, expected) => {
+    expect(rollupStatus([...statuses])).toBe(expected)
+  })
+
+  it('rounds weighted progress and leaves unset leaves unset by policy', () => {
+    const rows = [
+      row('p', null),
+      row('a', 'p', { progress: 100, effort: 1 }),
+      row('b', 'p', { progress: 0, effort: 2 }),
+    ]
+    expect(
+      rollupProcesses(rows, {
+        ...policy,
+        rounding: { precision: 1, mode: 'floor' },
+      }).get('p')?.progress,
+    ).toBe(33.3)
+    rows[2] = row('b', 'p', { progress: 0, effort: null })
+    expect(rollupProcesses(rows, policy).get('p')).toMatchObject({
+      progress: null,
+      missing: 1,
+    })
+    expect(
+      rollupProcesses(rows, { ...policy, missingWeight: 'exclude' }).get('p')
+        ?.progress,
+    ).toBe(100)
+  })
+
+  it('propagates missing leaf effort through intermediate parents', () => {
+    const rollup = rollupProcesses(
+      [
+        row('root', null),
+        row('mid', 'root'),
+        row('leaf-1', 'mid', { progress: 50, effort: null }),
+        row('leaf-2', 'mid', { progress: 50 }),
+        row('sibling', 'root', { progress: 100 }),
+      ],
+      policy,
+    )
+    expect(rollup.get('mid')).toMatchObject({ effort: 8, missing: 1 })
+    expect(rollup.get('root')).toMatchObject({
+      progress: null,
+      effort: 16,
+      missing: 1,
+    })
+  })
+
+  it('uses the stored parent value only for manual zero-weight policy', () => {
+    const rows = [
+      row('p', null, { progress: 30 }),
+      row('a', 'p', { progress: 80, effort: 0 }),
+    ]
+    expect(
+      rollupProcesses(rows, { ...policy, zeroWeight: 'manual' }).get('p'),
+    ).toMatchObject({ progress: 30, manual: true })
+    expect(rollupProcesses(rows, policy).get('p')).toMatchObject({
+      progress: null,
+      manual: false,
+    })
+  })
+
+  it('ignores deleted children and survives parent cycles', () => {
+    const deleted = rollupProcesses(
+      [row('p', null), row('a', 'p', { deletedAt: '2026-01-01T00:00:00Z' })],
+      policy,
+    )
+    expect(deleted.has('p')).toBe(false)
+    const cyclic = rollupProcesses(
+      [
+        row('a', 'b', { progress: 40 }),
+        row('b', 'a', { progress: 60 }),
+        row('self', 'self', { progress: 10 }),
+      ],
+      policy,
+    )
+    expect(cyclic.has('self')).toBe(false)
+    expect([...cyclic.keys()].sort()).toEqual(['a', 'b'])
+  })
+
+  it('sums leaf efforts only and reports unset leaves', () => {
+    const rows = [
+      row('root', null, { effort: 100 }),
+      row('mid', 'root', { effort: 50 }),
+      row('leaf-1', 'mid', { effort: 8, progress: 50 }),
+      row('leaf-2', 'mid', { effort: null }),
+      row('leaf-3', 'root', { effort: 4 }),
+    ]
+    expect(summarizeLeafEffort(rows, 'exclude')).toEqual({
+      planned: 12,
+      remaining: 8,
+      missing: 1,
+    })
+    expect(summarizeLeafEffort(rows, 'zero')).toMatchObject({
+      planned: 12,
+      missing: 0,
+    })
+    expect(
+      summarizeLeafEffort([row('only', null, { effort: null })], 'exclude'),
+    ).toEqual({ planned: null, remaining: null, missing: 1 })
   })
 })

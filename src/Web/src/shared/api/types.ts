@@ -76,6 +76,10 @@ export interface Process extends NamedEntity {
   plannedApportionedEffort?: number | null
   /** True when progress and status are aggregated from child processes. */
   aggregated?: boolean
+  /** True when the zero-weight `manual` policy keeps the parent progress editable. */
+  manualProgress?: boolean
+  /** True when the progress policy leaves the aggregated progress unset. */
+  progressUnset?: boolean
   keyPlans?: {
     id: string
     names: LocalizedName

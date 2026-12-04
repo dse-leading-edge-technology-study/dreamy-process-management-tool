@@ -513,7 +513,11 @@ export function ProcessEditor({
             ))}
           {field('progress', { type: 'number' })}
           {base?.aggregated && (
-            <p className={styles.aggregatedHint}>{t('aggregatedHint')}</p>
+            <p className={styles.aggregatedHint}>
+              {t(
+                base.manualProgress ? 'aggregatedManualHint' : 'aggregatedHint',
+              )}
+            </p>
           )}
           {field('effort', { type: 'number' })}
           <Controller

@@ -51,6 +51,8 @@ export const processes = {
     status: '状態',
     progress: '進捗',
     aggregated: '子工程から集計した値',
+    aggregatedLegend:
+      '子工程から集計した値です。進捗と状態は直接編集できません。',
     effort: '計画工数',
     startDate: '予定開始日',
     endDate: '予定完了日',
@@ -205,6 +207,8 @@ export const processes = {
     status: 'Status',
     progress: 'Progress',
     aggregated: 'Aggregated from child processes',
+    aggregatedLegend:
+      'Aggregated from child processes. Progress and status cannot be edited directly.',
     effort: 'Planned effort',
     startDate: 'Planned start',
     endDate: 'Planned end',

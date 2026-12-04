@@ -296,7 +296,28 @@ describe('actual document files', () => {
       actualEffort: null,
       remainingEffort: 0,
     })
+    expect(values).not.toHaveProperty('missingEffortCount')
     expect(values.milestones).toContain('2026-11-30')
+  })
+  it('notes leaf processes excluded from the effort totals', async () => {
+    const options = { locale: 'ja' as const, calculatedAt: '2026-12-01' }
+    const data = {
+      processes: [process],
+      plannedEffort: 48,
+      missingEffortCount: 2,
+    }
+    const workbook = new ExcelJS.Workbook()
+    await workbook.xlsx.load(
+      await (
+        await exportSummary(project, data, { ...options, format: 'xlsx' })
+      ).blob.arrayBuffer(),
+    )
+    const values: Record<string, unknown> = {}
+    workbook.getWorksheet('summary')!.eachRow((row) => {
+      if (row.number > 2)
+        values[String(row.getCell(1).value)] = row.getCell(3).value
+    })
+    expect(values).toMatchObject({ plannedEffort: 48, missingEffortCount: 2 })
   })
   it('releases actual browser download URLs after the click', () => {
     vi.useFakeTimers()

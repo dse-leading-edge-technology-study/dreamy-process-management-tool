@@ -1,8 +1,22 @@
 import type { Process, Wbs } from './types'
 
+type ProgressPolicy = NonNullable<Wbs['progressAggregation']>
+
+export function roundProgress(value: number, policy: ProgressPolicy): number {
+  if (policy.rounding.precision === null) return value
+  const scale = 10 ** policy.rounding.precision
+  if (
+    !Number.isInteger(policy.rounding.precision) ||
+    policy.rounding.precision < 0 ||
+    !Number.isFinite(scale)
+  )
+    throw new Error('invalid-progress-policy')
+  return Math[policy.rounding.mode](value * scale) / scale
+}
+
 export function aggregateProgress(
   rows: { progress: number | null; effort: number | null }[],
-  policy: NonNullable<Wbs['progressAggregation']>,
+  policy: ProgressPolicy,
   manual: number | null,
 ): number | null {
   if (!rows.length || rows.every((row) => row.progress === null)) return null
@@ -28,15 +42,7 @@ export function aggregateProgress(
     value =
       included.reduce((sum, row) => sum + (row.progress ?? 0), 0) /
       included.length
-  if (value === null || policy.rounding.precision === null) return value
-  const scale = 10 ** policy.rounding.precision
-  if (
-    !Number.isInteger(policy.rounding.precision) ||
-    policy.rounding.precision < 0 ||
-    !Number.isFinite(scale)
-  )
-    throw new Error('invalid-progress-policy')
-  return Math[policy.rounding.mode](value * scale) / scale
+  return value === null ? null : roundProgress(value, policy)
 }
 
 type RollupRow = Pick<
@@ -44,9 +50,29 @@ type RollupRow = Pick<
   'id' | 'parentId' | 'progress' | 'status' | 'effort' | 'deletedAt'
 >
 export interface ProcessRollup {
-  progress: number
+  /** Aggregated progress, or null when the policy leaves it unset. */
+  progress: number | null
+  /** True when the zero-weight `manual` policy uses the stored parent value. */
+  manual: boolean
   status: Process['status']
+  /** Sum of the known leaf efforts below the process. */
   effort: number | null
+  /** Number of leaf processes below the process without effort. */
+  missing: number
+}
+
+/** Derives a parent status from its children's statuses (FNC-002 BR-007). */
+export function rollupStatus(statuses: Process['status'][]): Process['status'] {
+  const open = statuses.filter((status) => status !== 'completed')
+  if (!open.length) return 'completed'
+  if (open.every((status) => status === 'blocked')) return 'blocked'
+  if (
+    statuses.some(
+      (status) => status === 'in-progress' || status === 'completed',
+    )
+  )
+    return 'in-progress'
+  return open.some((status) => status === 'blocked') ? 'blocked' : 'not-started'
 }
 
 /**
@@ -56,13 +82,16 @@ export interface ProcessRollup {
  */
 export function rollupProcesses(
   rows: RollupRow[],
-  policy: NonNullable<Wbs['progressAggregation']>,
+  policy: ProgressPolicy,
 ): Map<string, ProcessRollup> {
   const live = rows.filter((row) => !row.deletedAt)
   const children = new Map<string, RollupRow[]>()
-  for (const row of live)
-    if (row.parentId && row.parentId !== row.id)
-      children.set(row.parentId, [...(children.get(row.parentId) ?? []), row])
+  for (const row of live) {
+    if (!row.parentId || row.parentId === row.id) continue
+    const siblings = children.get(row.parentId)
+    if (siblings) siblings.push(row)
+    else children.set(row.parentId, [row])
+  }
   const result = new Map<string, ProcessRollup>()
   const visiting = new Set<string>()
   const visit = (row: RollupRow): ProcessRollup => {
@@ -70,30 +99,46 @@ export function rollupProcesses(
     if (cached) return cached
     const kids = children.get(row.id) ?? []
     if (!kids.length || visiting.has(row.id))
-      return { progress: row.progress, status: row.status, effort: row.effort }
+      return {
+        progress: row.progress,
+        manual: false,
+        status: row.status,
+        effort: row.effort,
+        missing: row.effort === null ? 1 : 0,
+      }
     visiting.add(row.id)
     const values = kids.map(visit)
     visiting.delete(row.id)
+    const inputs = values.map((value) => ({
+      progress: value.progress,
+      effort:
+        policy.missingWeight === 'unset' && value.missing ? null : value.effort,
+    }))
+    const unset =
+      policy.missingWeight === 'unset' &&
+      inputs.some((input) => input.progress === null || input.effort === null)
+    const weight = inputs
+      .filter(
+        (input) =>
+          policy.missingWeight !== 'exclude' ||
+          (input.progress !== null && input.effort !== null),
+      )
+      .reduce((sum, input) => sum + (input.effort ?? 0), 0)
     const efforts = values.flatMap((value) =>
       value.effort === null ? [] : [value.effort],
     )
-    const progress =
-      aggregateProgress(values, policy, row.progress) ??
-      values.reduce((sum, value) => sum + value.progress, 0) / values.length
-    const statuses = values.map((value) => value.status)
-    const open = statuses.filter((status) => status !== 'completed')
     const rollup: ProcessRollup = {
-      progress,
-      status: !open.length
-        ? 'completed'
-        : statuses.every((status) => status === 'not-started')
-          ? 'not-started'
-          : open.every((status) => status === 'blocked')
-            ? 'blocked'
-            : 'in-progress',
+      progress: aggregateProgress(inputs, policy, row.progress),
+      manual:
+        policy.zeroWeight === 'manual' &&
+        !unset &&
+        weight <= 0 &&
+        inputs.some((input) => input.progress !== null),
+      status: rollupStatus(values.map((value) => value.status)),
       effort: efforts.length
         ? efforts.reduce((sum, effort) => sum + effort, 0)
         : null,
+      missing: values.reduce((sum, value) => sum + value.missing, 0),
     }
     result.set(row.id, rollup)
     return rollup

@@ -54,6 +54,8 @@ export const processDetail = {
     aggregated: '子工程から集計した値',
     aggregatedHint:
       '進捗と状態は子工程から設定どおりに集計されるため、直接編集できません。',
+    aggregatedManualHint:
+      '子工程の重みが合計 0 のため進捗率は手入力です。状態は子工程から集計され、直接編集できません。',
     effort: '計画工数',
     startDate: '予定開始日',
     endDate: '予定完了日',
@@ -207,6 +209,8 @@ export const processDetail = {
     aggregated: 'Aggregated from child processes',
     aggregatedHint:
       'Progress and status are aggregated from child processes using the progress policy and cannot be edited directly.',
+    aggregatedManualHint:
+      'Child weights total 0, so progress is entered manually. Status is aggregated from child processes and cannot be edited directly.',
     effort: 'Planned effort',
     startDate: 'Planned start',
     endDate: 'Planned end',

@@ -284,7 +284,9 @@ export function ProcessDetail({
         </dd>
         <dt>{t('progress')}</dt>
         <dd>
-          {formats.formatNumber(process.progress)}%
+          {process.progressUnset
+            ? '—'
+            : `${formats.formatNumber(process.progress)}%`}
           {process.aggregated && <AggregatedMark label={t('aggregated')} />}
         </dd>
         <dt>{t('effort')}</dt>

@@ -777,13 +777,13 @@ export default function ProcessesPage() {
                 </>
               )
             case 'progress':
-              return row.aggregated ? (
+              return (
                 <>
-                  {`${display.formatNumber(row.progress)}%`}
-                  <AggregatedMark label={t('aggregated')} />
+                  {row.progressUnset
+                    ? '—'
+                    : `${display.formatNumber(row.progress)}%`}
+                  {row.aggregated && <AggregatedMark label={t('aggregated')} />}
                 </>
-              ) : (
-                `${display.formatNumber(row.progress)}%`
               )
             case 'effort':
               return row.effort == null
@@ -1356,6 +1356,11 @@ export default function ProcessesPage() {
           />
         )}
       </div>
+      {!collection.error && rows.some((row) => row.aggregated) && (
+        <p className={styles.aggregatedHint}>
+          <span aria-hidden="true">Σ</span> {t('aggregatedLegend')}
+        </p>
+      )}
       {collection.error ? (
         <ApiFeedback
           error={collection.error}

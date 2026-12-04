@@ -750,6 +750,29 @@ describe('hierarchical process rollup', () => {
       status: 'in-progress',
     })
   })
+  it('never persists derived parent values when a parent is saved', async () => {
+    const stored = await client().get('processes', 'process-1-3')
+    const api = await hierarchy()
+    const middle = await api.get('processes', 'process-1-3')
+    const saved = await api.update('processes', middle.id, {
+      version: middle.version,
+      progress: middle.progress,
+      status: middle.status,
+      name: 'Renamed parent',
+    })
+    expect(saved).toMatchObject({ aggregated: true, progress: 68.75 })
+    for (const id of ['leaf-a', 'leaf-b']) {
+      const leaf = await api.get('processes', id)
+      await api.delete('processes', id, leaf.version)
+    }
+    const restored = await api.get('processes', 'process-1-3')
+    expect(restored).toMatchObject({
+      name: 'Renamed parent',
+      progress: stored.progress,
+      status: stored.status,
+    })
+    expect(restored.aggregated).toBeUndefined()
+  })
 })
 
 describe('persistent workspace adapter', () => {
