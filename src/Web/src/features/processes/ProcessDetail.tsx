@@ -34,6 +34,7 @@ import { ActualReleaseDialog } from './ActualReleaseDialog'
 export { ProcessDocumentsContext } from './documentsSlot'
 export type { ProcessDocumentsSlot } from './documentsSlot'
 import styles from './processes.module.css'
+import { AggregatedMark } from './AggregatedMark'
 
 function ProcessDocuments(props: Parameters<ProcessDocumentsSlot>[0]) {
   const renderer = useContext(ProcessDocumentsContext)
@@ -220,6 +221,9 @@ export function ProcessDetail({
               : t(`statuses.${process.status}`, { ns: 'processes' })
           }
         />
+        {process.aggregated && !process.deletedAt && (
+          <AggregatedMark label={t('aggregated')} />
+        )}
         <span>
           {t('version')} {formats.formatNumber(process.version)}
         </span>
@@ -279,7 +283,10 @@ export function ProcessDetail({
             : '—'}
         </dd>
         <dt>{t('progress')}</dt>
-        <dd>{formats.formatNumber(process.progress)}%</dd>
+        <dd>
+          {formats.formatNumber(process.progress)}%
+          {process.aggregated && <AggregatedMark label={t('aggregated')} />}
+        </dd>
         <dt>{t('effort')}</dt>
         <dd>
           {process.effort == null

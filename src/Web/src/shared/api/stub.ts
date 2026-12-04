@@ -60,7 +60,12 @@ import {
 } from './integrity'
 import { evaluateArithmetic } from './expression'
 import { validateEntityShape } from './validation'
-import { allocateEffort, aggregateProgress } from './planning'
+import {
+  allocateEffort,
+  aggregateProgress,
+  rollupProcesses,
+  summarizeLeafEffort,
+} from './planning'
 import { expandTemplate } from './template'
 
 export interface StubScenario {
@@ -325,7 +330,73 @@ class PersistentWorkspaceApi implements StubApi {
       const project = await this.db.read('projects', String(projectId))
       if (!project || project.deletedAt) throw problem(404, 'not-found')
     }
-    return this.decorate(resource, await this.prepare(resource, entity))
+    const rolled =
+      resource === 'processes'
+        ? ((
+            await this.rollupProcesses(
+              (await this.db.all('processes')).filter(
+                (row) => row.projectId === projectId,
+              ),
+            )
+          ).find((row) => row.id === id) as ResourceMap[K] | undefined)
+        : undefined
+    return this.decorate(
+      resource,
+      await this.prepare(resource, rolled ?? entity),
+    )
+  }
+  private async progressSettings() {
+    const values = (await this.db.all('masters')).find(
+      (master) =>
+        master.kind === 'progress-policy' &&
+        master.status === 'published' &&
+        !master.deletedAt,
+    )?.values
+    let aggregation: NonNullable<ResourceMap['wbs']['progressAggregation']> = {
+      zeroWeight: 'simple-average',
+      missingWeight: 'exclude',
+      rounding: { precision: null, mode: 'round' },
+    }
+    try {
+      aggregation = (await this.wbsConfiguration()).aggregation
+    } catch {
+      /* An invalid policy falls back to the documented defaults. */
+    }
+    return {
+      aggregation,
+      missingEffort:
+        values?.missingEffort === 'zero'
+          ? ('zero' as const)
+          : ('exclude' as const),
+    }
+  }
+  private async rollupProcesses(rows: Process[]): Promise<Process[]> {
+    const parents = new Set(
+      rows.filter((row) => !row.deletedAt).map((row) => row.parentId),
+    )
+    if (![...parents].some(Boolean))
+      return rows.map((row) => this.withoutRollup(row))
+    const rollup = rollupProcesses(
+      rows,
+      (await this.progressSettings()).aggregation,
+    )
+    return rows.map((row) => {
+      const value = rollup.get(row.id)
+      return value
+        ? {
+            ...row,
+            progress: value.progress,
+            status: value.status,
+            aggregated: true,
+          }
+        : this.withoutRollup(row)
+    })
+  }
+  private withoutRollup(row: Process): Process {
+    if (!('aggregated' in row)) return row
+    const copy = { ...row }
+    delete copy.aggregated
+    return copy
   }
   private async prepare<K extends ResourceName>(
     resource: K,
@@ -706,7 +777,7 @@ class PersistentWorkspaceApi implements StubApi {
           canEdit,
           canDelete: canEdit,
           canSchedule: canEdit,
-          editableFields: canEdit
+          editableFields: (canEdit
             ? [
                 'name',
                 'code',
@@ -729,7 +800,12 @@ class PersistentWorkspaceApi implements StubApi {
                 'relationships',
                 'resourceAllocations',
               ]
-            : [],
+            : []
+          ).filter(
+            (key) =>
+              !(entity as Process).aggregated ||
+              !['progress', 'status'].includes(key),
+          ),
         },
       }
     if (resource === 'changes')
@@ -808,6 +884,10 @@ class PersistentWorkspaceApi implements StubApi {
       : (await this.db.all(resource)).filter((entity) =>
           this.visible(resource, entity),
         )
+    if (resource === 'processes')
+      items = (await this.rollupProcesses(
+        items as Process[],
+      )) as ResourceMap[K][]
     const liveProjectIds = new Set(
       (await this.db.all('projects'))
         .filter((row) => !row.deletedAt && this.visible('projects', row))
@@ -1913,6 +1993,17 @@ class PersistentWorkspaceApi implements StubApi {
             (previous as Process).actualEndDate))
       )
         throw problem(422, 'actual-release-required')
+      if (
+        resource === 'processes' &&
+        (previous as Process).aggregated &&
+        (['progress', 'status'] as const).some(
+          (key) =>
+            key in input &&
+            (input as UpdateInput<'processes'>)[key] !==
+              (previous as Process)[key],
+        )
+      )
+        throw problem(422, 'aggregated-field')
       if (
         resource === 'changes' ||
         resource === 'jobs' ||
@@ -4531,11 +4622,17 @@ class PersistentWorkspaceApi implements StubApi {
   ): Promise<ProjectSummary> {
     await this.gate(signal)
     const project = await this.require('projects', projectId)
-    const processes = (await this.db.all('processes')).filter(
-      (row) =>
-        row.projectId === projectId &&
-        !row.deletedAt &&
-        this.visible('processes', row),
+    const processes = await this.rollupProcesses(
+      (await this.db.all('processes')).filter(
+        (row) =>
+          row.projectId === projectId &&
+          !row.deletedAt &&
+          this.visible('processes', row),
+      ),
+    )
+    const effort = summarizeLeafEffort(
+      processes,
+      (await this.progressSettings()).missingEffort,
     )
     const wbs = (await this.db.all('wbs')).filter(
       (row) => row.projectId === projectId && !row.deletedAt,
@@ -4582,10 +4679,9 @@ class PersistentWorkspaceApi implements StubApi {
         {
           id: 'planned-effort',
           names: { ja: '計画工数', en: 'Planned effort' },
-          value: processes.some((row) => row.effort === null)
-            ? null
-            : processes.reduce((sum, row) => sum + (row.effort ?? 0), 0),
+          value: effort.planned,
           unit: 'h',
+          missingCount: effort.missing,
         },
         {
           id: 'actual-effort',
@@ -4596,15 +4692,9 @@ class PersistentWorkspaceApi implements StubApi {
         {
           id: 'remaining-effort',
           names: { ja: '残工数', en: 'Remaining effort' },
-          value:
-            missing && !processes.some((row) => row.effort === null)
-              ? processes.reduce(
-                  (sum, row) =>
-                    sum + (row.effort ?? 0) * (1 - row.progress / 100),
-                  0,
-                )
-              : null,
+          value: missing ? effort.remaining : null,
           unit: 'h',
+          missingCount: missing ? effort.missing : 0,
         },
         {
           id: 'completed',

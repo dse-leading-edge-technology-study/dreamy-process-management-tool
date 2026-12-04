@@ -198,7 +198,7 @@ describe('my work tabs and access', () => {
         item.status !== 'completed' &&
         item.assigneeIds.includes(session.user!.id),
     )
-    const target = mine[0]
+    const target = mine.find((item) => !item.aggregated)!
     expect(
       await screen.findByRole('columnheader', { name: '予定完了日' }),
     ).toBeVisible()

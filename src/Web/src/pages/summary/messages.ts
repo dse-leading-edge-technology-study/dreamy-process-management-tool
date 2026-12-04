@@ -36,6 +36,7 @@ export const ja = {
   error: '出力できませんでした',
   retry: '再試行',
   close: '閉じる',
+  missingEffort: '工数未設定の末端工程 {{count}} 件を除く',
   alertTypes: {
     delay: '納期超過',
     overload: '負荷超過',
@@ -81,6 +82,7 @@ export const en = {
   error: 'Unable to export',
   retry: 'Retry',
   close: 'Close',
+  missingEffort: 'Excludes {{count}} leaf processes without effort',
   alertTypes: {
     delay: 'Overdue',
     overload: 'Overload',

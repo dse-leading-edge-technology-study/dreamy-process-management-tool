@@ -74,6 +74,8 @@ export interface Process extends NamedEntity {
   relationships?: ProcessRelation[]
   resourceAllocations?: ProcessResourceAllocation[]
   plannedApportionedEffort?: number | null
+  /** True when progress and status are aggregated from child processes. */
+  aggregated?: boolean
   keyPlans?: {
     id: string
     names: LocalizedName
@@ -882,6 +884,8 @@ export interface SummaryMetric {
   names: LocalizedName
   value: number | null
   unit: string | null
+  /** Number of leaf processes excluded from the value because effort is unset. */
+  missingCount?: number
 }
 export interface ProjectSummary {
   project: Project

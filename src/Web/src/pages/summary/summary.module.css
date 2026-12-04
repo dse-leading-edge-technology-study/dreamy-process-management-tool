@@ -22,6 +22,9 @@
   font-size: var(--font-sm);
   font-weight: 400;
 }
+.metrics .note {
+  display: block;
+}
 .warnings {
   display: grid;
   gap: 0.5rem;

@@ -298,6 +298,11 @@ export default function SummaryPage() {
                   {metric.value !== null && metric.unit && (
                     <small> {metric.unit}</small>
                   )}
+                  {Boolean(metric.missingCount) && (
+                    <small className={styles.note}>
+                      {t('missingEffort', { count: metric.missingCount })}
+                    </small>
+                  )}
                 </dd>
               </div>
             ))}

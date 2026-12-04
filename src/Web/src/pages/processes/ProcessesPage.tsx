@@ -86,6 +86,7 @@ import { ChangeDialog } from '../../features/processes/ChangeDialog'
 import { InlineProcessEdit } from '../../features/processes/InlineProcessEdit'
 import { ScheduleOverlay } from '../../features/processes/ScheduleOverlay'
 import { ApiFeedback } from '../../features/processes/ApiFeedback'
+import { AggregatedMark } from '../../features/processes/AggregatedMark'
 import styles from '../../features/processes/processes.module.css'
 
 const detailPanelInset = 24
@@ -761,17 +762,29 @@ export default function ProcessesPage() {
           switch (key) {
             case 'status':
               return (
-                <StatusBadge
-                  status={pendingIds.has(row.id) ? 'pending' : row.status}
-                  label={t(
-                    pendingIds.has(row.id)
-                      ? 'pending'
-                      : `statuses.${row.status}`,
+                <>
+                  <StatusBadge
+                    status={pendingIds.has(row.id) ? 'pending' : row.status}
+                    label={t(
+                      pendingIds.has(row.id)
+                        ? 'pending'
+                        : `statuses.${row.status}`,
+                    )}
+                  />
+                  {row.aggregated && !pendingIds.has(row.id) && (
+                    <AggregatedMark label={t('aggregated')} />
                   )}
-                />
+                </>
               )
             case 'progress':
-              return `${display.formatNumber(row.progress)}%`
+              return row.aggregated ? (
+                <>
+                  {`${display.formatNumber(row.progress)}%`}
+                  <AggregatedMark label={t('aggregated')} />
+                </>
+              ) : (
+                `${display.formatNumber(row.progress)}%`
+              )
             case 'effort':
               return row.effort == null
                 ? '—'

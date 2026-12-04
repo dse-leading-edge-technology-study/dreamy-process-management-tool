@@ -1,4 +1,4 @@
-import type { Wbs } from './types'
+import type { Process, Wbs } from './types'
 
 export function aggregateProgress(
   rows: { progress: number | null; effort: number | null }[],
@@ -37,6 +37,97 @@ export function aggregateProgress(
   )
     throw new Error('invalid-progress-policy')
   return Math[policy.rounding.mode](value * scale) / scale
+}
+
+type RollupRow = Pick<
+  Process,
+  'id' | 'parentId' | 'progress' | 'status' | 'effort' | 'deletedAt'
+>
+export interface ProcessRollup {
+  progress: number
+  status: Process['status']
+  effort: number | null
+}
+
+/**
+ * Aggregates parent process progress and status from their children.
+ * Children that are parents themselves contribute their aggregated values and
+ * the sum of their leaf efforts, so parent efforts are never double counted.
+ */
+export function rollupProcesses(
+  rows: RollupRow[],
+  policy: NonNullable<Wbs['progressAggregation']>,
+): Map<string, ProcessRollup> {
+  const live = rows.filter((row) => !row.deletedAt)
+  const children = new Map<string, RollupRow[]>()
+  for (const row of live)
+    if (row.parentId && row.parentId !== row.id)
+      children.set(row.parentId, [...(children.get(row.parentId) ?? []), row])
+  const result = new Map<string, ProcessRollup>()
+  const visiting = new Set<string>()
+  const visit = (row: RollupRow): ProcessRollup => {
+    const cached = result.get(row.id)
+    if (cached) return cached
+    const kids = children.get(row.id) ?? []
+    if (!kids.length || visiting.has(row.id))
+      return { progress: row.progress, status: row.status, effort: row.effort }
+    visiting.add(row.id)
+    const values = kids.map(visit)
+    visiting.delete(row.id)
+    const efforts = values.flatMap((value) =>
+      value.effort === null ? [] : [value.effort],
+    )
+    const progress =
+      aggregateProgress(values, policy, row.progress) ??
+      values.reduce((sum, value) => sum + value.progress, 0) / values.length
+    const statuses = values.map((value) => value.status)
+    const open = statuses.filter((status) => status !== 'completed')
+    const rollup: ProcessRollup = {
+      progress,
+      status: !open.length
+        ? 'completed'
+        : statuses.every((status) => status === 'not-started')
+          ? 'not-started'
+          : open.every((status) => status === 'blocked')
+            ? 'blocked'
+            : 'in-progress',
+      effort: efforts.length
+        ? efforts.reduce((sum, effort) => sum + effort, 0)
+        : null,
+    }
+    result.set(row.id, rollup)
+    return rollup
+  }
+  for (const row of live) visit(row)
+  return result
+}
+
+/**
+ * Sums planned and remaining effort over leaf processes only. Leaves without
+ * effort are either excluded and counted (`exclude`) or treated as 0 (`zero`).
+ */
+export function summarizeLeafEffort(
+  rows: Pick<
+    Process,
+    'id' | 'parentId' | 'progress' | 'effort' | 'deletedAt'
+  >[],
+  missingEffort: 'exclude' | 'zero',
+): { planned: number | null; remaining: number | null; missing: number } {
+  const live = rows.filter((row) => !row.deletedAt)
+  const parents = new Set(live.map((row) => row.parentId))
+  const leaves = live.filter((row) => !parents.has(row.id))
+  const known = leaves.filter((row) => row.effort !== null)
+  const missing = leaves.length - known.length
+  if (missingEffort === 'exclude' && missing && !known.length)
+    return { planned: null, remaining: null, missing }
+  return {
+    planned: known.reduce((sum, row) => sum + row.effort!, 0),
+    remaining: known.reduce(
+      (sum, row) => sum + row.effort! * (1 - row.progress / 100),
+      0,
+    ),
+    missing: missingEffort === 'exclude' ? missing : 0,
+  }
 }
 
 export function allocateEffort(
