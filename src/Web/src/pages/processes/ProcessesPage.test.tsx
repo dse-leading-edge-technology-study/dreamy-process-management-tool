@@ -837,6 +837,60 @@ describe('integrated process workspace', () => {
     ).not.toBeInTheDocument()
   })
 
+  describe('at tablet width', () => {
+    let matchMedia: typeof window.matchMedia
+    beforeEach(() => {
+      matchMedia = window.matchMedia
+      window.matchMedia = vi.fn((query: string) => ({
+        ...matchMedia(query),
+        matches: query === '(max-width: 1279px)',
+      }))
+    })
+    afterEach(() => {
+      window.matchMedia = matchMedia
+    })
+    it('defaults to status and planned end and keeps that default unsaved', async () => {
+      setup()
+      await screen.findByRole('columnheader', { name: 'Planned end' })
+      expect(screen.getByRole('columnheader', { name: 'Status' })).toBeVisible()
+      for (const name of ['Progress', 'Planned start'])
+        expect(
+          screen.queryByRole('columnheader', { name }),
+        ).not.toBeInTheDocument()
+      await userEvent.click(screen.getByRole('button', { name: 'Columns' }))
+      const dialog = within(screen.getByRole('dialog', { name: 'Columns' }))
+      await userEvent.click(dialog.getByRole('button', { name: 'Save' }))
+      await waitFor(async () =>
+        expect((await api.getPreferences()).columns).not.toHaveProperty(
+          'processes',
+        ),
+      )
+      await userEvent.click(dialog.getByRole('checkbox', { name: 'Progress' }))
+      await userEvent.click(dialog.getByRole('button', { name: 'Save' }))
+      await waitFor(async () =>
+        expect((await api.getPreferences()).columns.processes).toEqual([
+          'status',
+          'endDate',
+          'progress',
+        ]),
+      )
+    })
+    it('shows saved columns instead of the tablet default', async () => {
+      const preferences = await api.getPreferences()
+      await api.savePreferences({
+        ...preferences,
+        columns: { ...preferences.columns, processes: ['progress'] },
+      })
+      setup()
+      expect(
+        await screen.findByRole('columnheader', { name: 'Progress' }),
+      ).toBeVisible()
+      expect(
+        screen.queryByRole('columnheader', { name: 'Status' }),
+      ).not.toBeInTheDocument()
+    })
+  })
+
   it('starts the direct gantt entry at gantt and keeps all mode controls available', async () => {
     setup('/projects/project-1/gantt')
     expect(

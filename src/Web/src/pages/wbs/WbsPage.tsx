@@ -194,8 +194,9 @@ export default function WbsPage() {
         />
       )}
       {tasks.data && (
-        <Card>
+        <Card className={`${styles.pane} ${styles.tasks}`}>
           <DataTable
+            fill
             rowHeight={display.rowHeight}
             rows={rows}
             rowKey={(task) => task.id}
@@ -329,9 +330,10 @@ export default function WbsPage() {
         </Card>
       )}
       {project.data && (
-        <Card>
+        <Card className={styles.pane}>
           <Timeline
             {...timeline}
+            fill
             rowHeight={display.rowHeight}
             locale={display.locale}
             dateFormat={display.dateFormat}
@@ -347,7 +349,7 @@ export default function WbsPage() {
         </Card>
       )}
       {selected?.issueRecords && selected.issueRecords.length > 0 && (
-        <Card title={t('issues')}>
+        <Card className={styles.issues} title={t('issues')}>
           <DataTable
             rows={selected.issueRecords}
             rowKey={(record) => record.id}

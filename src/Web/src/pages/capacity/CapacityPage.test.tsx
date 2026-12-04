@@ -196,6 +196,47 @@ describe('CapacityPage', () => {
       }
     },
   )
+  it('keeps the calculation time when there are no resources to show', async () => {
+    const api = {
+      getCapacity: vi.fn().mockResolvedValue({
+        calculatedAt: '2026-11-26T00:00:00Z',
+        policy: { warningThreshold: 90, overloadThreshold: 100 },
+        items: [],
+      }),
+      get: vi.fn().mockResolvedValue({
+        id: 'project',
+        startDate: '2026-11-26',
+        endDate: '2026-11-28',
+      }),
+      getSession: vi.fn().mockResolvedValue({
+        authenticated: true,
+        user: { roles: ['employee'] },
+      }),
+      getPreferences: vi.fn().mockResolvedValue({ timeZone: 'Asia/Tokyo' }),
+      list: vi.fn().mockResolvedValue({ items: [] }),
+    } as unknown as WorkspaceApi
+    render(
+      <MemoryRouter initialEntries={['/projects/project/capacity']}>
+        <QueryClientProvider
+          client={
+            new QueryClient({ defaultOptions: { queries: { retry: false } } })
+          }
+        >
+          <ApiProvider api={api}>
+            <Routes>
+              <Route path="/projects/:id/capacity" element={<CapacityPage />} />
+            </Routes>
+          </ApiProvider>
+        </QueryClientProvider>
+      </MemoryRouter>,
+    )
+    expect(await screen.findByText(/集計日時/)).toHaveTextContent(
+      '2026-11-26 09:00',
+    )
+    expect(
+      screen.queryByText('マスの数値は負荷率（%）'),
+    ).not.toBeInTheDocument()
+  })
   it('shows rounded ratios without percent signs and details in an accessible tooltip', async () => {
     const api = {
       getCapacity: vi.fn().mockResolvedValue({

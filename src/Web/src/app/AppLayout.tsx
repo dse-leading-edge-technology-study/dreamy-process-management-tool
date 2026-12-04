@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type FocusEvent, type KeyboardEvent } from 'react'
 import { NavLink, Link, Outlet, useLocation, useParams } from 'react-router-dom'
 import {
   BriefcaseBusiness,
@@ -15,7 +15,7 @@ import {
 } from 'lucide-react'
 import { i18n, useTranslation } from '../shared/i18n'
 import { useSession, usePreferences, useEntity } from '../shared/api'
-import { useTheme } from '../shared/hooks'
+import { useMediaQuery, useTheme } from '../shared/hooks'
 import {
   ErrorState,
   IconButton,
@@ -39,6 +39,8 @@ const navigation = [
   { to: '/admin/integrations', key: 'integrations', icon: Plug },
   { to: '/settings', key: 'settings', icon: Settings },
 ]
+const menuButtonId = 'app-menu-button'
+const sidebarId = 'app-sidebar'
 const projectNavigation = [
   ['', 'overview'],
   ['/wbs', 'wbsPlanning'],
@@ -175,6 +177,37 @@ export function AppLayout({
       ? new URLSearchParams(location.search).get('projectId')
       : null)
   const [collapsed, setCollapsed] = useState(false)
+  // Below 1280px the menu stays an icon rail and opens over the content.
+  const tablet = useMediaQuery('(max-width: 1279px)')
+  const [overlayOpen, setOverlayOpen] = useState(false)
+  const [overlayContext, setOverlayContext] = useState({
+    tablet,
+    pathname: location.pathname,
+  })
+  if (
+    overlayContext.tablet !== tablet ||
+    overlayContext.pathname !== location.pathname
+  ) {
+    setOverlayContext({ tablet, pathname: location.pathname })
+    setOverlayOpen(false)
+  }
+  const menuOpen = tablet ? overlayOpen : !collapsed
+  const closeOverlayOnEscape = (event: KeyboardEvent) => {
+    if (event.key !== 'Escape' || event.defaultPrevented || !overlayOpen) return
+    event.preventDefault()
+    setOverlayOpen(false)
+    document.getElementById(menuButtonId)?.focus()
+  }
+  const closeOverlayOnFocusOut = (event: FocusEvent) => {
+    const next = event.relatedTarget
+    if (
+      next instanceof Node &&
+      (event.currentTarget.contains(next) ||
+        document.getElementById(menuButtonId)?.contains(next))
+    )
+      return
+    setOverlayOpen(false)
+  }
   const [projectActions, setProjectActions] = useState<HTMLDivElement | null>(
     null,
   )
@@ -185,7 +218,11 @@ export function AppLayout({
     location.pathname !== '/jobs' &&
     !/\/processes\/[^/]+/.test(location.pathname)
   return (
-    <div className={styles.shell} data-collapsed={collapsed}>
+    <div
+      className={styles.shell}
+      data-collapsed={!tablet && collapsed}
+      data-overlay={tablet && overlayOpen}
+    >
       <a href="#main-content" className={styles.skip}>
         {t('skip')}
       </a>
@@ -193,10 +230,16 @@ export function AppLayout({
         <div className={styles.brand}>
           <IconButton
             variant="ghost"
+            id={menuButtonId}
             label={t('menu')}
-            onClick={() => setCollapsed(!collapsed)}
+            aria-expanded={menuOpen}
+            aria-controls={sidebarId}
+            onKeyDown={closeOverlayOnEscape}
+            onClick={() =>
+              tablet ? setOverlayOpen(!overlayOpen) : setCollapsed(!collapsed)
+            }
           >
-            {collapsed ? <Menu size={18} /> : <PanelLeftClose size={18} />}
+            {menuOpen ? <PanelLeftClose size={18} /> : <Menu size={18} />}
           </IconButton>
           <span className={styles.brandMark} aria-hidden="true">
             P
@@ -223,7 +266,13 @@ export function AppLayout({
           <span>{accountLabel ?? t('account')}</span>
         </div>
       </header>
-      <aside className={styles.sidebar} aria-label={t('navigation')}>
+      <aside
+        id={sidebarId}
+        className={styles.sidebar}
+        aria-label={t('navigation')}
+        onKeyDown={closeOverlayOnEscape}
+        onBlur={tablet && overlayOpen ? closeOverlayOnFocusOut : undefined}
+      >
         <nav>
           {navigation.map(({ to, key, icon: Icon }) => (
             <NavLink
@@ -236,6 +285,7 @@ export function AppLayout({
               aria-label={t(key)}
               title={t(key)}
               end={to === '/admin'}
+              onClick={() => setOverlayOpen(false)}
               className={({ isActive }) =>
                 `${styles.navLink} ${isActive ? styles.active : ''}`
               }
@@ -246,6 +296,13 @@ export function AppLayout({
           ))}
         </nav>
       </aside>
+      {tablet && overlayOpen && (
+        <div
+          className={styles.backdrop}
+          aria-hidden="true"
+          onClick={() => setOverlayOpen(false)}
+        />
+      )}
       <div className={styles.workspace}>
         {projectId && (
           <ProjectNavigation

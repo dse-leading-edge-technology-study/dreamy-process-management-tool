@@ -1,5 +1,29 @@
+/* The page fits the viewport; the task table and Gantt chart scroll inside. */
 .page {
-  display: grid;
-  gap: var(--density-page-gap, 20px);
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: var(--density-main-gap, 12px);
   min-width: 0;
+  min-height: 0;
+}
+/* Issues wrap their free text and take at most 22% of the height so the task table keeps its rows. */
+.issues {
+  flex: 0 1 auto;
+  max-height: 22%;
+  min-height: 0;
+  overflow: auto;
+}
+.pane {
+  display: flex;
+  flex: 2 1 0;
+  flex-direction: column;
+  min-height: 160px;
+}
+/* The task table gets the larger share; the Gantt chart repeats its rows. */
+.tasks {
+  flex-grow: 3;
+}
+.page:has(.issues) .tasks {
+  flex-grow: 6;
 }

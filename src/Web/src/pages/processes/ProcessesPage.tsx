@@ -106,6 +106,8 @@ const minGanttPaneWidth = 320
 const paneSplitterWidth = 12
 // Matches the breakpoint where processes.module.css stacks the panes.
 const narrowPanesQuery = '(max-width: 760px)'
+// Below 1280px the default columns fit the tablet width without horizontal scroll.
+const tabletColumnsQuery = '(max-width: 1279px)'
 // The grid's minmax() minimums win over the ratio on narrow containers, so the reachable range depends on the width.
 function listPaneRange(width: number) {
   const available = width - paneSplitterWidth
@@ -212,15 +214,18 @@ export default function ProcessesPage() {
     return initial
   })
   const [settingsOverride, setSettingsOverride] = useState<DisplaySettings>()
+  const tabletColumns = useMediaQuery(tabletColumnsQuery)
+  const defaultColumns = useMemo(
+    () =>
+      tabletColumns
+        ? ['status', 'endDate']
+        : ['status', 'progress', 'startDate', 'endDate'],
+    [tabletColumns],
+  )
   const settings = useMemo<DisplaySettings>(
     () =>
       settingsOverride ?? {
-        columns: preferences.data?.columns.processes ?? [
-          'status',
-          'progress',
-          'startDate',
-          'endDate',
-        ],
+        columns: preferences.data?.columns.processes ?? defaultColumns,
         columnWidths: {},
         timeline: preferences.data?.timeline,
         groupBy: '',
@@ -228,7 +233,12 @@ export default function ProcessesPage() {
         sorts: [],
         expandedIds: [],
       },
-    [settingsOverride, preferences.data?.columns, preferences.data?.timeline],
+    [
+      settingsOverride,
+      preferences.data?.columns,
+      preferences.data?.timeline,
+      defaultColumns,
+    ],
   )
   function setSettings(update: SetStateAction<DisplaySettings>) {
     setSettingsOverride((current) =>
@@ -1835,16 +1845,20 @@ export default function ProcessesPage() {
               </Button>
               <Button
                 pending={savePreferences.isPending}
-                onClick={() =>
-                  preferences.data &&
+                onClick={() => {
+                  if (!preferences.data) return
+                  const { processes: saved, ...others } =
+                    preferences.data.columns
+                  // An unchanged width-dependent default stays unsaved so it never leaks to another width.
+                  const keepDefault =
+                    !saved && settings.columns.join() === defaultColumns.join()
                   savePreferences.mutate({
                     ...preferences.data,
-                    columns: {
-                      ...preferences.data.columns,
-                      processes: settings.columns,
-                    },
+                    columns: keepDefault
+                      ? others
+                      : { ...others, processes: settings.columns },
                   })
-                }
+                }}
               >
                 {t('save')}
               </Button>
