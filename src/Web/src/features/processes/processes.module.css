@@ -355,3 +355,13 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+.aggregatedMark {
+  margin-inline-start: 0.25rem;
+  color: var(--color-text-muted);
+  font-size: var(--font-sm);
+}
+.aggregatedHint {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-sm);
+}

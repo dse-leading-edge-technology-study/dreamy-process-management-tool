@@ -1,3 +1,4 @@
+import { processProgressText } from '../../features/processes/progressText'
 import {
   useCallback,
   useEffect,
@@ -75,6 +76,7 @@ import {
   readSearchFilters,
   resolveBarColor,
   isBaselineCondition,
+  summarizeGroup,
 } from '../../features/processes/workspace'
 import type { WorkspaceMode } from '../../features/processes/workspace'
 import { SearchDrawer } from '../../features/processes/SearchDrawer'
@@ -90,6 +92,7 @@ import { ChangeDialog } from '../../features/processes/ChangeDialog'
 import { InlineProcessEdit } from '../../features/processes/InlineProcessEdit'
 import { ScheduleOverlay } from '../../features/processes/ScheduleOverlay'
 import { ApiFeedback } from '../../features/processes/ApiFeedback'
+import { AggregatedMark } from '../../features/processes/AggregatedMark'
 import styles from '../../features/processes/processes.module.css'
 
 const detailPanelInset = 24
@@ -812,17 +815,27 @@ export default function ProcessesPage() {
           switch (key) {
             case 'status':
               return (
-                <StatusBadge
-                  status={pendingIds.has(row.id) ? 'pending' : row.status}
-                  label={t(
-                    pendingIds.has(row.id)
-                      ? 'pending'
-                      : `statuses.${row.status}`,
+                <>
+                  <StatusBadge
+                    status={pendingIds.has(row.id) ? 'pending' : row.status}
+                    label={t(
+                      pendingIds.has(row.id)
+                        ? 'pending'
+                        : `statuses.${row.status}`,
+                    )}
+                  />
+                  {row.aggregated && !pendingIds.has(row.id) && (
+                    <AggregatedMark label={t('aggregated')} />
                   )}
-                />
+                </>
               )
             case 'progress':
-              return `${display.formatNumber(row.progress)}%`
+              return (
+                <>
+                  {processProgressText(row, display)}
+                  {row.aggregated && <AggregatedMark label={t('aggregated')} />}
+                </>
+              )
             case 'effort':
               return row.effort == null
                 ? '—'
@@ -947,12 +960,12 @@ export default function ProcessesPage() {
     })
     return {
       id: row.id,
-      label: `${row.code} ${row.name} · ${display.formatNumber(row.progress)}%${row.effort == null ? '' : ` · ${display.formatNumber(row.effort)} ${row.unit}`}${row.plannedApportionedEffort == null ? '' : ` · ${t('plannedApportionedEffort')}: ${display.formatNumber(row.plannedApportionedEffort)} ${row.unit}`}`,
+      label: `${row.code} ${row.name} · ${processProgressText(row, display)}${row.effort == null ? '' : ` · ${display.formatNumber(row.effort)} ${row.unit}`}${row.plannedApportionedEffort == null ? '' : ` · ${t('plannedApportionedEffort')}: ${display.formatNumber(row.plannedApportionedEffort)} ${row.unit}`}`,
       barLabel: row.name,
       labelValues: {
         code: row.code,
         name: row.name,
-        progress: `${display.formatNumber(row.progress)}%`,
+        progress: processProgressText(row, display),
         assignees:
           row.assigneeIds
             .map((id) => {
@@ -972,7 +985,7 @@ export default function ProcessesPage() {
       end: row.endDate || null,
       status: pendingIds.has(row.id) ? 'pending' : row.status,
       color,
-      progress: row.progress,
+      progress: row.progressUnset ? undefined : row.progress,
       disabled:
         cross ||
         !canEdit ||
@@ -1018,6 +1031,28 @@ export default function ProcessesPage() {
               : row.assigneeIds.join(', '),
         )
       : undefined
+  const groupAggregate = (groupRows: Process[]) => {
+    if (settings.aggregate === 'count')
+      return ` · ${display.formatNumber(groupRows.length)}`
+    const summary = summarizeGroup(groupRows)
+    if (settings.aggregate === 'progress')
+      return ` · ${processProgressText(
+        {
+          progress: summary.progress ?? 0,
+          progressUnset: summary.progress === null,
+        },
+        display,
+      )}`
+    if (settings.aggregate === 'effort')
+      return summary.effort.size
+        ? [...summary.effort]
+            .map(
+              ([unit, effort]) => ` · ${display.formatNumber(effort)} ${unit}`,
+            )
+            .join('')
+        : ' · —'
+    return ''
+  }
   // Side by side (unless stacked on narrow screens), the list already shows each row, so the Gantt shows bars only and both panes share one row grid.
   const alignedPanes =
     state.mode === 'horizontal' && !cross && !groupedRows && !narrowPanes
@@ -1464,6 +1499,11 @@ export default function ProcessesPage() {
           />
         )}
       </div>
+      {!collection.error && rows.some((row) => row.aggregated) && (
+        <p className={styles.aggregatedHint}>
+          <span aria-hidden="true">Σ</span> {t('aggregatedLegend')}
+        </p>
+      )}
       {collection.error ? (
         <ApiFeedback
           error={collection.error}
@@ -1536,17 +1576,7 @@ export default function ProcessesPage() {
                                       }),
                                   )
                                   .join(', ')}
-                        {settings.aggregate === 'count' &&
-                          ` · ${display.formatNumber(groupRows.length)}`}
-                        {settings.aggregate === 'progress' &&
-                          ` · ${display.formatNumber(groupRows.reduce((sum, row) => sum + row.progress, 0) / groupRows.length)}%`}
-                        {settings.aggregate === 'effort' &&
-                          [...groupProcesses(groupRows, (row) => row.unit)]
-                            .map(
-                              ([unit, rows]) =>
-                                ` · ${display.formatNumber(rows.reduce((sum, row) => sum + (row.effort ?? 0), 0))} ${unit}`,
-                            )
-                            .join('')}
+                        {groupAggregate(groupRows)}
                       </div>
                       {table(groupRows)}
                     </div>

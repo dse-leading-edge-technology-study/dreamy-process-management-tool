@@ -1,3 +1,4 @@
+import { processProgressText } from '../../features/processes/progressText'
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
@@ -156,7 +157,7 @@ export function MyProcesses({ projects, userId, locale }: Props) {
             key: 'progress',
             label: t('progress'),
             kind: 'number',
-            render: (process) => `${process.progress}%`,
+            render: (process) => processProgressText(process, display),
           },
           {
             key: 'warnings',
@@ -181,9 +182,11 @@ export function MyProcesses({ projects, userId, locale }: Props) {
         rowKey={(process) => process.id}
         onRowClick={(process) => {
           if (save.isPending) return
-          setProgress(String(process.progress))
+          // Unset aggregated progress starts empty instead of the stored value.
+          const initial = process.progressUnset ? '' : String(process.progress)
+          setProgress(initial)
           setFailed(false)
-          setSnapshot({ process, baseline: String(process.progress) })
+          setSnapshot({ process, baseline: initial })
         }}
       />
       <Dialog
@@ -244,7 +247,11 @@ export function MyProcesses({ projects, userId, locale }: Props) {
           value={progress}
           disabled={!canEdit || save.isPending}
           onChange={setProgress}
-          error={progress !== '' && !valid ? t('progressInvalid') : undefined}
+          error={
+            canEdit && progress !== '' && !valid
+              ? t('progressInvalid')
+              : undefined
+          }
         />
         {failed && <p role="alert">{t('saveFailed')}</p>}
       </Dialog>
