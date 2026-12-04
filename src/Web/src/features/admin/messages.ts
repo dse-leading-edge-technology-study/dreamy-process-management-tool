@@ -196,6 +196,11 @@ export const ja = {
   validTo: '有効終了日',
   excelImportable: 'Excel 取込可能',
   excelExportable: 'Excel 出力可能',
+  attributeTarget: '対象',
+  attributeTargets: { process: '工程', project: '{{project}}' },
+  copyToProcess: '工程を作成したときに{{project}}の値をコピーする',
+  copyToProcessHint:
+    '同じキー・型の工程属性があるときにコピーします。コピー後の値は工程側で変更でき、{{project}}の値を変えても工程には反映されません。',
   inputDefinitions: '生成入力定義',
   options: {
     text: '文字列',
@@ -480,6 +485,11 @@ export const en = {
   validTo: 'Valid to',
   excelImportable: 'Excel importable',
   excelExportable: 'Excel exportable',
+  attributeTarget: 'Target',
+  attributeTargets: { process: 'Process', project: '{{Project}}' },
+  copyToProcess: 'Copy the {{project}} value when a process is created',
+  copyToProcessHint:
+    'Copied only when a process attribute with the same key and type exists. The copied value can be changed on the process, and later {{project}} changes are not applied to it.',
   inputDefinitions: 'Generation input definitions',
   options: {
     text: 'Text',

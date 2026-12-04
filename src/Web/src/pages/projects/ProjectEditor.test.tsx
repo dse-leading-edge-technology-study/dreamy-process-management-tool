@@ -108,4 +108,35 @@ describe('project basic information validation and concurrency', () => {
     expect(closed).toHaveBeenCalledOnce()
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
   })
+  it('edits published project attributes and keeps other stored attributes', async () => {
+    const { api, project } = await client()
+    const metadata = await api.getProjectMetadata(project.id)
+    vi.spyOn(api, 'getProjectMetadata').mockResolvedValue({
+      ...metadata,
+      attributes: [
+        {
+          id: 'machineModel',
+          names: { ja: '機種', en: 'Model' },
+          type: 'text',
+          required: true,
+          editable: true,
+          searchable: true,
+          defaultValue: null,
+          target: 'project',
+        },
+      ],
+    })
+    const closed = setup(api, project)
+    const model = await screen.findByRole('textbox', { name: '機種' })
+    fireEvent.submit((model as HTMLInputElement).form!)
+    expect(screen.getByText('入力してください')).toBeVisible()
+    expect(closed).not.toHaveBeenCalled()
+    await userEvent.type(model, 'MX-200')
+    await userEvent.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() => expect(closed).toHaveBeenCalledOnce())
+    expect((await api.get('projects', project.id)).attributes).toEqual({
+      ...project.attributes,
+      machineModel: 'MX-200',
+    })
+  })
 })

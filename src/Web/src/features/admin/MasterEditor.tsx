@@ -225,7 +225,9 @@ export function MasterEditor({
       [definitions, inputDefinitions].some(
         (fields) =>
           fields.some((field) => !field.id.trim() || !field.names.ja.trim()) ||
-          new Set(fields.map((field) => field.id)).size !== fields.length,
+          new Set(
+            fields.map((field) => `${field.target ?? 'process'}:${field.id}`),
+          ).size !== fields.length,
       )
     ) {
       setError(new Error(t('required')))
@@ -496,6 +498,7 @@ export function MasterEditor({
             definition.kind === 'attribute') && (
             <AttributeDefinitions
               definitions={definitions}
+              targetSelectable={definition.kind === 'attribute'}
               disabled={locked}
               disabledReason={lockedReason}
               onChange={(value) => {

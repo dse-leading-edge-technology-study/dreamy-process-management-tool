@@ -5,7 +5,12 @@ import { masterDefinitions } from './catalog'
 import { WorkspaceDatabase } from './database'
 import Dexie from 'dexie'
 import { defaultPreferences, resourceNames, seedData } from './seed'
-import type { AttributeValue, CreateInput, MasterDefinition } from './types'
+import type {
+  AttributeValue,
+  CreateInput,
+  FieldDefinition,
+  MasterDefinition,
+} from './types'
 
 const clients: ReturnType<typeof createStubApi>[] = []
 function client(name = crypto.randomUUID()) {
@@ -2161,5 +2166,124 @@ describe('persistent workspace adapter', () => {
     expect(await api.downloadJob('job-1')).toMatchObject({
       contentEncoding: 'utf8',
     })
+  })
+})
+
+describe('project custom attributes', () => {
+  async function publishAttributes(
+    api: ReturnType<typeof client>,
+    definitions: FieldDefinition[],
+  ) {
+    const master = (await api.list('masters', { limit: 1000 })).items.find(
+      (item) => item.kind === 'attribute',
+    )!
+    const draft = await api.update('masters', master.id, {
+      version: master.version,
+      definitions: [...(master.definitions ?? []), ...definitions],
+    })
+    const trial = await api.trialMaster(master.id, draft.version, {})
+    const change = await api.requestMasterPublication({
+      masterId: master.id,
+      version: draft.version,
+      trialId: trial.id,
+      reason: 'Project attributes',
+      idempotencyKey: crypto.randomUUID(),
+    })
+    await api.decideChange({
+      changeId: change.id,
+      version: change.version,
+      decision: 'approve',
+      reason: 'Approved configuration',
+    })
+  }
+  const attribute = (
+    id: string,
+    target: FieldDefinition['target'],
+    extra: Partial<FieldDefinition> = {},
+  ): FieldDefinition => ({
+    id,
+    names: { ja: id, en: id },
+    type: 'text',
+    required: false,
+    editable: true,
+    searchable: true,
+    defaultValue: null,
+    target,
+    ...extra,
+  })
+  it('separates project and process attributes and validates project values', async () => {
+    const api = client()
+    await publishAttributes(api, [
+      attribute('model', 'project', { required: true, defaultValue: 'A1' }),
+    ])
+    const projectMetadata = await api.getProjectMetadata()
+    expect(projectMetadata.attributes?.map((item) => item.id)).toEqual([
+      'model',
+    ])
+    expect(projectMetadata.defaults.attributes).toEqual({ model: 'A1' })
+    expect(
+      (await api.getProcessMetadata('project-1')).attributes.map(
+        (item) => item.id,
+      ),
+    ).not.toContain('model')
+    const project = await api.get('projects', 'project-1')
+    await expect(
+      api.update('projects', project.id, {
+        version: project.version,
+        attributes: { ...project.attributes, model: null },
+      }),
+    ).rejects.toMatchObject({
+      problem: { errors: { 'attributes.model': ['required'] } },
+    })
+    const saved = await api.update('projects', project.id, {
+      version: project.version,
+      attributes: { ...project.attributes, model: 'B2' },
+    })
+    expect(saved.attributes.model).toBe('B2')
+    expect(
+      (await api.list('projects', { search: 'b2' })).items.map(
+        (item) => item.id,
+      ),
+    ).toEqual(['project-1'])
+  })
+  it('copies project values into new processes only when configured', async () => {
+    const api = client()
+    await publishAttributes(api, [
+      attribute('model', 'project'),
+      attribute('model', 'process'),
+      attribute('plant', 'project', { copyToProcess: false }),
+      attribute('plant', 'process'),
+    ])
+    const project = await api.get('projects', 'project-1')
+    await api.update('projects', project.id, {
+      version: project.version,
+      attributes: { ...project.attributes, model: 'M-1', plant: 'P-1' },
+    })
+    const template = (await api.list('processes', { projectId: project.id }))
+      .items[0]
+    const input = Object.fromEntries(
+      Object.entries(template).filter(
+        ([key]) => !['id', 'version', 'updatedAt'].includes(key),
+      ),
+    ) as Omit<typeof template, 'id' | 'version' | 'updatedAt'>
+    const created = await api.create('processes', {
+      ...input,
+      code: 'COPY-1',
+      wbsId: null,
+      parentId: null,
+      dependencies: [],
+      generationKey: null,
+      attributes: {},
+    })
+    expect(created.attributes).toMatchObject({ model: 'M-1' })
+    expect(created.attributes.plant).toBeUndefined()
+    const current = await api.get('projects', project.id)
+    await api.update('projects', project.id, {
+      version: current.version,
+      attributes: { ...current.attributes, model: 'M-2' },
+    })
+    expect((await api.get('processes', created.id)).attributes.model).toBe(
+      'M-1',
+    )
   })
 })

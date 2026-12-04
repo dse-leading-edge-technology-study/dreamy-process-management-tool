@@ -2,6 +2,7 @@ import type {
   Alert,
   AttributeValue,
   ChangeDiff,
+  FieldDefinition,
   Locale,
   Process,
   Project,
@@ -25,6 +26,8 @@ export interface SummaryExportData {
   plannedEffort?: number | null
   actualEffort?: number | null
   remainingEffort?: number | null
+  // Project custom attributes to include after the basic project fields.
+  attributes?: readonly FieldDefinition[]
 }
 export interface ExportFile {
   blob: Blob
@@ -387,6 +390,20 @@ export async function exportSummary(
     { field: 'id', value: project.id },
     { field: 'period', value: `${project.startDate} — ${project.endDate}` },
     { field: 'progress', value: project.progress },
+    ...(summary.attributes ?? []).map((definition) => {
+      const value = project.attributes?.[definition.id] ?? null
+      const option =
+        definition.type === 'select'
+          ? definition.options?.find((option) => option.code === value)
+          : undefined
+      return {
+        field: `attributes.${definition.id}`,
+        name: definition.names[options.locale] || definition.names.ja,
+        value: option
+          ? option.names[options.locale] || option.names.ja
+          : scalar(value),
+      }
+    }),
     {
       field: 'completed',
       value: summary.processes.filter((row) => row.status === 'completed')
@@ -420,7 +437,7 @@ export async function exportSummary(
       ['field', 'name', 'value'],
       entries.map((row) => ({
         ...row,
-        name: label(String(row.field), options.locale),
+        name: row.name ?? label(String(row.field), options.locale),
       })),
       options,
     )
@@ -428,7 +445,7 @@ export async function exportSummary(
     project.names[options.locale] || project.name,
     entries.map(
       (row) =>
-        `${label(String(row.field), options.locale)}: ${row.value ?? '—'}`,
+        `${row.name ?? label(String(row.field), options.locale)}: ${row.value ?? '—'}`,
     ),
     options,
   )

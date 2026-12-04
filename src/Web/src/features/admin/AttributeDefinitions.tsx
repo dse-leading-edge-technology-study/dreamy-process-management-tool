@@ -8,6 +8,7 @@ import {
   SelectField,
   Toolbar,
 } from '../../shared/ui'
+import styles from './admin.module.css'
 
 export function AttributeDefinitions({
   definitions,
@@ -15,12 +16,15 @@ export function AttributeDefinitions({
   disabled,
   disabledReason,
   title,
+  targetSelectable = false,
 }: {
   definitions: FieldDefinition[]
   onChange: (value: FieldDefinition[]) => void
   disabled: boolean
   disabledReason?: string
   title?: string
+  // Attribute masters choose whether each attribute belongs to projects or processes.
+  targetSelectable?: boolean
 }) {
   const { t } = useTranslation('admin')
   const unavailable = disabledReason ?? t('common:disabledReasons.permission')
@@ -98,6 +102,24 @@ export function AttributeDefinitions({
               {t('removeField')}
             </Button>
           </Toolbar>
+          {targetSelectable && (
+            <SelectField
+              native
+              label={t('attributeTarget')}
+              value={definition.target ?? 'process'}
+              options={(['process', 'project'] as const).map((value) => ({
+                value,
+                label: t(`attributeTargets.${value}`),
+              }))}
+              onChange={(target) =>
+                update(index, {
+                  target: target as NonNullable<FieldDefinition['target']>,
+                  copyToProcess: target === 'project' ? true : undefined,
+                })
+              }
+              required
+            />
+          )}
           <Field
             label={t('fieldKey')}
             value={definition.id}
@@ -288,6 +310,19 @@ export function AttributeDefinitions({
             checked={definition.searchable}
             onChange={(searchable) => update(index, { searchable })}
           />
+          {targetSelectable && definition.target === 'project' && (
+            <div>
+              <CheckboxField
+                label={t('copyToProcess')}
+                checked={definition.copyToProcess !== false}
+                aria-describedby={`copy-to-process-${index}`}
+                onChange={(copyToProcess) => update(index, { copyToProcess })}
+              />
+              <p id={`copy-to-process-${index}`} className={styles.hint}>
+                {t('copyToProcessHint')}
+              </p>
+            </div>
+          )}
           <SelectField
             native
             label={t('fieldActive')}

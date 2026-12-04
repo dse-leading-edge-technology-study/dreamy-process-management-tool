@@ -1,5 +1,12 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -373,5 +380,51 @@ describe('project list controls', () => {
         name: `${project.names.ja}を選択`,
       }),
     ).toBeVisible()
+  })
+  it('shows and filters published project attributes', async () => {
+    const api = createStubApi({ databaseName: crypto.randomUUID() })
+    const metadata = await api.getProjectMetadata()
+    vi.spyOn(api, 'getProjectMetadata').mockResolvedValue({
+      ...metadata,
+      attributes: [
+        {
+          id: 'machineModel',
+          names: { ja: '機種', en: 'Model' },
+          type: 'select',
+          required: false,
+          editable: true,
+          searchable: true,
+          defaultValue: null,
+          target: 'project',
+          options: [
+            { code: 'mx', names: { ja: 'MX 型', en: 'MX' } },
+            { code: 'lx', names: { ja: 'LX 型', en: 'LX' } },
+          ],
+        },
+      ],
+    })
+    const [first, second] = await Promise.all(
+      ['project-1', 'project-2'].map((id) => api.get('projects', id)),
+    )
+    for (const [project, model] of [
+      [first, 'mx'],
+      [second, 'lx'],
+    ] as const)
+      await api.update('projects', project.id, {
+        version: project.version,
+        attributes: { ...project.attributes, machineModel: model },
+      })
+    setup('/projects', api)
+    await screen.findByRole('link', { name: first.names.ja })
+    expect(
+      await screen.findByRole('columnheader', { name: /機種/ }),
+    ).toBeVisible()
+    expect(screen.getByRole('cell', { name: 'MX 型' })).toBeVisible()
+    const filters = screen.getByRole('group', { name: '案件属性で絞り込み' })
+    await userEvent.selectOptions(within(filters).getByLabelText('機種'), 'lx')
+    expect(
+      screen.queryByRole('link', { name: first.names.ja }),
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: second.names.ja })).toBeVisible()
   })
 })

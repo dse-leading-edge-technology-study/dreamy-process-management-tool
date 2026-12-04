@@ -36,3 +36,8 @@
   display: grid;
   gap: 1rem;
 }
+.hint {
+  margin: var(--space-1) 0 0;
+  color: var(--muted);
+  font-size: var(--font-sm);
+}
