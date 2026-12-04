@@ -187,7 +187,7 @@ export interface PreferenceSaveRequest {
 }
 interface PreferenceSaveSlot {
   queued?: PreferenceSaveRequest
-  running: boolean
+  running?: PreferenceSaveRequest
   error?: unknown
   // The request whose save failed, kept so a retry still works after the
   // screen that made it has closed and opened again.
@@ -199,7 +199,7 @@ interface PreferenceSaveQueue {
   save?: (input: Preferences) => Promise<Preferences>
   scheduled: boolean
 }
-const idleSlot: PreferenceSaveSlot = { running: false }
+const idleSlot: PreferenceSaveSlot = {}
 // One queue per QueryClient (not per screen), so a choice waiting for an
 // earlier save is still saved after the screen that made it has closed.
 const preferenceSaveQueues = new WeakMap<QueryClient, PreferenceSaveQueue>()
@@ -241,7 +241,14 @@ function flushPreferenceSaves(client: QueryClient) {
   for (const [id, slot] of queue.slots) {
     const request = slot.queued
     if (!request) continue
-    updateSlot(queue, id, { queued: undefined, running: true })
+    // A newer choice supersedes an earlier failure, so a retry never sends
+    // the older choice over it.
+    updateSlot(queue, id, {
+      queued: undefined,
+      running: request,
+      error: undefined,
+      failed: undefined,
+    })
     new MutationObserver<Preferences, unknown, Preferences>(client, {
       mutationKey: savePreferencesKey,
       mutationFn: queue.save,
@@ -253,14 +260,25 @@ function flushPreferenceSaves(client: QueryClient) {
       .mutate(request.build(latest))
       .then(
         () => {
-          updateSlot(queue, id, { running: false })
+          if (queue.slots.get(id)?.running === request)
+            updateSlot(queue, id, { running: undefined })
           request.onSuccess?.()
         },
         (error: unknown) => {
           // Another tab saved first: load its version so a retry builds on it.
           if (error instanceof ApiError && error.problem.status === 412)
             void invalidateFresh(client, { queryKey: ['preferences'] })
-          updateSlot(queue, id, { running: false, error, failed: request })
+          // A newer choice is waiting or already being saved; it replaces this
+          // one, so this failure is not shown or retried.
+          const current = queue.slots.get(id)
+          if (current?.running === request)
+            updateSlot(
+              queue,
+              id,
+              current.queued
+                ? { running: undefined }
+                : { running: undefined, error, failed: request },
+            )
           request.onError?.()
         },
       )
@@ -298,7 +316,7 @@ export function usePreferenceSaveQueue(id: string) {
   }
   return {
     // This queue has a save waiting or running.
-    saving: Boolean(slot.queued) || slot.running,
+    saving: Boolean(slot.queued ?? slot.running),
     error: slot.error,
     run,
     // Sends the failed request again, built from the latest preferences.

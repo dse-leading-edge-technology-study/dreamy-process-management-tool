@@ -486,6 +486,51 @@ describe('project list controls', () => {
     expect(saved.columns.projects).not.toContain('customer')
     expect(saved.density).toBe('compact')
   })
+  it('drops a failed choice once a newer choice is saved', async () => {
+    const { api } = setup()
+    const project = await api.get('projects', 'project-1')
+    await screen.findByRole('checkbox', { name: `${project.names.ja}を選択` })
+    const save = api.savePreferences.bind(api)
+    let fail!: () => void
+    vi.spyOn(api, 'savePreferences')
+      .mockImplementationOnce(
+        () =>
+          new Promise((_, reject) => {
+            fail = () => reject(new Error('offline'))
+          }),
+      )
+      .mockImplementation(save)
+    await userEvent.click(screen.getByRole('button', { name: '表示列' }))
+    const customer = screen.getByRole('menuitemcheckbox', { name: '顧客' })
+    await waitFor(() => expect(customer).not.toHaveAttribute('aria-disabled'))
+    await userEvent.click(customer)
+    await userEvent.click(
+      screen.getByRole('menuitemcheckbox', { name: '状態' }),
+    )
+    fail()
+    await waitFor(() => expect(api.savePreferences).toHaveBeenCalledTimes(2))
+    await waitFor(async () =>
+      expect((await api.getPreferences()).columns.projects).toBeDefined(),
+    )
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('columnheader', { name: '状態' }),
+      ).not.toBeInTheDocument(),
+    )
+    expect(
+      screen.queryByRole('heading', { name: 'データを取得できませんでした' }),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('columnheader', { name: '顧客' }),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: '再試行' }),
+    ).not.toBeInTheDocument()
+    const saved = (await api.getPreferences()).columns.projects
+    expect(saved).not.toContain('customer')
+    expect(saved).not.toContain('status')
+    expect(api.savePreferences).toHaveBeenCalledTimes(2)
+  })
   it('retries a failed column choice after leaving and returning to the list', async () => {
     const { api, reopen } = setup()
     const project = await api.get('projects', 'project-1')
