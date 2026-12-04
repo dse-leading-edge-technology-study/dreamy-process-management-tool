@@ -22,6 +22,9 @@
   font-size: var(--font-sm);
   font-weight: 400;
 }
+.metrics .note {
+  display: block;
+}
 .sections {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
