@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiProvider } from '../../shared/api'
+import { tabClassName } from '../../shared/ui'
 import { createStubApi } from '../../shared/api/stub'
 import MyWorkPage from './MyWorkPage'
 import { i18n, registerNamespace } from '../../shared/i18n'
@@ -97,6 +98,9 @@ describe('my work tabs and access', () => {
       'aria-selected',
       'true',
     )
+    // Screen-switching tabs share the project navigation's tab style (#68).
+    for (const tab of screen.getAllByRole('tab'))
+      expect(tab).toHaveClass(tabClassName)
     expect(screen.getByRole('columnheader', { name: '更新日時' })).toBeVisible()
     const draft = (await api.list('activities')).items.find(
       (activity) => activity.kind === 'draft',
@@ -203,7 +207,16 @@ describe('my work tabs and access', () => {
       await screen.findByRole('columnheader', { name: '予定完了日' }),
     ).toBeVisible()
     expect(screen.getAllByRole('row')).toHaveLength(mine.length + 1)
-    await userEvent.click(screen.getByRole('button', { name: '遅れ' }))
+    const filters = screen.getByRole('group', { name: '絞り込み' })
+    for (const button of within(filters).getAllByRole('button'))
+      expect(button).not.toHaveClass(tabClassName)
+    await userEvent.click(within(filters).getByRole('button', { name: '遅れ' }))
+    expect(
+      within(filters).getByRole('button', { name: '遅れ' }),
+    ).toHaveAttribute('aria-pressed', 'true')
+    expect(
+      within(filters).getByRole('button', { name: '未完了すべて' }),
+    ).toHaveAttribute('aria-pressed', 'false')
     expect(screen.getAllByText('遅れ').length).toBeGreaterThan(1)
     await userEvent.click(screen.getByRole('button', { name: target.names.ja }))
     const input = await screen.findByLabelText('進捗率（%）')
