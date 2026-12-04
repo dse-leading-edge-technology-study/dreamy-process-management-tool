@@ -10,6 +10,7 @@ import {
   type Master,
   type MasterDefinition,
   type MasterTrial,
+  invalidateFresh,
 } from '../../shared/api'
 import { useTranslation } from '../../shared/i18n'
 import {
@@ -146,7 +147,7 @@ export function MasterEditor({
       ),
     },
   })
-  const invalidate = () => client.invalidateQueries({ queryKey: ['workspace'] })
+  const invalidate = () => invalidateFresh(client, { queryKey: ['workspace'] })
   const runTrial = useMutation({
     mutationFn: async () => {
       if (!editable) throw new Error(t('unauthorized'))

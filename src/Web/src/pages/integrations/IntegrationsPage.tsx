@@ -6,6 +6,7 @@ import {
   useDelete,
   useSession,
   type Integration,
+  invalidateFresh,
 } from '../../shared/api'
 import { useTranslation } from '../../shared/i18n'
 import {
@@ -43,7 +44,7 @@ export default function IntegrationsPage() {
   const restore = useMutation({
     mutationFn: (integration: Integration) =>
       api.restore('integrations', integration.id, integration.version),
-    onSuccess: () => client.invalidateQueries({ queryKey: ['workspace'] }),
+    onSuccess: () => invalidateFresh(client, { queryKey: ['workspace'] }),
     retry: false,
   })
   const locale = i18n.resolvedLanguage === 'en' ? 'en' : 'ja'

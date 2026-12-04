@@ -12,6 +12,7 @@ import {
   type Master,
   type Process,
   type Project,
+  invalidateFresh,
 } from '../../shared/api'
 import { useTranslation } from '../../shared/i18n'
 import { useDisplayPreferences } from '../../shared/hooks'
@@ -187,7 +188,7 @@ function GenerationForm({
       ),
     retry: false,
     onSuccess: async () => {
-      await client.invalidateQueries({ queryKey: ['workspace'] })
+      await invalidateFresh(client, { queryKey: ['workspace'] })
       navigate(`/projects/${project.id}/processes`)
     },
   })
@@ -196,7 +197,7 @@ function GenerationForm({
     retry: false,
     onSuccess: async (result) => {
       if (result.status === 'accepted') {
-        await client.invalidateQueries({ queryKey: ['workspace'] })
+        await invalidateFresh(client, { queryKey: ['workspace'] })
         navigate(`/projects/${project.id}/processes`)
       }
     },
