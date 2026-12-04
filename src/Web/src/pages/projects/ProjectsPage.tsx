@@ -55,8 +55,6 @@ export default function ProjectsPage() {
   const columnQueue = usePreferenceSaveQueue('project-columns')
   // Choices shown at once while they wait for earlier saves.
   const [shownOverride, setShownOverride] = useState<string[]>()
-  // The choice whose save failed, sent again (with the latest version) on retry.
-  const [failedColumns, setFailedColumns] = useState<string[]>()
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState('')
   const [attributeConditions, setAttributeConditions] = useState<
@@ -116,7 +114,6 @@ export default function ProjectsPage() {
   const shown = shownOverride ?? preferences.data?.columns.projects ?? optional
   function saveColumns(projects: string[]) {
     setShownOverride(projects)
-    setFailedColumns(undefined)
     columnQueue.run({
       build: (saved) => {
         const others = { ...saved.columns }
@@ -133,17 +130,16 @@ export default function ProjectsPage() {
       },
       // Once saved, follow the saved preferences again unless a later choice
       // is still waiting. A failed choice goes back to the saved columns until
-      // it is retried.
+      // it is retried (the queue keeps it, so a retry works after leaving and
+      // returning to the list).
       onSuccess: () =>
         setShownOverride((current) =>
           current === projects ? undefined : current,
         ),
-      onError: () => {
+      onError: () =>
         setShownOverride((current) =>
           current === projects ? undefined : current,
-        )
-        setFailedColumns(projects)
-      },
+        ),
     })
   }
   const columnKind = (key: string): ColumnKind => {
@@ -470,13 +466,7 @@ export default function ProjectsPage() {
           }}
         />
       )}
-      {Boolean(columnQueue.error) && (
-        <ErrorState
-          onRetry={() => {
-            if (failedColumns) saveColumns(failedColumns)
-          }}
-        />
-      )}
+      {Boolean(columnQueue.error) && <ErrorState onRetry={columnQueue.retry} />}
       {metadata.isError && (
         <ErrorState onRetry={() => void metadata.refetch()} />
       )}

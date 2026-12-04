@@ -189,6 +189,9 @@ interface PreferenceSaveSlot {
   queued?: PreferenceSaveRequest
   running: boolean
   error?: unknown
+  // The request whose save failed, kept so a retry still works after the
+  // screen that made it has closed and opened again.
+  failed?: PreferenceSaveRequest
 }
 interface PreferenceSaveQueue {
   slots: Map<string, PreferenceSaveSlot>
@@ -257,7 +260,7 @@ function flushPreferenceSaves(client: QueryClient) {
           // Another tab saved first: load its version so a retry builds on it.
           if (error instanceof ApiError && error.problem.status === 412)
             void invalidateFresh(client, { queryKey: ['preferences'] })
-          updateSlot(queue, id, { running: false, error })
+          updateSlot(queue, id, { running: false, error, failed: request })
           request.onError?.()
         },
       )
@@ -285,13 +288,23 @@ export function usePreferenceSaveQueue(id: string) {
     },
     () => queue.slots.get(id) ?? idleSlot,
   )
+  const run = (request: PreferenceSaveRequest) => {
+    updateSlot(queue, id, {
+      queued: request,
+      error: undefined,
+      failed: undefined,
+    })
+    flushPreferenceSaves(client)
+  }
   return {
     // This queue has a save waiting or running.
     saving: Boolean(slot.queued) || slot.running,
     error: slot.error,
-    run: (request: PreferenceSaveRequest) => {
-      updateSlot(queue, id, { queued: request, error: undefined })
-      flushPreferenceSaves(client)
+    run,
+    // Sends the failed request again, built from the latest preferences.
+    retry: () => {
+      const failed = queue.slots.get(id)?.failed
+      if (failed) run(failed)
     },
   }
 }
