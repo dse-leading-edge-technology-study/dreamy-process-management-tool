@@ -222,3 +222,42 @@ test('product screens do not contain implementation or demo explanations', async
     )
   }
 })
+
+test('scrolled Gantt axis labels stay hidden below the corner header', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 700 })
+  await page.goto('/projects/project-1/gantt?from=2026-10-01&to=2026-12-31')
+  const timeline = page.getByRole('region', { name: 'ガント', exact: true })
+  await expect(timeline.locator('[data-selected]').first()).toBeVisible({
+    timeout: 20000,
+  })
+  for (const name of ['日', '週', '月']) {
+    await page.getByRole('button', { name: /表示単位/ }).click()
+    await page.getByRole('option', { name, exact: true }).click()
+    await expect(
+      page.getByRole('button', { name: `${name} 表示単位` }),
+    ).toBeVisible()
+    await timeline.evaluate((element) => {
+      element.scrollLeft = element.scrollWidth
+    })
+    await expect
+      .poll(() =>
+        timeline.evaluate((element) => {
+          const corner = element.querySelector('[class*="corner"]')!
+          const axis = corner.parentElement!
+          const { left, right, bottom } = corner.getBoundingClientRect()
+          const axisBottom = axis.getBoundingClientRect().bottom
+          const leaks: string[] = []
+          for (let y = bottom + 0.5; y < axisBottom + 3; y += 1)
+            for (let x = left + 1; x < right; x += 2) {
+              const hit = document.elementFromPoint(x, y)
+              if (hit && axis.contains(hit) && hit !== axis)
+                leaks.push(`${x},${y}:${hit.textContent}`)
+            }
+          return leaks
+        }),
+      )
+      .toEqual([])
+  }
+})
