@@ -21,6 +21,7 @@ import {
   IconButton,
   tabClassName,
   tabListClassName,
+  TruncatedText,
 } from '../shared/ui'
 import {
   AppHeaderTitleContext,
@@ -78,7 +79,6 @@ function ProjectNavigation({
   const name = project.isError
     ? undefined
     : (projectName ?? (project.data?.names[locale] || project.data?.names.ja))
-  const label = name ?? t(project.isError ? 'error' : 'loading')
   const showTabs = location.pathname !== '/jobs'
   return (
     <div
@@ -86,10 +86,15 @@ function ProjectNavigation({
     >
       <nav className={styles.breadcrumb} aria-label={t('breadcrumb')}>
         <Link to="/projects">{t('projects')}</Link>
-        <span aria-hidden="true">›</span>
-        <strong className={styles.projectName} title={name}>
-          {label}
-        </strong>
+        {!project.isError && (
+          <>
+            <span aria-hidden="true">›</span>
+            <TruncatedText
+              className={styles.projectName}
+              text={name ?? t('loading')}
+            />
+          </>
+        )}
         {!actionsRef && (
           <>
             <span aria-hidden="true">›</span>

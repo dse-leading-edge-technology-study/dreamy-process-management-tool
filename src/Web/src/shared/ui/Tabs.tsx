@@ -1,4 +1,5 @@
 import type { ComponentPropsWithRef, HTMLAttributes } from 'react'
+import { Check } from 'lucide-react'
 import styles from './ui.module.css'
 
 export function TabList({
@@ -59,6 +60,9 @@ export function SegmentedControl<T extends string>({
           aria-pressed={option.value === value}
           onClick={() => onChange(option.value)}
         >
+          {option.value === value && (
+            <Check size={14} strokeWidth={2.5} aria-hidden="true" />
+          )}
           {option.label}
         </button>
       ))}

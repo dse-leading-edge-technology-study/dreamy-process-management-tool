@@ -278,7 +278,6 @@ describe('workspace shell', () => {
     const breadcrumb = screen.getByRole('navigation', { name: 'パンくず' })
     const name = within(breadcrumb).getByText('南工場')
     expect(name.tagName).toBe('STRONG')
-    expect(name).toHaveAttribute('title', '南工場')
     expect(screen.getAllByText('南工場')).toHaveLength(1)
     expect(screen.queryByRole('button', { name: /切り替え/ })).toBeNull()
     expect(screen.queryByRole('combobox')).toBeNull()
@@ -384,6 +383,7 @@ describe('workspace shell', () => {
       </AppProviders>,
     )
     expect(screen.queryByText('東工場')).not.toBeInTheDocument()
+    expect(screen.getAllByText('データを取得できませんでした')).toHaveLength(1)
     await userEvent.click(screen.getByRole('button', { name: '再試行' }))
     expect(refetch).toHaveBeenCalledTimes(1)
   })

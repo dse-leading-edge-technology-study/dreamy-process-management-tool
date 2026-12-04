@@ -137,8 +137,10 @@
 .compactProjectNav .breadcrumb {
   flex-wrap: nowrap;
   flex: 0 1 auto;
-  min-width: 0;
   align-self: center;
+}
+.compactProjectNav .breadcrumb > :not(.projectName) {
+  flex-shrink: 0;
 }
 .compactProjectNav .breadcrumb > a {
   white-space: nowrap;
@@ -147,6 +149,7 @@
   display: block;
 }
 .compactProjectNav .projectName {
+  min-width: 4em;
   max-width: min(28vw, 320px);
 }
 .breadcrumbOnly {
@@ -178,11 +181,7 @@
   gap: 8px;
 }
 .projectName {
-  min-width: 0;
   max-width: min(40vw, 400px);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .skip {
   position: fixed;

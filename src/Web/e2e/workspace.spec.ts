@@ -184,10 +184,16 @@ test('project context, unique navigation and headings stay consistent on direct 
     await expect(
       page.getByRole('main').getByRole('heading', { level: 1 }),
     ).toHaveText(label)
+    // The breadcrumb intentionally repeats the project list link from the side menu.
     const duplicates = await page.locator('a[href]').evaluateAll((links) => {
-      // The breadcrumb's parent link intentionally mirrors the sidebar entry.
       const hrefs = links
-        .filter((link) => !link.closest('nav[aria-label="パンくず"]'))
+        .filter(
+          (link) =>
+            !(
+              link.closest('nav[aria-label="パンくず"]') &&
+              link.getAttribute('href') === '/projects'
+            ),
+        )
         .map((link) => link.getAttribute('href'))
         .filter((href) => href !== '#main-content')
       return hrefs.filter((href, index) => hrefs.indexOf(href) !== index)
@@ -202,6 +208,32 @@ test('project context, unique navigation and headings stay consistent on direct 
     .getByRole('button', { name: /案件/ })
   await expect(projectFilter).toContainText('西工場 搬送設備増設')
   await expect(breadcrumb.getByRole('button')).toHaveCount(0)
+})
+
+test('the import/export project filter changes the project context', async ({
+  page,
+}) => {
+  await page.goto('/jobs?projectId=project-4')
+  const breadcrumb = page.getByRole('navigation', { name: 'パンくず' })
+  await expect(breadcrumb).toContainText(
+    '案件一覧›西工場 搬送設備増設›取込・出力',
+  )
+  const projectFilter = page
+    .getByRole('main')
+    .getByRole('button', { name: /案件/ })
+  await projectFilter.click()
+  await page.getByRole('option', { name: '東工場 生産ライン更新' }).click()
+  await page.getByRole('button', { name: '絞り込む', exact: true }).click()
+  await expect(page).toHaveURL(/[?&]projectId=project-1(&|$)/)
+  await expect(breadcrumb).toContainText(
+    '案件一覧›東工場 生産ライン更新›取込・出力',
+  )
+  await expect(projectFilter).toContainText('東工場 生産ライン更新')
+  await expect(
+    page
+      .getByRole('complementary')
+      .getByRole('link', { name: '取込・出力', exact: true }),
+  ).toHaveAttribute('href', '/jobs?projectId=project-1')
 })
 
 test('project tabs and My Work tabs share one tab style with the underline on the strip edge', async ({
@@ -237,10 +269,9 @@ test('project tabs and My Work tabs share one tab style with the underline on th
   expect(project.extraWidth).toBeGreaterThanOrEqual(24)
   expect(project.underline).toBe('3px')
   expect(Math.abs(barBox.y + barBox.height - project.bottom)).toBeLessThan(1)
-  const projectName = page
-    .getByRole('navigation', { name: 'パンくず' })
-    .getByText('東工場 生産ライン更新', { exact: true })
-  await expect(projectName).toHaveAttribute('title', '東工場 生産ライン更新')
+  await expect(
+    page.getByText('東工場 生産ライン更新', { exact: true }),
+  ).toHaveCount(1)
 
   await page.goto('/my-work')
   const myWorkTab = page.getByRole('tab', { name: '担当工程' })
@@ -255,6 +286,20 @@ test('project tabs and My Work tabs share one tab style with the underline on th
     .getByRole('button', { name: '未完了すべて' })
   await expect(filter).toHaveAttribute('aria-pressed', 'true')
   await expect(filter).toHaveCSS('border-bottom-width', '1px')
+  await expect(filter.locator('svg')).toHaveCount(1)
+  const primary = await page.evaluate(() => {
+    const probe = document.createElement('span')
+    probe.style.color = 'var(--primary)'
+    document.body.append(probe)
+    const color = getComputedStyle(probe).color
+    probe.remove()
+    return color
+  })
+  await expect(filter).toHaveCSS('border-bottom-color', primary)
+  const other = page
+    .getByRole('group', { name: '絞り込み' })
+    .getByRole('button', { name: '今日' })
+  await expect(other.locator('svg')).toHaveCount(0)
 })
 
 test('product screens do not contain implementation or demo explanations', async ({

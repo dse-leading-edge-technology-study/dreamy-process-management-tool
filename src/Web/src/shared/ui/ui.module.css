@@ -298,6 +298,9 @@ textarea.input {
   background: var(--surface-subtle);
 }
 .segment {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   min-height: calc(var(--control-standard) - 6px);
   padding: 0 10px;
   border: 1px solid transparent;
@@ -318,10 +321,10 @@ textarea.input {
   outline-offset: 1px;
 }
 .segment[aria-pressed='true'] {
-  border-color: var(--border);
-  background: var(--surface);
-  color: var(--text);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 8%);
+  border-color: var(--primary);
+  background: var(--selected);
+  color: var(--primary);
+  font-weight: 700;
 }
 .moreMenuTrigger {
   display: inline-flex;
@@ -591,6 +594,35 @@ textarea.input {
   max-width: 200px;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.truncatedText {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.truncatedText[tabindex] {
+  cursor: default;
+}
+.truncatedText:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+.textTooltip {
+  position: fixed;
+  z-index: 100;
+  max-width: min(320px, 80vw);
+  overflow-wrap: anywhere;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-raised);
+  color: var(--text);
+  font-size: var(--font-sm);
+  box-shadow: var(--shadow);
+  pointer-events: none;
 }
 .codeTooltip {
   position: fixed;
