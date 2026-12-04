@@ -1299,8 +1299,9 @@ export default function ProcessesPage() {
                 ]}
                 value={settings.columns}
                 defaultValue={defaultColumns}
-                disabled={!preferences.data || preferencesSaving}
+                disabled={!preferences.data}
                 disabledReason={preferencesReason}
+                busy={preferencesSaving}
                 onChange={saveProcessColumns}
                 actions={[
                   {
@@ -1739,7 +1740,7 @@ export default function ProcessesPage() {
                   weekLabelMode={weekLabelMode}
                   onWeekLabelModeChange={setWeekLabelMode}
                   labelWidth={timelineSettings.labelWidth}
-                  labelResizeDisabled={preferencesSaving || !preferences.data}
+                  labelResizeDisabled={!preferences.data}
                   onLabelWidthChange={(labelWidth) =>
                     saveTimelineSettings({ ...timelineSettings, labelWidth })
                   }
@@ -1763,8 +1764,9 @@ export default function ProcessesPage() {
                         timelineColumns.includes(column),
                       )}
                       defaultValue={defaultTimelineColumns}
-                      disabled={preferencesSaving || !preferences.data}
+                      disabled={!preferences.data}
                       disabledReason={preferencesReason}
+                      busy={preferencesSaving}
                       onChange={(columns) =>
                         saveTimelineSettings({ ...timelineSettings, columns })
                       }
@@ -1893,7 +1895,6 @@ export default function ProcessesPage() {
                 {t('close')}
               </Button>
               <Button
-                pending={preferencesSaving}
                 disabled={!preferences.data}
                 disabledReason={preferencesReason}
                 onClick={() => saveProcessColumns(settings.columns)}

@@ -55,6 +55,8 @@ export default function ProjectsPage() {
   const display = useDisplayPreferences()
   const savePreferences = useSavePreferences()
   const preferencesSaving = usePreferencesSaving()
+  // Choices shown at once while they wait for earlier saves.
+  const [shownOverride, setShownOverride] = useState<string[]>()
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState('')
   const [attributeConditions, setAttributeConditions] = useState<
@@ -111,7 +113,7 @@ export default function ProjectsPage() {
     booleanLabel: (value: boolean) =>
       t(value ? 'booleanTrue' : 'booleanFalse', { ns: 'processes' }),
   } as const
-  const shown = preferences.data?.columns.projects ?? optional
+  const shown = shownOverride ?? preferences.data?.columns.projects ?? optional
   const columnKind = (key: string): ColumnKind => {
     const attribute = attributeOf(key)
     if (attribute)
@@ -308,13 +310,15 @@ export default function ProjectsPage() {
               ]}
               value={optional.filter((key) => shown.includes(key))}
               defaultValue={optional}
-              disabled={!preferences.data || preferencesSaving.saving}
+              disabled={!preferences.data}
+              busy={preferencesSaving.saving}
               disabledReason={
                 preferences.data
                   ? undefined
                   : t('common:disabledReasons.loading')
               }
-              onChange={(projects) =>
+              onChange={(projects) => {
+                setShownOverride(projects)
                 preferencesSaving.run((saved) => {
                   const others = { ...saved.columns }
                   delete others.projects
@@ -323,12 +327,22 @@ export default function ProjectsPage() {
                   const isDefault =
                     projects.length === optional.length &&
                     optional.every((key) => projects.includes(key))
-                  savePreferences.mutate({
-                    ...saved,
-                    columns: isDefault ? others : { ...others, projects },
-                  })
+                  savePreferences.mutate(
+                    {
+                      ...saved,
+                      columns: isDefault ? others : { ...others, projects },
+                    },
+                    {
+                      // Once saved, follow the saved preferences again unless a
+                      // later choice is still waiting.
+                      onSettled: () =>
+                        setShownOverride((current) =>
+                          current === projects ? undefined : current,
+                        ),
+                    },
+                  )
                 })
-              }
+              }}
             />
             <Button
               pending={opening}

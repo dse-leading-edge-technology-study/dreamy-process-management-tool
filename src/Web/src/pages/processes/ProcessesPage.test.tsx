@@ -838,7 +838,7 @@ describe('integrated process workspace', () => {
     ).not.toBeInTheDocument()
   })
 
-  it('serializes rapid column toggles so no save fails with a version conflict', async () => {
+  it('queues rapid column toggles so none is lost or fails with a version conflict', async () => {
     const save = api.savePreferences.bind(api)
     let release = () => {}
     const spy = vi
@@ -857,13 +857,18 @@ describe('integrated process workspace', () => {
     const start = screen.getByRole('menuitemcheckbox', {
       name: 'Planned start',
     })
-    await waitFor(() => expect(start).toHaveAttribute('aria-disabled', 'true'))
-    expect(start).toHaveAccessibleDescription(/Processing/)
+    await waitFor(() =>
+      expect(screen.getByRole('menu')).toHaveAttribute('aria-busy', 'true'),
+    )
+    // Choices made during a save apply at once and wait for it.
+    expect(start).not.toHaveAttribute('aria-disabled')
     await user.click(start)
+    expect(start).toHaveAttribute('aria-checked', 'false')
+    expect(
+      screen.queryByRole('columnheader', { name: 'Planned start' }),
+    ).not.toBeInTheDocument()
     expect(spy).toHaveBeenCalledOnce()
     release()
-    await waitFor(() => expect(start).not.toHaveAttribute('aria-disabled'))
-    await user.click(start)
     await waitFor(() => expect(spy).toHaveBeenCalledTimes(2))
     release()
     await waitFor(async () =>
@@ -875,7 +880,7 @@ describe('integrated process workspace', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
-  it('keeps the layout dialog save waiting while another preference save runs', async () => {
+  it('queues the layout dialog save while another preference save runs', async () => {
     const save = api.savePreferences.bind(api)
     let release = () => {}
     const spy = vi
@@ -900,16 +905,14 @@ describe('integrated process workspace', () => {
       dialog.getByRole('button', { name: 'Move Planned end left' }),
     )
     await user.click(saveButton)
-    await waitFor(() => expect(saveButton).toBeDisabled())
-    expect(saveButton).toHaveAttribute('aria-busy', 'true')
-    expect(saveButton).toHaveAccessibleDescription(/Processing/)
+    await waitFor(() => expect(spy).toHaveBeenCalledOnce())
     await user.click(
       dialog.getByRole('button', { name: 'Move Planned end left' }),
     )
+    expect(saveButton).toBeEnabled()
+    await user.click(saveButton)
     expect(spy).toHaveBeenCalledOnce()
     release()
-    await waitFor(() => expect(saveButton).toBeEnabled())
-    await user.click(saveButton)
     await waitFor(() => expect(spy).toHaveBeenCalledTimes(2))
     release()
     await waitFor(async () =>

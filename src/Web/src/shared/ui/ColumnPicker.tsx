@@ -34,8 +34,11 @@ export interface ColumnPickerProps {
   compact?: boolean
   disabled?: boolean
   // Why the columns cannot be changed while disabled, shown above the columns.
-  // Without it the menu is only marked busy (for brief saves between toggles).
   disabledReason?: string
+  // Marks the menu busy while earlier choices are being saved. Choices stay
+  // available (the caller queues them), and nothing is added that would move
+  // the items under the pointer.
+  busy?: boolean
   // Extra commands below the reset item, e.g. opening column order and width settings.
   actions?: ColumnPickerAction[]
 }
@@ -52,6 +55,7 @@ export function ColumnPicker({
   compact,
   disabled,
   disabledReason,
+  busy,
   actions = [],
 }: ColumnPickerProps) {
   const { t } = useTranslation('common')
@@ -197,7 +201,7 @@ export function ColumnPicker({
             id={menuId}
             role="menu"
             aria-label={name}
-            aria-busy={(disabled && !disabledReason) || undefined}
+            aria-busy={busy || undefined}
             className={styles.columnPickerMenu}
             style={{
               top: position?.top ?? 0,
@@ -213,10 +217,7 @@ export function ColumnPicker({
               } else if (event.key === 'Tab') close(true)
             }}
           >
-            {/* Saving between toggles is brief and only described to assistive
-                technology, so items never move under the pointer. Longer states
-                (such as loading) pass a reason and show it. */}
-            {disabled && disabledReason && (
+            {disabled && (
               <p className={styles.columnPickerNote} aria-hidden="true">
                 {reason}
               </p>
