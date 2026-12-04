@@ -18,6 +18,14 @@
 .projectWorkspace .controls {
   position: relative;
 }
+.controls:empty {
+  display: none;
+}
+/* The header anchors the 表示 menu; project headers are otherwise static. */
+.projectWorkspace .controlsHeader {
+  position: relative;
+  z-index: 10;
+}
 .scaleField {
   flex-direction: var(--density-scale-selector-direction, column);
   align-items: var(--density-scale-selector-align, stretch);

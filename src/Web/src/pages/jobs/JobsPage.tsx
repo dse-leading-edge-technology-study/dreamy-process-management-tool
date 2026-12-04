@@ -288,6 +288,8 @@ export default function JobsPage() {
   const time = (value: string | undefined | null) =>
     value ? display.formatDateTime(value) : '—'
   // Dialog mutations can resolve after the dialog that started them is gone.
+  // The project context from the project bar is not a user filter.
+  const isCondition = (key: string) => key !== 'jobId' && key !== 'projectId'
   const onCreated = (job: Job, token: number) => {
     void refresh()
     if (token !== currentDialogToken.current) return
@@ -334,13 +336,15 @@ export default function JobsPage() {
         filters={
           <FilterBar
             active={
-              [...params.keys()].some((key) => key !== 'jobId') ||
-              Object.values(draft).some((value) => value)
+              [...params.keys()].some(isCondition) ||
+              Object.entries(draft).some(
+                ([key, value]) => isCondition(key) && value,
+              )
             }
             onClear={() => {
               cancelKeyword()
-              setDraft({})
-              setParams({})
+              setDraft(projectId ? { projectId } : {})
+              setParams(projectId ? { projectId } : {})
               setCursors([])
             }}
           >

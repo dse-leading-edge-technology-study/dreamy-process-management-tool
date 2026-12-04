@@ -95,6 +95,7 @@ export interface ListPageHeaderProps {
   onSubmit?: FormEventHandler<HTMLFormElement>
   /** Extra rows such as advanced conditions or column settings. */
   children?: ReactNode
+  className?: string
 }
 export function ListPageHeader({
   title,
@@ -106,6 +107,7 @@ export function ListPageHeader({
   summary,
   onSubmit,
   children,
+  className = '',
 }: ListPageHeaderProps) {
   const { t } = useTranslation('common')
   const projectActions = useContext(ProjectHeaderActionsContext)
@@ -150,7 +152,7 @@ export function ListPageHeader({
   )
   return (
     <header
-      className={`${styles.pageHeader} ${styles.listPageHeader} ${projectActions ? styles.projectPageHeader : ''}`}
+      className={`${styles.pageHeader} ${styles.listPageHeader} ${projectActions ? styles.projectPageHeader : ''} ${className}`}
     >
       {onSubmit ? (
         <form className={styles.listHeaderBody} onSubmit={onSubmit}>

@@ -51,6 +51,7 @@ import {
   EmptyState,
   ErrorState,
   Field,
+  FilterBar,
   ListPageHeader,
   SelectField,
   StatusBadge,
@@ -1014,6 +1015,16 @@ export default function ProcessesPage() {
       {t('new')}
     </Button>
   )
+  const filtersActive = Object.entries(state.filters).some(
+    ([key, value]) =>
+      key !== 'conjunction' && (Array.isArray(value) ? value.length : value),
+  )
+  const clearFilters = () => {
+    dispatch({ type: 'apply', filters: {} })
+    const next = new URLSearchParams(search)
+    for (const key of ['q', 'conditions', 'join']) next.delete(key)
+    setSearch(next, { replace: true })
+  }
   return (
     <div
       className={`${styles.workspace} ${cross ? '' : styles.projectWorkspace}`}
@@ -1045,280 +1056,291 @@ export default function ProcessesPage() {
             </>
           )
         }
-      />
-      <div className={styles.controls}>
-        <Toolbar>
-          <Button
-            ref={fallbackFocus}
-            onClick={() => dispatch({ type: 'drawer', open: true })}
-          >
-            {t('search')}
-          </Button>
-          {state.mode !== 'list' && (
-            <>
-              <SelectField
-                className={styles.scaleField}
-                label={t('grain')}
-                value={scale}
-                onChange={(value) => setScale(value as TimelineScale)}
-                options={['day', 'week', 'month'].map((value) => ({
-                  value,
-                  label: t(value),
-                }))}
-              />
-              <Button
-                onClick={() => {
-                  dispatch({
-                    type: 'period',
-                    startDate: addDays(today, -7),
-                    endDate: addDays(today, 35),
-                  })
-                  dispatch({
-                    type: 'scroll',
-                    pane: 'gantt',
-                    left: 0,
-                    top: state.scroll.gantt.top,
-                  })
-                }}
-              >
-                {t('today')}
-              </Button>
-            </>
-          )}
-          <details ref={viewMenu} className={styles.viewMenu}>
-            <summary>{t('view')}</summary>
-            <div className={styles.viewOptions}>
-              <div role="group" aria-label={t('mode')} className={styles.modes}>
-                {modes.map((mode) => (
+        className={styles.controlsHeader}
+        filters={
+          <FilterBar active={filtersActive} onClear={clearFilters}>
+            <Button
+              ref={fallbackFocus}
+              onClick={() => dispatch({ type: 'drawer', open: true })}
+            >
+              {t('search')}
+            </Button>
+            {state.mode !== 'list' && (
+              <>
+                <SelectField
+                  className={styles.scaleField}
+                  label={t('grain')}
+                  value={scale}
+                  onChange={(value) => setScale(value as TimelineScale)}
+                  options={['day', 'week', 'month'].map((value) => ({
+                    value,
+                    label: t(value),
+                  }))}
+                />
+                <Button
+                  onClick={() => {
+                    dispatch({
+                      type: 'period',
+                      startDate: addDays(today, -7),
+                      endDate: addDays(today, 35),
+                    })
+                    dispatch({
+                      type: 'scroll',
+                      pane: 'gantt',
+                      left: 0,
+                      top: state.scroll.gantt.top,
+                    })
+                  }}
+                >
+                  {t('today')}
+                </Button>
+              </>
+            )}
+            <details ref={viewMenu} className={styles.viewMenu}>
+              <summary>{t('view')}</summary>
+              <div className={styles.viewOptions}>
+                <div
+                  role="group"
+                  aria-label={t('mode')}
+                  className={styles.modes}
+                >
+                  {modes.map((mode) => (
+                    <Button
+                      key={mode}
+                      aria-pressed={state.mode === mode}
+                      variant={state.mode === mode ? 'primary' : 'secondary'}
+                      onClick={() => {
+                        dispatch({ type: 'mode', mode })
+                        if (viewMenu.current) {
+                          viewMenu.current.open = false
+                          viewMenu.current.querySelector('summary')?.focus()
+                        }
+                      }}
+                    >
+                      {t(mode)}
+                    </Button>
+                  ))}
+                </div>
+                <Toolbar>
                   <Button
-                    key={mode}
-                    aria-pressed={state.mode === mode}
-                    variant={state.mode === mode ? 'primary' : 'secondary'}
+                    onClick={() =>
+                      dispatch({
+                        type: 'expand',
+                        ids: state.expandedIds.length
+                          ? []
+                          : rows
+                              .filter((row) =>
+                                rows.some((child) => child.parentId === row.id),
+                              )
+                              .map((row) => row.id),
+                      })
+                    }
+                  >
+                    {t(state.expandedIds.length ? 'collapse' : 'expand')}
+                  </Button>
+                  {state.mode !== 'gantt' && (
+                    <Button onClick={() => setColumnPicker(true)}>
+                      {t('columns')}
+                    </Button>
+                  )}
+                  {state.mode !== 'list' && (
+                    <>
+                      <PlanDrafts
+                        projectId={primaryProject}
+                        readOnly={cross}
+                        selectedIds={selectedPlanIds}
+                        onSelectionChange={setSelectedPlanIds}
+                      />
+                      <span title={t('keyPlansHelp')}>
+                        <CheckboxField
+                          label={t('keyPlans')}
+                          checked={showKeyPlans}
+                          onChange={setShowKeyPlans}
+                        />
+                      </span>
+                    </>
+                  )}
+                  <Button
+                    disabled={!selectedProcess}
+                    disabledReason={t('common:disabledReasons.process')}
+                    onClick={() =>
+                      selectedProcess && openModalDetail(selectedProcess.id)
+                    }
+                  >
+                    {t('detail')}
+                  </Button>
+                  <Button
+                    disabled={!canEdit || !selected.length}
+                    disabledReason={t(
+                      `common:disabledReasons.${!selected.length ? 'process' : cross ? 'readOnly' : 'permission'}`,
+                    )}
+                    onClick={() => openChange()}
+                  >
+                    {t('bulk')}
+                  </Button>
+                  <Button
+                    disabled={!canEdit || !selected.length}
+                    disabledReason={t(
+                      `common:disabledReasons.${!selected.length ? 'process' : cross ? 'readOnly' : 'permission'}`,
+                    )}
+                    onClick={() => openChange()}
+                  >
+                    {t('schedule')}
+                  </Button>
+                  <Button
+                    disabled={!canEdit || !selectedProcess}
+                    disabledReason={t(
+                      `common:disabledReasons.${!selectedProcess ? 'process' : cross ? 'readOnly' : 'permission'}`,
+                    )}
+                    onClick={() =>
+                      selectedProcess &&
+                      setInline({ id: selectedProcess.id, field: 'barColor' })
+                    }
+                  >
+                    {t('barColor')}
+                  </Button>
+                  <Button
+                    aria-pressed={showDependencies}
                     onClick={() => {
-                      dispatch({ type: 'mode', mode })
-                      if (viewMenu.current) {
-                        viewMenu.current.open = false
-                        viewMenu.current.querySelector('summary')?.focus()
-                      }
+                      setShowDependencies(!showDependencies)
+                      setDependenciesOpen(true)
                     }}
                   >
-                    {t(mode)}
+                    {t('dependencies')}
                   </Button>
-                ))}
-              </div>
-              <Toolbar>
-                <Button
-                  onClick={() =>
-                    dispatch({
-                      type: 'expand',
-                      ids: state.expandedIds.length
-                        ? []
-                        : rows
-                            .filter((row) =>
-                              rows.some((child) => child.parentId === row.id),
-                            )
-                            .map((row) => row.id),
-                    })
-                  }
-                >
-                  {t(state.expandedIds.length ? 'collapse' : 'expand')}
-                </Button>
-                {state.mode !== 'gantt' && (
-                  <Button onClick={() => setColumnPicker(true)}>
-                    {t('columns')}
-                  </Button>
-                )}
-                {state.mode !== 'list' && (
-                  <>
-                    <PlanDrafts
-                      projectId={primaryProject}
-                      readOnly={cross}
-                      selectedIds={selectedPlanIds}
-                      onSelectionChange={setSelectedPlanIds}
-                    />
-                    <span title={t('keyPlansHelp')}>
-                      <CheckboxField
-                        label={t('keyPlans')}
-                        checked={showKeyPlans}
-                        onChange={setShowKeyPlans}
+                </Toolbar>
+                <div className={styles.period}>
+                  {state.mode !== 'list' && (
+                    <>
+                      <Field
+                        label={t('periodStart')}
+                        type="date"
+                        value={state.startDate}
+                        onChange={(startDate) =>
+                          changePeriod(startDate, state.endDate)
+                        }
                       />
-                    </span>
-                  </>
-                )}
-                <Button
-                  disabled={!selectedProcess}
-                  disabledReason={t('common:disabledReasons.process')}
-                  onClick={() =>
-                    selectedProcess && openModalDetail(selectedProcess.id)
-                  }
-                >
-                  {t('detail')}
-                </Button>
-                <Button
-                  disabled={!canEdit || !selected.length}
-                  disabledReason={t(
-                    `common:disabledReasons.${!selected.length ? 'process' : cross ? 'readOnly' : 'permission'}`,
-                  )}
-                  onClick={() => openChange()}
-                >
-                  {t('bulk')}
-                </Button>
-                <Button
-                  disabled={!canEdit || !selected.length}
-                  disabledReason={t(
-                    `common:disabledReasons.${!selected.length ? 'process' : cross ? 'readOnly' : 'permission'}`,
-                  )}
-                  onClick={() => openChange()}
-                >
-                  {t('schedule')}
-                </Button>
-                <Button
-                  disabled={!canEdit || !selectedProcess}
-                  disabledReason={t(
-                    `common:disabledReasons.${!selectedProcess ? 'process' : cross ? 'readOnly' : 'permission'}`,
-                  )}
-                  onClick={() =>
-                    selectedProcess &&
-                    setInline({ id: selectedProcess.id, field: 'barColor' })
-                  }
-                >
-                  {t('barColor')}
-                </Button>
-                <Button
-                  aria-pressed={showDependencies}
-                  onClick={() => {
-                    setShowDependencies(!showDependencies)
-                    setDependenciesOpen(true)
-                  }}
-                >
-                  {t('dependencies')}
-                </Button>
-              </Toolbar>
-              <div className={styles.period}>
-                {state.mode !== 'list' && (
-                  <>
-                    <Field
-                      label={t('periodStart')}
-                      type="date"
-                      value={state.startDate}
-                      onChange={(startDate) =>
-                        changePeriod(startDate, state.endDate)
-                      }
-                    />
-                    <Field
-                      label={t('periodEnd')}
-                      type="date"
-                      value={state.endDate}
-                      onChange={(endDate) =>
-                        changePeriod(state.startDate, endDate)
-                      }
-                    />
-                    <span title={t('compressionHelp')}>
-                      <CheckboxField
-                        label={t('compression')}
-                        checked={compress}
-                        onChange={setCompress}
+                      <Field
+                        label={t('periodEnd')}
+                        type="date"
+                        value={state.endDate}
+                        onChange={(endDate) =>
+                          changePeriod(state.startDate, endDate)
+                        }
                       />
-                    </span>
-                    <span title={t('assignedHelp')}>
-                      <CheckboxField
-                        label={t('assigned')}
-                        checked={assigned}
-                        onChange={setAssigned}
-                        disabled={!session.data?.user}
-                      />
-                    </span>
-                  </>
-                )}
-                <SelectField
-                  label={t('assignees')}
-                  value={state.filters.assigneeId ?? ''}
-                  onChange={(assigneeId) => {
-                    if (assignedGantt) setAssigned(false)
-                    dispatch({
-                      type: 'apply',
-                      filters: {
-                        ...state.filters,
-                        assigneeId: assigneeId || undefined,
-                      },
-                    })
-                  }}
-                  options={[
-                    { value: '', label: t('all') },
-                    ...(metadata.data?.assignees ?? []).map((person) => ({
-                      value: person.id,
-                      label: person.names[locale] || person.names.ja,
-                    })),
-                  ]}
-                />
-                {state.mode !== 'list' && (
+                      <span title={t('compressionHelp')}>
+                        <CheckboxField
+                          label={t('compression')}
+                          checked={compress}
+                          onChange={setCompress}
+                        />
+                      </span>
+                      <span title={t('assignedHelp')}>
+                        <CheckboxField
+                          label={t('assigned')}
+                          checked={assigned}
+                          onChange={setAssigned}
+                          disabled={!session.data?.user}
+                        />
+                      </span>
+                    </>
+                  )}
                   <SelectField
-                    label={t('baseline')}
-                    value={baselineId}
-                    onChange={setBaselineId}
+                    label={t('assignees')}
+                    value={state.filters.assigneeId ?? ''}
+                    onChange={(assigneeId) => {
+                      if (assignedGantt) setAssigned(false)
+                      dispatch({
+                        type: 'apply',
+                        filters: {
+                          ...state.filters,
+                          assigneeId: assigneeId || undefined,
+                        },
+                      })
+                    }}
                     options={[
-                      { value: '', label: t('none') },
-                      ...(versions.data?.items ?? []).map((version) => ({
-                        value: version.id,
-                        label: version.names[locale] || version.names.ja,
+                      { value: '', label: t('all') },
+                      ...(metadata.data?.assignees ?? []).map((person) => ({
+                        value: person.id,
+                        label: person.names[locale] || person.names.ja,
                       })),
                     ]}
                   />
-                )}
-                <SelectField
-                  label={t('views')}
-                  value=""
-                  onChange={(id) => {
-                    const view = preferences.data?.views.find(
-                      (view) => view.id === id,
-                    )
-                    if (view) loadView(view)
-                  }}
-                  options={[
-                    { value: '', label: t('none') },
-                    ...(
-                      preferences.data?.views.filter(
-                        (view) => view.resource === 'processes',
-                      ) ?? []
-                    ).map((view) => ({ value: view.id, label: view.name })),
-                  ]}
-                />
-              </div>
-              {state.mode !== 'list' && (
-                <Toolbar>
-                  {changes.data?.items
-                    .filter(
-                      (change) =>
-                        change.status === 'preview' ||
-                        change.status === 'pending',
-                    )
-                    .map((change) => (
-                      <CheckboxField
-                        key={change.id}
-                        label={`${t('drafts')} ${change.id.slice(0, 8)}`}
-                        checked={draftIds.includes(change.id)}
-                        onChange={(checked) =>
-                          setDraftIds(
-                            checked
-                              ? [...draftIds, change.id]
-                              : draftIds.filter((id) => id !== change.id),
-                          )
-                        }
-                      />
-                    ))}
-                  {accepted && (
-                    <StatusBadge status="pending" label={t('pending')} />
+                  {state.mode !== 'list' && (
+                    <SelectField
+                      label={t('baseline')}
+                      value={baselineId}
+                      onChange={setBaselineId}
+                      options={[
+                        { value: '', label: t('none') },
+                        ...(versions.data?.items ?? []).map((version) => ({
+                          value: version.id,
+                          label: version.names[locale] || version.names.ja,
+                        })),
+                      ]}
+                    />
                   )}
-                </Toolbar>
-              )}
-            </div>
-          </details>
-          <span role="status">
-            {t('selected', { count: state.selectedIds.length })}
-          </span>
-          {cross && <StatusBadge status="info" label={t('readOnly')} />}
-          {accepted && <StatusBadge status="pending" label={t('pending')} />}
-        </Toolbar>
+                  <SelectField
+                    label={t('views')}
+                    value=""
+                    onChange={(id) => {
+                      const view = preferences.data?.views.find(
+                        (view) => view.id === id,
+                      )
+                      if (view) loadView(view)
+                    }}
+                    options={[
+                      { value: '', label: t('none') },
+                      ...(
+                        preferences.data?.views.filter(
+                          (view) => view.resource === 'processes',
+                        ) ?? []
+                      ).map((view) => ({ value: view.id, label: view.name })),
+                    ]}
+                  />
+                </div>
+                {state.mode !== 'list' && (
+                  <Toolbar>
+                    {changes.data?.items
+                      .filter(
+                        (change) =>
+                          change.status === 'preview' ||
+                          change.status === 'pending',
+                      )
+                      .map((change) => (
+                        <CheckboxField
+                          key={change.id}
+                          label={`${t('drafts')} ${change.id.slice(0, 8)}`}
+                          checked={draftIds.includes(change.id)}
+                          onChange={(checked) =>
+                            setDraftIds(
+                              checked
+                                ? [...draftIds, change.id]
+                                : draftIds.filter((id) => id !== change.id),
+                            )
+                          }
+                        />
+                      ))}
+                    {accepted && (
+                      <StatusBadge status="pending" label={t('pending')} />
+                    )}
+                  </Toolbar>
+                )}
+              </div>
+            </details>
+          </FilterBar>
+        }
+        summary={
+          <>
+            <span role="status">
+              {t('selected', { count: state.selectedIds.length })}
+            </span>
+            {cross && <StatusBadge status="info" label={t('readOnly')} />}
+            {accepted && <StatusBadge status="pending" label={t('pending')} />}
+          </>
+        }
+      />
+      <div className={styles.controls}>
         {state.expandedIds.length > 0 && (
           <span role="status">{t('hierarchySort')}</span>
         )}
