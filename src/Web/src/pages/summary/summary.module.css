@@ -44,9 +44,16 @@
   position: absolute;
   width: 1px;
   height: 1px;
+  padding: 0;
+  margin: -1px;
+  border: 0;
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+.headerToggle {
+  /* Keep the standard 32px control without making the header row taller than its heading. */
+  margin-block: calc((1lh - var(--control-standard)) / 2);
 }
 .empty {
   margin: 0;

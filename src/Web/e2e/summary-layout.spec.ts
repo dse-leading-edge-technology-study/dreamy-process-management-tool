@@ -37,6 +37,28 @@ for (const viewport of [
     expect(indicators.right).toBeLessThan(warnings.right)
     for (const card of cards)
       expect(card.bottom).toBeLessThanOrEqual(viewport.height)
+    const warningTable = page.getByRole('table', { name: '要確認' })
+    await expect(warningTable).toBeVisible()
+    const caption = await warningTable
+      .locator('caption')
+      .evaluate((element) => element.getBoundingClientRect())
+    expect(caption.width).toBeLessThanOrEqual(1)
+    expect(caption.height).toBeLessThanOrEqual(1)
+    const headers = await page
+      .locator('main section > header')
+      .evaluateAll((elements) =>
+        elements.map((element) => ({
+          header: element.getBoundingClientRect().height,
+          heading: element.querySelector('h2')!.getBoundingClientRect().height,
+          button:
+            element.querySelector('button')?.getBoundingClientRect().height ??
+            null,
+        })),
+      )
+    for (const { header, heading, button } of headers) {
+      expect(header).toBeLessThanOrEqual(Math.ceil(heading))
+      if (button !== null) expect(button).toBeGreaterThanOrEqual(32)
+    }
     for (const card of [indicators, warnings]) {
       expect(card.gap).toBeGreaterThanOrEqual(-1)
       expect(card.gap).toBeLessThan(200)

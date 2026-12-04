@@ -297,7 +297,7 @@ export default function SummaryPage() {
             actions={
               <Button
                 variant="ghost"
-                size="sm"
+                className={styles.headerToggle}
                 aria-expanded={!collapsed}
                 onClick={() => setCollapsed(!collapsed)}
               >
@@ -334,7 +334,7 @@ export default function SummaryPage() {
             actions={
               <Button
                 variant="ghost"
-                size="sm"
+                className={styles.headerToggle}
                 aria-expanded={!warningsCollapsed}
                 onClick={() => setWarningsCollapsed(!warningsCollapsed)}
               >
@@ -597,9 +597,5 @@ export default function SummaryPage() {
 }
 
 function EmptyLine({ children }: { children: string }) {
-  return (
-    <p className={styles.empty} role="status">
-      {children}
-    </p>
-  )
+  return <p className={styles.empty}>{children}</p>
 }

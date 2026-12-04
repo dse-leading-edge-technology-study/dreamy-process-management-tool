@@ -165,6 +165,9 @@ describe('summary preferences and export', () => {
         `/projects/project-1/processes/${process.id}`,
       )
       const row = link.closest('tr')!
+      expect(screen.getByRole('table', { name: '要確認' })).toContainElement(
+        row,
+      )
       expect(row).toHaveTextContent('納期超過')
       expect(row).toHaveTextContent('2026-11-13')
       expect(row).toHaveTextContent('7 日')
