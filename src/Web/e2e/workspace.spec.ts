@@ -187,7 +187,13 @@ test('project context, unique navigation and headings stay consistent on direct 
     // The breadcrumb intentionally repeats the project list link from the side menu.
     const duplicates = await page.locator('a[href]').evaluateAll((links) => {
       const hrefs = links
-        .filter((link) => !link.closest('nav[aria-label="パンくず"]'))
+        .filter(
+          (link) =>
+            !(
+              link.closest('nav[aria-label="パンくず"]') &&
+              link.getAttribute('href') === '/projects'
+            ),
+        )
         .map((link) => link.getAttribute('href'))
         .filter((href) => href !== '#main-content')
       return hrefs.filter((href, index) => hrefs.indexOf(href) !== index)
