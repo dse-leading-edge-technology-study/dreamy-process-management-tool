@@ -83,11 +83,6 @@
 .contextMenu [role='menuitem'][data-disabled] {
   color: var(--color-text-muted);
 }
-.modes {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
 .panes {
   display: grid;
   gap: var(--density-pane-gap, 12px);
