@@ -58,7 +58,7 @@ import {
   Toolbar,
   timelineHeaderHeight,
 } from '../../shared/ui'
-import type { Column, TimelineScale } from '../../shared/ui'
+import type { Column, TimelineScale, WeekLabelMode } from '../../shared/ui'
 import { addDays } from '../../shared/lib/dateOnly'
 import { useDisplayPreferences } from '../../shared/hooks'
 import { PlanDrafts } from '../../features/processes/PlanDrafts'
@@ -67,6 +67,7 @@ import {
   initialWorkspace,
   workspaceReducer,
   getVisibleTree,
+  getProcessDepths,
   validateDates,
   readSearchFilters,
   resolveBarColor,
@@ -92,6 +93,10 @@ const detailPanelInset = 24
 const detailPanelWidth = 520
 const detailPanelTop = 130
 const hierarchyBatchSize = 20
+const minListPaneRatio = 20
+const maxListPaneRatio = 80
+const clampListPaneRatio = (value: number) =>
+  Math.round(Math.max(minListPaneRatio, Math.min(maxListPaneRatio, value)))
 
 function detailPanelPosition(event?: MouseEvent<HTMLElement>): CSSProperties {
   const position: CSSProperties = {
@@ -251,6 +256,9 @@ export default function ProcessesPage() {
     }
   }, [timelineColumnsOpen])
   const [scale, setScale] = useState<TimelineScale>('week')
+  const [weekLabelMode, setWeekLabelMode] = useState<WeekLabelMode>('start')
+  const [listPaneRatio, setListPaneRatio] = useState(50)
+  const panes = useRef<HTMLDivElement>(null)
   const [compress, setCompress] = useState(false)
   const [assigned, setAssigned] = useState(false)
   const [showDependencies, setShowDependencies] = useState(true)
@@ -384,6 +392,7 @@ export default function ProcessesPage() {
     [rows, state.expandedIds],
   )
   const visible = state.expandedIds.length ? tree : rows
+  const depths = useMemo(() => getProcessDepths(rows), [rows])
   const parentIds = new Set(
     rows
       .map((process) => process.parentId)
@@ -672,11 +681,12 @@ export default function ProcessesPage() {
       label: t('name'),
       kind: 'name',
       width: 240,
+      grow: true,
       render: (row) => {
         const type = metadata.data?.processTypes.find(
           (type) => type.id === row.typeCode,
         )
-        const depth = tree.find((item) => item.id === row.id)?.depth ?? 0
+        const depth = depths.get(row.id) ?? 0
         const hasChildren = rows.some((child) => child.parentId === row.id)
         const expanded = state.expandedIds.includes(row.id)
         const TypeIcon =
@@ -688,30 +698,32 @@ export default function ProcessesPage() {
         return (
           <div
             className={styles.treeName}
-            style={{ paddingInlineStart: depth * 14 }}
+            style={{ '--tree-depth': depth } as CSSProperties}
           >
-            {hasChildren && (
-              <Button
-                variant="ghost"
-                aria-label={t(expanded ? 'collapseRow' : 'expandRow', {
-                  name: row.name,
-                })}
-                onClick={() =>
-                  dispatch({
-                    type: 'expand',
-                    ids: expanded
-                      ? state.expandedIds.filter((id) => id !== row.id)
-                      : [...state.expandedIds, row.id],
-                  })
-                }
-              >
-                {expanded ? (
-                  <ChevronDown size={14} />
-                ) : (
-                  <ChevronRight size={14} />
-                )}
-              </Button>
-            )}
+            <span className={styles.treeToggle}>
+              {hasChildren && (
+                <Button
+                  variant="ghost"
+                  aria-label={t(expanded ? 'collapseRow' : 'expandRow', {
+                    name: row.name,
+                  })}
+                  onClick={() =>
+                    dispatch({
+                      type: 'expand',
+                      ids: expanded
+                        ? state.expandedIds.filter((id) => id !== row.id)
+                        : [...state.expandedIds, row.id],
+                    })
+                  }
+                >
+                  {expanded ? (
+                    <ChevronDown size={14} />
+                  ) : (
+                    <ChevronRight size={14} />
+                  )}
+                </Button>
+              )}
+            </span>
             <span
               title={type ? type.names[locale] || type.names.ja : undefined}
               className={styles.typeIcon}
@@ -967,8 +979,11 @@ export default function ProcessesPage() {
               : row.assigneeIds.join(', '),
         )
       : undefined
+  // Side by side, the list already shows each row, so the Gantt shows bars only and both panes share one row grid.
+  const alignedPanes = state.mode === 'horizontal' && !cross && !groupedRows
   const table = (tableRows: Process[]) => (
     <DataTable
+      fill={alignedPanes}
       columns={columns}
       rows={tableRows}
       rowKey={(row) => row.id}
@@ -990,6 +1005,27 @@ export default function ProcessesPage() {
         scrollPane('list', scrollLeft, scrollTop)
       }
     />
+  )
+  const listFooter = (
+    <>
+      {inline && metadata.data && rows.find((row) => row.id === inline.id) && (
+        <InlineProcessEdit
+          key={`${inline.id}-${inline.field}`}
+          process={rows.find((row) => row.id === inline.id)!}
+          metadata={metadata.data}
+          initialField={inline.field}
+          onClose={() => setInline(undefined)}
+        />
+      )}
+      {collection.hasNextPage && (
+        <Button
+          pending={collection.isFetchingNextPage}
+          onClick={() => void collection.fetchNextPage()}
+        >
+          {t('more')}
+        </Button>
+      )}
+    </>
   )
   const contextProcess = rows.find((row) => row.id === contextId)
   const contextEditable =
@@ -1255,6 +1291,25 @@ export default function ProcessesPage() {
                     })),
                   ]}
                 />
+                {alignedPanes && scale === 'week' && (
+                  <SelectField
+                    label={t('common:weekDisplay')}
+                    value={weekLabelMode}
+                    onChange={(value) => {
+                      if (
+                        value === 'start' ||
+                        value === 'iso' ||
+                        value === 'month'
+                      )
+                        setWeekLabelMode(value)
+                    }}
+                    options={[
+                      { value: 'start', label: t('common:weekStartDate') },
+                      { value: 'iso', label: t('common:isoWeekNumber') },
+                      { value: 'month', label: t('common:monthWeekNumber') },
+                    ]}
+                  />
+                )}
                 {state.mode !== 'list' && (
                   <SelectField
                     label={t('baseline')}
@@ -1353,7 +1408,17 @@ export default function ProcessesPage() {
       ) : rows.length === 0 ? (
         <EmptyState title={t('empty')} />
       ) : (
-        <div className={`${styles.panes} ${styles[state.mode]}`}>
+        <div
+          ref={panes}
+          className={`${styles.panes} ${styles[state.mode]} ${alignedPanes ? styles.aligned : ''}`}
+          style={
+            alignedPanes
+              ? ({
+                  '--aligned-columns': `minmax(240px, ${listPaneRatio}fr) 12px minmax(320px, ${100 - listPaneRatio}fr)`,
+                } as CSSProperties)
+              : undefined
+          }
+        >
           <section
             aria-label={t('list')}
             className={`${styles.pane} ${state.mode === 'gantt' ? styles.hidden : ''}`}
@@ -1420,26 +1485,60 @@ export default function ProcessesPage() {
                     </div>
                   ))
                 : table(visible)}
-            {inline &&
-              metadata.data &&
-              rows.find((row) => row.id === inline.id) && (
-                <InlineProcessEdit
-                  key={`${inline.id}-${inline.field}`}
-                  process={rows.find((row) => row.id === inline.id)!}
-                  metadata={metadata.data}
-                  initialField={inline.field}
-                  onClose={() => setInline(undefined)}
-                />
-              )}
-            {collection.hasNextPage && (
-              <Button
-                pending={collection.isFetchingNextPage}
-                onClick={() => void collection.fetchNextPage()}
-              >
-                {t('more')}
-              </Button>
-            )}
+            {!alignedPanes && listFooter}
           </section>
+          {alignedPanes && (
+            <div
+              role="separator"
+              aria-label={t('paneDivider')}
+              aria-orientation="vertical"
+              aria-valuemin={minListPaneRatio}
+              aria-valuemax={maxListPaneRatio}
+              aria-valuenow={listPaneRatio}
+              aria-valuetext={`${listPaneRatio}%`}
+              tabIndex={0}
+              className={styles.paneSplitter}
+              onPointerDown={(event) => {
+                const container = panes.current
+                if (!container) return
+                event.preventDefault()
+                const handle = event.currentTarget
+                handle.setPointerCapture(event.pointerId)
+                const move = (moveEvent: globalThis.PointerEvent) => {
+                  const box = container.getBoundingClientRect()
+                  if (box.width > 0)
+                    setListPaneRatio(
+                      clampListPaneRatio(
+                        ((moveEvent.clientX - box.left) / box.width) * 100,
+                      ),
+                    )
+                }
+                const finish = () => {
+                  handle.removeEventListener('pointermove', move)
+                  handle.removeEventListener('pointerup', finish)
+                  handle.removeEventListener('pointercancel', finish)
+                }
+                handle.addEventListener('pointermove', move)
+                handle.addEventListener('pointerup', finish)
+                handle.addEventListener('pointercancel', finish)
+              }}
+              onKeyDown={(event) => {
+                const next =
+                  event.key === 'ArrowLeft'
+                    ? listPaneRatio - 5
+                    : event.key === 'ArrowRight'
+                      ? listPaneRatio + 5
+                      : event.key === 'Home'
+                        ? minListPaneRatio
+                        : event.key === 'End'
+                          ? maxListPaneRatio
+                          : null
+                if (next === null) return
+                event.preventDefault()
+                setListPaneRatio(clampListPaneRatio(next))
+              }}
+            />
+          )}
           <section
             aria-label={t('gantt')}
             className={`${styles.pane} ${state.mode === 'list' ? styles.hidden : ''}`}
@@ -1448,6 +1547,10 @@ export default function ProcessesPage() {
               state.endDate &&
               validateDates(state.startDate, state.endDate) && (
                 <Timeline
+                  showLabels={!alignedPanes}
+                  fill={alignedPanes}
+                  weekLabelMode={weekLabelMode}
+                  onWeekLabelModeChange={setWeekLabelMode}
                   labelWidth={timelineSettings.labelWidth}
                   labelResizeDisabled={
                     timelineSave.isPending || !preferences.data
@@ -1593,6 +1696,9 @@ export default function ProcessesPage() {
                 />
               )}
           </section>
+          {alignedPanes && (
+            <div className={styles.alignedFooter}>{listFooter}</div>
+          )}
         </div>
       )}
       <ApiFeedback
