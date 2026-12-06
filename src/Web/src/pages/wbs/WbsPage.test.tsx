@@ -242,9 +242,14 @@ describe('WbsPage', () => {
         fireEvent.change(screen.getByRole('combobox', { name: /課題の状態/ }), {
           target: { value: 'open' },
         })
-        fireEvent.change(screen.getByLabelText('課題の期限'), {
-          target: { value: '2026-12-01' },
-        })
+        fireEvent.change(
+          screen.getByLabelText('課題の期限', {
+            selector: 'input, select, textarea',
+          }),
+          {
+            target: { value: '2026-12-01' },
+          },
+        )
         fireEvent.change(screen.getByRole('textbox', { name: '対応内容' }), {
           target: { value: 'Check drawing' },
         })
@@ -354,9 +359,14 @@ describe('WbsPage', () => {
     expect(screen.getByText('承認日が未設定です')).toBeInTheDocument()
     fireEvent.click(await screen.findByRole('button', { name: '1' }))
     fireEvent.click(screen.getByRole('button', { name: '進捗根拠' }))
-    fireEvent.change(screen.getByLabelText('進捗率（%）'), {
-      target: { value: '0' },
-    })
+    fireEvent.change(
+      screen.getByLabelText('進捗率（%）', {
+        selector: 'input, select, textarea',
+      }),
+      {
+        target: { value: '0' },
+      },
+    )
     fireEvent.change(screen.getByRole('textbox', { name: '進捗根拠' }), {
       target: { value: 'No work yet' },
     })

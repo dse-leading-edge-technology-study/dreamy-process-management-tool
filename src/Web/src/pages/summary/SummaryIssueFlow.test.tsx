@@ -84,7 +84,9 @@ describe('summary issue input through WBS', () => {
       'open',
     )
     await userEvent.type(
-      screen.getByLabelText('対応内容'),
+      screen.getByLabelText('対応内容', {
+        selector: 'input, select, textarea',
+      }),
       'レビューで確認する',
     )
     await userEvent.click(screen.getByRole('button', { name: 'タスクを保存' }))

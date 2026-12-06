@@ -837,3 +837,102 @@ test.describe('tablet 1024x768', () => {
     })
   }
 })
+
+// #91: long names must not push date columns under the right-pinned actions.
+for (const width of [1440, 1024]) {
+  test.describe(`lists fit at ${width}px with long names`, () => {
+    test.use({ viewport: { width, height: 768 } })
+    for (const route of [
+      '/projects/project-1/processes',
+      '/projects',
+      '/jobs',
+    ]) {
+      test(`${route} has no horizontal scroll`, async ({ page }) => {
+        await page.goto(route)
+        await padRows(page, 20)
+        const metrics = await page.evaluate(() => {
+          const scroller = document.querySelector<HTMLElement>(
+            'main [class*="tableScroll"]',
+          )!
+          const cell = scroller.querySelector('tbody td[data-kind="name"]')!
+          const target = [...cell.querySelectorAll('button, a, span')].pop()!
+          target.textContent =
+            '組立工程（機械）サブアセンブリ 1-1 長い名前の表示を確認するための文字列'
+          const actions = scroller.querySelector(
+            'thead th[data-kind="actions"]',
+          )
+          const left = actions?.getBoundingClientRect().left ?? Infinity
+          return {
+            scrollsX: scroller.scrollWidth > scroller.clientWidth + 1,
+            covered: [
+              ...scroller.querySelectorAll(
+                'thead th:not([data-kind="actions"])',
+              ),
+            ].some((th) => th.getBoundingClientRect().right > left + 1),
+          }
+        })
+        expect(metrics.scrollsX).toBe(false)
+        expect(metrics.covered).toBe(false)
+      })
+    }
+  })
+}
+
+test('keeps the process number and name visible after widening a column and scrolling', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 768 })
+  await page.goto('/projects/project-1/processes')
+  const scroller = page.locator('main [class*="tableScroll"]')
+  await expect(scroller.locator('tbody tr').first()).toBeVisible()
+  const handle = scroller
+    .getByRole('columnheader', { name: /^予定開始日/ })
+    .getByRole('separator')
+  await handle.focus()
+  for (let i = 0; i < 8; i++) await page.keyboard.press('Shift+ArrowRight')
+  const result = await scroller.evaluate((element) => {
+    element.scrollLeft = element.scrollWidth
+    const box = element.getBoundingClientRect()
+    const row = element.querySelector('tbody tr')!
+    const visible = (cell: Element | null) => {
+      if (!cell) return false
+      const rect = cell.getBoundingClientRect()
+      return rect.left >= box.left - 1 && rect.right <= box.right + 1
+    }
+    const code = row.querySelector('td[data-kind="code"]')
+    const name = row.querySelector('td[data-kind="name"]')
+    return {
+      scrolled: element.scrollLeft > 0,
+      code: visible(code),
+      name: visible(name),
+      // The name starts where the number ends, so neither is hidden.
+      adjacent:
+        !!code &&
+        !!name &&
+        Math.abs(
+          code.getBoundingClientRect().right -
+            name.getBoundingClientRect().left,
+        ) <= 1,
+    }
+  })
+  expect(result).toEqual({
+    scrolled: true,
+    code: true,
+    name: true,
+    adjacent: true,
+  })
+})
+
+test('names the column resize handle outside the sort button', async ({
+  page,
+}) => {
+  await page.goto('/projects')
+  const header = page
+    .locator('main [class*="tableScroll"]')
+    .getByRole('columnheader', { name: '案件番号', exact: true })
+  const handle = header.getByRole('separator')
+  await expect(handle).toHaveAttribute('aria-label', '案件番号の列幅')
+  expect(await handle.evaluate((element) => !!element.closest('button'))).toBe(
+    false,
+  )
+})

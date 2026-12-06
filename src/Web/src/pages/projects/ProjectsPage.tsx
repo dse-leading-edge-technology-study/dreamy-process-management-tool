@@ -153,6 +153,7 @@ export default function ProjectsPage() {
     if (key === 'status') return 'status'
     if (key === 'progress') return 'number'
     if (key === 'startDate' || key === 'endDate') return 'date'
+    if (key === 'customer') return 'name'
     return 'code'
   }
   const columns: Column<Project>[] = [
@@ -160,11 +161,14 @@ export default function ProjectsPage() {
       key: 'name',
       label: t('name'),
       kind: 'name',
+      width: 160,
+      grow: true,
       sortable: true,
       sortValue: (project) => project.names[locale],
       render: (project) => (
         <Link
           to={projectPath(project)}
+          title={project.names[locale] || project.names.ja}
           onClick={(event) => {
             const modified =
               event.button !== 0 ||
@@ -180,7 +184,13 @@ export default function ProjectsPage() {
         </Link>
       ),
     },
-    { key: 'code', label: t('code'), kind: 'code', sortable: true },
+    {
+      key: 'code',
+      label: t('code'),
+      kind: 'code',
+      sortable: true,
+      pinned: true,
+    },
     ...optional
       .filter((key) => shown.includes(key))
       .map((key): Column<Project> => {
@@ -208,6 +218,8 @@ export default function ProjectsPage() {
           key,
           label: columnLabels[key],
           kind: columnKind(key),
+          // Customer names shorten like project names on narrow screens.
+          ...(key === 'customer' ? { width: 120, grow: true } : undefined),
           sortable: true,
           render: (project) =>
             key === 'status' ? (

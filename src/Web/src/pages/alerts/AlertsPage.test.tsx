@@ -231,7 +231,12 @@ describe('alerts controls', () => {
     const user = userEvent.setup()
     await screen.findAllByText(alert.names.ja)
     await user.click(screen.getByRole('button', { name: '詳細条件' }))
-    await user.type(screen.getByLabelText('件名'), '設計')
+    await user.type(
+      screen.getByLabelText('件名', {
+        selector: 'input, select, textarea',
+      }),
+      '設計',
+    )
     await user.click(screen.getByRole('button', { name: '絞り込む' }))
     expect(list).toHaveBeenCalledWith(
       'alerts',
@@ -242,7 +247,11 @@ describe('alerts controls', () => {
       }),
       expect.anything(),
     )
-    await user.clear(screen.getByLabelText('件名'))
+    await user.clear(
+      screen.getByLabelText('件名', {
+        selector: 'input, select, textarea',
+      }),
+    )
     await user.click(screen.getByRole('button', { name: '絞り込む' }))
     await user.click(
       (await screen.findAllByRole('button', { name: '状態を変更' }))[0],
@@ -293,8 +302,16 @@ describe('alerts controls', () => {
     const user = userEvent.setup()
     await user.type(screen.getByLabelText('検索'), 'progress')
     await user.click(screen.getByRole('button', { name: '詳細条件' }))
-    await user.type(screen.getByLabelText('判定条件'), 'deadline')
-    await user.type(screen.getByLabelText('宛先'), 'user')
+    await user.type(
+      screen.getByLabelText('判定条件', {
+        selector: 'input, select, textarea',
+      }),
+      'deadline',
+    )
+    await user.type(
+      screen.getByLabelText('宛先', { selector: 'input, select, textarea' }),
+      'user',
+    )
     const process = (await api.list('processes')).items[0]
     const processLabel = `${process.code} — ${process.names.ja}`
     await user.click(screen.getByLabelText('対象工程'))
@@ -336,7 +353,11 @@ describe('alerts controls', () => {
       </QueryClientProvider>,
     )
     const user = userEvent.setup()
-    expect(screen.queryByLabelText('判定条件')).toBeNull()
+    expect(
+      screen.queryByLabelText('判定条件', {
+        selector: 'input, select, textarea',
+      }),
+    ).toBeNull()
     expect(screen.queryByLabelText('対象工程')).toBeNull()
     await user.type(screen.getByLabelText('検索'), 'progress')
     await waitFor(() =>

@@ -148,6 +148,9 @@ export function MasterEditor({
     },
   })
   const invalidate = () => invalidateFresh(client, { queryKey: ['workspace'] })
+  // Attribute definitions have no effort calculation, so their trial only
+  // reports validation results (#94).
+  const validationOnly = definition.kind === 'attribute'
   const runTrial = useMutation({
     mutationFn: async () => {
       if (!editable) throw new Error(t('unauthorized'))
@@ -657,7 +660,8 @@ export function MasterEditor({
           </Toolbar>
         }
       >
-        {inputDefinitions.length > 0 && (
+        {validationOnly && <p>{t('trialValidationOnly')}</p>}
+        {!validationOnly && inputDefinitions.length > 0 && (
           <div className={styles.grid}>
             <SchemaFields
               fields={inputDefinitions}
@@ -666,26 +670,30 @@ export function MasterEditor({
             />
           </div>
         )}
-        <TextAreaField
-          label={t('parameters')}
-          value={parameters}
-          onChange={(value) => {
-            setParameters(value)
-            setTrial(null)
-          }}
-          disabled={runTrial.isPending}
-        />
-        <Field
-          label={t('expected')}
-          value={expected}
-          type="number"
-          step="any"
-          onChange={(value) => {
-            setExpected(value)
-            setTrial(null)
-          }}
-          disabled={runTrial.isPending}
-        />
+        {!validationOnly && (
+          <>
+            <TextAreaField
+              label={t('parameters')}
+              value={parameters}
+              onChange={(value) => {
+                setParameters(value)
+                setTrial(null)
+              }}
+              disabled={runTrial.isPending}
+            />
+            <Field
+              label={t('expected')}
+              value={expected}
+              type="number"
+              step="any"
+              onChange={(value) => {
+                setExpected(value)
+                setTrial(null)
+              }}
+              disabled={runTrial.isPending}
+            />
+          </>
+        )}
         {error !== null && (
           <ErrorState
             title={t('error')}
@@ -694,46 +702,48 @@ export function MasterEditor({
         )}
         {trial && (
           <>
-            <DataTable
-              tableId="master-editor-2"
-              rows={Object.entries(trial.results).map(([key, value]) => ({
-                key,
-                value,
-                expected: expected === '' ? null : Number(expected),
-                difference:
-                  expected !== '' && typeof value === 'number'
-                    ? value - Number(expected)
-                    : null,
-              }))}
-              rowKey={(row) => row.key}
-              columns={[
-                { key: 'key', label: t('name') },
-                {
-                  key: 'value',
-                  label: t('result'),
-                  render: (row) =>
-                    typeof row.value === 'number'
-                      ? display.formatNumber(row.value)
-                      : row.value,
-                },
-                {
-                  key: 'expected',
-                  label: t('expected'),
-                  render: (row) =>
-                    row.expected === null
-                      ? '—'
-                      : display.formatNumber(row.expected),
-                },
-                {
-                  key: 'difference',
-                  label: t('difference'),
-                  render: (row) =>
-                    row.difference === null
-                      ? '—'
-                      : display.formatNumber(row.difference),
-                },
-              ]}
-            />
+            {!validationOnly && (
+              <DataTable
+                tableId="master-editor-2"
+                rows={Object.entries(trial.results).map(([key, value]) => ({
+                  key,
+                  value,
+                  expected: expected === '' ? null : Number(expected),
+                  difference:
+                    expected !== '' && typeof value === 'number'
+                      ? value - Number(expected)
+                      : null,
+                }))}
+                rowKey={(row) => row.key}
+                columns={[
+                  { key: 'key', label: t('name') },
+                  {
+                    key: 'value',
+                    label: t('result'),
+                    render: (row) =>
+                      typeof row.value === 'number'
+                        ? display.formatNumber(row.value)
+                        : row.value,
+                  },
+                  {
+                    key: 'expected',
+                    label: t('expected'),
+                    render: (row) =>
+                      row.expected === null
+                        ? '—'
+                        : display.formatNumber(row.expected),
+                  },
+                  {
+                    key: 'difference',
+                    label: t('difference'),
+                    render: (row) =>
+                      row.difference === null
+                        ? '—'
+                        : display.formatNumber(row.difference),
+                  },
+                ]}
+              />
+            )}
             {Object.keys(trial.errors).length ? (
               <ErrorState
                 title={t('trialInvalid')}

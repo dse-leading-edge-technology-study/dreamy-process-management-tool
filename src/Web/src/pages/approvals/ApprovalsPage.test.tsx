@@ -150,7 +150,10 @@ it('uses request reason and API user names, localized fields, and exact process 
   ).toBeInTheDocument()
   expect(await screen.findAllByText(session.user!.name)).not.toHaveLength(0)
   expect(await screen.findByRole('cell', { name: 'Start date' })).toBeVisible()
-  const [target] = screen.getAllByRole('link', { name: /\(process-1-3\)$/ })
+  const process = await api.get('processes', 'process-1-3')
+  // The target shows the process name without its internal id (#93).
+  const [target] = screen.getAllByRole('link', { name: process.name })
+  expect(screen.queryByText(/process-1-3/)).not.toBeInTheDocument()
   expect(screen.queryByRole('link', { name: 'Target' })).not.toBeInTheDocument()
   expect(target).toHaveAttribute(
     'href',

@@ -1141,7 +1141,9 @@ describe('integrated process workspace', () => {
       screen.getByRole('button', { name: 'Search & display' }),
     )
     await userEvent.type(
-      screen.getByLabelText('Process name'),
+      screen.getByLabelText('Process name', {
+        selector: 'input, select, textarea',
+      }),
       'no-matching-process',
     )
     await userEvent.click(
@@ -1151,9 +1153,15 @@ describe('integrated process workspace', () => {
     await userEvent.click(
       screen.getByRole('button', { name: 'Search & display' }),
     )
-    await userEvent.clear(screen.getByLabelText('Process name'))
+    await userEvent.clear(
+      screen.getByLabelText('Process name', {
+        selector: 'input, select, textarea',
+      }),
+    )
     await userEvent.type(
-      screen.getByLabelText('Process name'),
+      screen.getByLabelText('Process name', {
+        selector: 'input, select, textarea',
+      }),
       'no-matching-process',
     )
     await userEvent.click(screen.getByRole('button', { name: 'Apply' }))
@@ -1176,7 +1184,12 @@ describe('integrated process workspace', () => {
     ).not.toBeInTheDocument()
 
     await userEvent.click(opener)
-    await userEvent.type(screen.getByLabelText('Process name'), 'design')
+    await userEvent.type(
+      screen.getByLabelText('Process name', {
+        selector: 'input, select, textarea',
+      }),
+      'design',
+    )
     await userEvent.click(screen.getByRole('button', { name: 'Apply' }))
     await waitFor(() =>
       expect(screen.getByTestId('location')).toHaveTextContent('q=design'),

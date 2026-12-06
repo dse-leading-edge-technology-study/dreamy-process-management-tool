@@ -71,6 +71,7 @@ import {
 import { expandTemplate } from './template'
 import {
   attributeValueIssue,
+  collidesWithStandardField,
   inheritedProcessAttributes,
   publishedAttributes,
   withInheritedAttributes,
@@ -4659,7 +4660,11 @@ class PersistentWorkspaceApi implements StubApi {
             master.kind === 'attribute' && master.status === 'published',
         )
         .flatMap((master) => master.definitions ?? master.schema ?? [])
-        .filter((definition) => (definition.target ?? 'process') === 'process'),
+        .filter(
+          (definition) =>
+            (definition.target ?? 'process') === 'process' &&
+            !collidesWithStandardField(definition),
+        ),
       processTypes: masters
         .filter(
           (master) =>

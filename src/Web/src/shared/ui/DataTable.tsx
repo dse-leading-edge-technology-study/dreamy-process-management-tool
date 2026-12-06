@@ -35,6 +35,9 @@ export interface Column<T> {
   // Give this column the space left over by the other columns.
   grow?: boolean
   whiteSpace?: CSSProperties['whiteSpace']
+  // Keep this column visible while scrolling sideways. The first column is
+  // always pinned; later pinned columns must follow it without gaps.
+  pinned?: boolean
 }
 export interface DataTableProps<T> {
   columns: readonly Column<T>[]
@@ -281,7 +284,16 @@ export function DataTable<T>({
     )
   }
   const hintId = useId()
-  const pinnedLeft = onSelectionChange ? selectionWidth : 0
+  const headerId = useId()
+  const pinnedOffsets = new Map<string, number>()
+  {
+    let left = onSelectionChange ? selectionWidth : 0
+    for (const [index, item] of columns.entries()) {
+      if (index > 0 && !item.pinned) break
+      pinnedOffsets.set(item.key, left)
+      left += currentWidth(item)
+    }
+  }
   const columnWidth = (item: Column<T>) =>
     widths[item.key] ?? (isFlexible(item) ? undefined : natural[item.key])
   const tableWidth =
@@ -497,20 +509,26 @@ export function DataTable<T>({
                   scope="col"
                   data-kind={item.kind}
                   data-grow={item.grow || undefined}
-                  data-pinned={index === 0 || undefined}
+                  data-pinned={pinnedOffsets.has(item.key) || undefined}
                   className={item.sortable ? styles.sortHeader : undefined}
                   style={cellStyle(
                     item,
                     widths[item.key],
                     fixedLayout,
-                    index === 0 ? pinnedLeft : undefined,
+                    pinnedOffsets.get(item.key),
                   )}
                   aria-sort={
                     sort?.key === item.key ? sort.direction : undefined
                   }
+                  // The separator has its own name, so point the header at its
+                  // label to keep the column name free of it.
+                  aria-labelledby={
+                    isResizable(item) ? `${headerId}-${index}` : undefined
+                  }
                 >
                   {item.sortable ? (
                     <button
+                      id={`${headerId}-${index}`}
                       className={styles.sortButton}
                       onClick={() =>
                         setSort({
@@ -530,6 +548,8 @@ export function DataTable<T>({
                         </span>
                       )}
                     </button>
+                  ) : isResizable(item) ? (
+                    <span id={`${headerId}-${index}`}>{item.label}</span>
                   ) : (
                     item.label
                   )}
@@ -679,12 +699,12 @@ export function DataTable<T>({
                             }
                           : undefined
                       }
-                      data-pinned={index === 0 || undefined}
+                      data-pinned={pinnedOffsets.has(item.key) || undefined}
                       style={cellStyle(
                         item,
                         widths[item.key],
                         fixedLayout,
-                        index === 0 ? pinnedLeft : undefined,
+                        pinnedOffsets.get(item.key),
                       )}
                     >
                       {onRowClick && index === 0 ? (

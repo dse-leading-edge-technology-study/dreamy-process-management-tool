@@ -180,7 +180,12 @@ describe('job controls', () => {
     renderPage(api)
     const user = userEvent.setup()
     await user.click(await screen.findByRole('button', { name: '出力条件' }))
-    await user.type(screen.getByLabelText('処理名'), 'actual-export')
+    await user.type(
+      screen.getByLabelText('処理名', {
+        selector: 'input, select, textarea',
+      }),
+      'actual-export',
+    )
     await user.click(screen.getByRole('button', { name: /列の指定方式/ }))
     await user.click(screen.getByRole('option', { name: '列を指定' }))
     await user.click(screen.getByRole('checkbox', { name: '説明' }))
@@ -251,12 +256,25 @@ describe('job controls', () => {
     renderPage(api)
     const user = userEvent.setup()
     await user.click(await screen.findByRole('button', { name: '出力条件' }))
-    await user.type(screen.getByLabelText('処理名'), 'preserved')
+    await user.type(
+      screen.getByLabelText('処理名', {
+        selector: 'input, select, textarea',
+      }),
+      'preserved',
+    )
     await user.click(screen.getByRole('button', { name: '出力を開始' }))
     await waitFor(() => expect(create).toHaveBeenCalled(), { timeout: 5000 })
     await screen.findByRole('button', { name: '受付を確認' })
-    expect(screen.getByLabelText('処理名')).toHaveValue('preserved')
-    expect(screen.getByLabelText('処理名')).toBeDisabled()
+    expect(
+      screen.getByLabelText('処理名', {
+        selector: 'input, select, textarea',
+      }),
+    ).toHaveValue('preserved')
+    expect(
+      screen.getByLabelText('処理名', {
+        selector: 'input, select, textarea',
+      }),
+    ).toBeDisabled()
     expect(screen.getByRole('button', { name: '出力を開始' })).toBeDisabled()
     await user.click(screen.getByRole('button', { name: '受付を確認' }))
     await user.click(await screen.findByRole('button', { name: '再送する' }))
@@ -500,7 +518,12 @@ describe('job controls', () => {
     )
     const user = userEvent.setup()
     await user.click(await screen.findByRole('button', { name: '出力条件' }))
-    await user.type(screen.getByLabelText('処理名'), 'late-export')
+    await user.type(
+      screen.getByLabelText('処理名', {
+        selector: 'input, select, textarea',
+      }),
+      'late-export',
+    )
     await user.click(screen.getByRole('button', { name: '出力を開始' }))
     await waitFor(() => expect(create).toHaveBeenCalled())
     fireEvent.click(
@@ -565,7 +588,12 @@ describe('job controls', () => {
     )
     const user = userEvent.setup()
     await user.click(await screen.findByRole('button', { name: '出力条件' }))
-    await user.type(screen.getByLabelText('処理名'), 'late-export')
+    await user.type(
+      screen.getByLabelText('処理名', {
+        selector: 'input, select, textarea',
+      }),
+      'late-export',
+    )
     await user.click(screen.getByRole('button', { name: '出力を開始' }))
     await waitFor(() => expect(create).toHaveBeenCalled())
     fireEvent.click(
@@ -578,7 +606,12 @@ describe('job controls', () => {
       screen.getByRole('button', { name: 'history forward', hidden: true }),
     )
     await user.click(await screen.findByRole('button', { name: '出力条件' }))
-    await user.type(screen.getByLabelText('処理名'), 'draft-export')
+    await user.type(
+      screen.getByLabelText('処理名', {
+        selector: 'input, select, textarea',
+      }),
+      'draft-export',
+    )
     invalidate.mockClear()
     release()
     await waitFor(async () =>
@@ -589,7 +622,11 @@ describe('job controls', () => {
       ).toBe(true),
     )
     await new Promise((resolve) => setTimeout(resolve, 100))
-    expect(screen.getByLabelText('処理名')).toHaveValue('draft-export')
+    expect(
+      screen.getByLabelText('処理名', {
+        selector: 'input, select, textarea',
+      }),
+    ).toHaveValue('draft-export')
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['workspace'] })
   })
   it.each(['新規取込', '出力条件'])(
@@ -752,7 +789,12 @@ describe('job controls', () => {
     renderPage(api)
     const user = userEvent.setup()
     await user.click(await screen.findByRole('button', { name: '新規取込' }))
-    await user.type(screen.getByLabelText('処理名'), 'row-errors')
+    await user.type(
+      screen.getByLabelText('処理名', {
+        selector: 'input, select, textarea',
+      }),
+      'row-errors',
+    )
     await user.click(
       await within(screen.getByRole('dialog', { name: '新規取込' })).findByRole(
         'button',

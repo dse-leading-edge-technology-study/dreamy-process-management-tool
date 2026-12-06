@@ -15,6 +15,7 @@ import {
   useDebouncedCallback,
   useDisplayPreferences,
   useKeywordHistorySync,
+  useMediaQuery,
 } from '../../shared/hooks'
 import {
   Button,
@@ -24,6 +25,7 @@ import {
   Field,
   FilterBar,
   ListPageHeader,
+  MoreMenu,
   SelectField,
   StatusBadge,
   Toolbar,
@@ -286,8 +288,44 @@ export default function JobsPage() {
   })
   const refresh = () => invalidateFresh(client, { queryKey: ['workspace'] })
   const locale = i18n.resolvedLanguage === 'en' ? 'en' : 'ja'
+  // Narrow screens drop the updated time and fold secondary actions into a
+  // menu so the initial columns fit without scrolling sideways (#91).
+  const narrow = useMediaQuery('(max-width: 1279px)')
   const time = (value: string | undefined | null) =>
     value ? display.formatDateTime(value) : '—'
+  const secondaryActions = (job: Job) => [
+    ...(job.rows.some((row) => row.status === 'failed')
+      ? [
+          <Button
+            key="repair"
+            size="compact"
+            onClick={() => setSelected({ id: job.id, kind: job.kind })}
+          >
+            {t('repair')}
+          </Button>,
+        ]
+      : []),
+    ...(job.kind === 'export'
+      ? [
+          <Button
+            key="download"
+            size="compact"
+            disabled={
+              job.status !== 'completed' ||
+              !job.content ||
+              job.scanStatus !== 'clean'
+            }
+            disabledReason={t(
+              `common:disabledReasons.${job.status !== 'completed' ? 'completed' : job.scanStatus !== 'clean' ? 'cleanFile' : 'noFile'}`,
+            )}
+            pending={download.isPending && download.variables?.id === job.id}
+            onClick={() => download.mutate(job)}
+          >
+            {t('download')}
+          </Button>,
+        ]
+      : []),
+  ]
   // Dialog mutations can resolve after the dialog that started them is gone.
   // The project context from the project bar is not a user filter.
   const isCondition = (key: string) => key !== 'jobId' && key !== 'projectId'
@@ -445,7 +483,13 @@ export default function JobsPage() {
               key: 'name',
               label: t('name'),
               kind: 'name',
-              render: (job) => job.name || job.fileName,
+              width: 120,
+              grow: true,
+              render: (job) => (
+                <span title={job.name || job.fileName || undefined}>
+                  {job.name || job.fileName}
+                </span>
+              ),
             },
             {
               key: 'kind',
@@ -476,6 +520,7 @@ export default function JobsPage() {
               kind: 'number',
               render: (job) => (
                 <progress
+                  className={styles.progress}
                   max={100}
                   value={job.progress}
                   aria-label={`${job.name} ${t('progress')}`}
@@ -499,14 +544,18 @@ export default function JobsPage() {
                 <span className={styles.time}>{time(job.createdAt)}</span>
               ),
             },
-            {
-              key: 'updatedAt',
-              label: t('updated'),
-              kind: 'date',
-              render: (job) => (
-                <span className={styles.time}>{time(job.updatedAt)}</span>
-              ),
-            },
+            ...(narrow
+              ? []
+              : [
+                  {
+                    key: 'updatedAt',
+                    label: t('updated'),
+                    kind: 'date' as const,
+                    render: (job: Job) => (
+                      <span className={styles.time}>{time(job.updatedAt)}</span>
+                    ),
+                  },
+                ]),
             {
               key: 'completedAt',
               label: t('completed'),
@@ -527,35 +576,17 @@ export default function JobsPage() {
                   >
                     {job.kind === 'import' ? t('validation') : t('details')}
                   </Button>
-                  {job.rows.some((row) => row.status === 'failed') && (
-                    <Button
-                      size="compact"
-                      onClick={() =>
-                        setSelected({ id: job.id, kind: job.kind })
-                      }
-                    >
-                      {t('repair')}
-                    </Button>
-                  )}
-                  {job.kind === 'export' && (
-                    <Button
-                      size="compact"
-                      disabled={
-                        job.status !== 'completed' ||
-                        !job.content ||
-                        job.scanStatus !== 'clean'
-                      }
-                      disabledReason={t(
-                        `common:disabledReasons.${job.status !== 'completed' ? 'completed' : job.scanStatus !== 'clean' ? 'cleanFile' : 'noFile'}`,
-                      )}
-                      pending={
-                        download.isPending && download.variables?.id === job.id
-                      }
-                      onClick={() => download.mutate(job)}
-                    >
-                      {t('download')}
-                    </Button>
-                  )}
+                  {narrow
+                    ? secondaryActions(job).length > 0 && (
+                        <MoreMenu
+                          label={t('rowActions', {
+                            name: job.name || job.fileName,
+                          })}
+                        >
+                          {secondaryActions(job)}
+                        </MoreMenu>
+                      )
+                    : secondaryActions(job)}
                 </div>
               ),
             },

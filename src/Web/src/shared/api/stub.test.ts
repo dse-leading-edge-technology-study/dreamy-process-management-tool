@@ -1726,13 +1726,13 @@ describe('persistent workspace adapter', () => {
     const definitions = await api.getMasterDefinitions()
     const definition = await api.getIntegrationDefinition()
     const metadata = await api.getProcessMetadata('project-1')
+    // Attribute definitions are edited in their own section, so the generic
+    // settings only keep the validity period (#94).
     expect(
       definitions
         .find((item) => item.kind === 'attribute')!
-        .fields.some(
-          (field) => field.id === 'precision' && field.type === 'number',
-        ),
-    ).toBe(true)
+        .fields.map((field) => field.id),
+    ).toEqual(['validFrom', 'validTo'])
     expect(definition.methodFields!.database).toContain('primaryKey')
     expect(metadata).toMatchObject({
       canEdit: true,

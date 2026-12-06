@@ -178,6 +178,8 @@ export const ja = {
   showDeleted: '削除済みを表示',
   trialInvalid: '試算にエラーがあります',
   noErrors: 'エラーなし',
+  trialValidationOnly:
+    '属性定義の内容を検証します。問題がなければ公開を申請できます。',
   runTrial: '試算を実行',
   submitRequest: '申請を送信',
   mapping: '連携マッピング',
@@ -468,6 +470,8 @@ export const en = {
   showDeleted: 'Show deleted',
   trialInvalid: 'Trial contains errors',
   noErrors: 'No errors',
+  trialValidationOnly:
+    'Validates the attribute definitions. If there are no errors, you can request publication.',
   runTrial: 'Run trial',
   submitRequest: 'Submit request',
   mapping: 'Integration mapping',

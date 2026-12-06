@@ -262,6 +262,18 @@ describe('Admin publication and version handling', () => {
       expect(await screen.findByText(label)).toBeVisible()
     },
   )
+  it('shows only validation results when trying out attribute definitions', async () => {
+    await i18n.changeLanguage('en')
+    setup(false, 'multiplier', 'attribute', 4)
+    fireEvent.click(await screen.findByRole('button', { name: 'Formula' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Trial' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Trial' })
+    expect(within(dialog).queryByLabelText('Trial input')).toBeNull()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Run trial' }))
+    expect(await within(dialog).findByText('No errors')).toBeVisible()
+    expect(within(dialog).queryByRole('table')).toBeNull()
+    expect(within(dialog).queryByText('actual')).toBeNull()
+  })
   it('persists calendar weekdays and holidays through the draft operation', async () => {
     await i18n.changeLanguage('en')
     const api = setup(false, 'multiplier', 'calendar')
@@ -355,9 +367,14 @@ describe('Admin publication and version handling', () => {
     await i18n.changeLanguage('en')
     const api = setup()
     fireEvent.click(await screen.findByRole('button', { name: 'Formula' }))
-    fireEvent.change(screen.getByLabelText(/Common code/), {
-      target: { value: 'new-code' },
-    })
+    fireEvent.change(
+      screen.getByLabelText(/Common code/, {
+        selector: 'input, select, textarea',
+      }),
+      {
+        target: { value: 'new-code' },
+      },
+    )
     fireEvent.change(screen.getByLabelText(/Japanese name/), {
       target: { value: '計算式' },
     })
