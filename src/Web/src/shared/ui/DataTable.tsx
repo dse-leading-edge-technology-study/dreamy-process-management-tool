@@ -110,6 +110,17 @@ function isClipped(element: HTMLElement) {
   )
 }
 
+function clippedContent(cell: HTMLElement) {
+  const clipped = [cell, ...cell.querySelectorAll<HTMLElement>('*')].filter(
+    (element) => isClipped(element) && element.textContent?.trim(),
+  )
+  return clipped.at(-1)
+}
+
+function hasOverflowTooltip<T>(column: Column<T>) {
+  return column.kind === 'code' || column.kind === 'name' || column.grow
+}
+
 function hasFocusableContent(cell: HTMLElement) {
   const selector =
     'a[href], area[href], button, input, select, textarea, [tabindex], [contenteditable="true"]'
@@ -317,13 +328,14 @@ export function DataTable<T>({
     target: HTMLElement
   } | null>(null)
   function showTooltip(target: HTMLElement, rowId: RowId, key: string) {
-    if (!isClipped(target)) return
+    const clipped = clippedContent(target)
+    if (!clipped) return
     const rect = target.getBoundingClientRect()
     const above = rect.bottom + 120 > window.innerHeight
     setTooltip({
       rowId,
       key,
-      text: target.textContent?.trim() ?? '',
+      text: clipped.textContent?.trim() ?? '',
       left: Math.max(8, Math.min(rect.left, window.innerWidth - 328)),
       top: above ? rect.top + 1 : rect.bottom - 1,
       above,
@@ -357,7 +369,7 @@ export function DataTable<T>({
       frame = undefined
       const cells = new Set(
         table.querySelectorAll<HTMLTableCellElement>(
-          'tbody td[data-kind="code"]',
+          'tbody td[data-kind="code"], tbody td[data-kind="name"], tbody td[data-grow="true"]',
         ),
       )
       for (const cell of observed) {
@@ -371,7 +383,8 @@ export function DataTable<T>({
           resize.observe(cell)
           observed.add(cell)
         }
-        const needsTabStop = isClipped(cell) && !hasFocusableContent(cell)
+        const needsTabStop =
+          Boolean(clippedContent(cell)) && !hasFocusableContent(cell)
         if (needsTabStop && cell.getAttribute('tabindex') !== '0')
           cell.setAttribute('tabindex', '0')
         else if (!needsTabStop && cell.hasAttribute('tabindex'))
@@ -647,13 +660,13 @@ export function DataTable<T>({
                           : undefined
                       }
                       onMouseEnter={
-                        item.kind === 'code'
+                        hasOverflowTooltip(item)
                           ? (event) =>
                               showTooltip(event.currentTarget, id, item.key)
                           : undefined
                       }
                       onMouseLeave={
-                        item.kind === 'code'
+                        hasOverflowTooltip(item)
                           ? (event) => {
                               if (
                                 !(
@@ -671,13 +684,13 @@ export function DataTable<T>({
                           : undefined
                       }
                       onFocus={
-                        item.kind === 'code'
+                        hasOverflowTooltip(item)
                           ? (event) =>
                               showTooltip(event.currentTarget, id, item.key)
                           : undefined
                       }
                       onBlur={
-                        item.kind === 'code'
+                        hasOverflowTooltip(item)
                           ? (event) => {
                               if (
                                 !event.currentTarget.contains(
@@ -690,7 +703,7 @@ export function DataTable<T>({
                           : undefined
                       }
                       onKeyDown={
-                        item.kind === 'code'
+                        hasOverflowTooltip(item)
                           ? (event) => {
                               if (event.key === 'Escape' && tooltip) {
                                 event.stopPropagation()

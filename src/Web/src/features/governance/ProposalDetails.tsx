@@ -5,6 +5,7 @@ import { useDisplayPreferences } from '../../shared/hooks'
 import { useTranslation } from '../../shared/i18n'
 import { Card, DataTable, StatusBadge } from '../../shared/ui'
 import { flattenDiffs } from '../versions/comparison'
+import { useProcessOptions } from '../processes/queries'
 import { formatValue } from './format'
 import { useFieldLabel } from './useFieldLabel'
 import { requesterName } from './presentation'
@@ -15,11 +16,19 @@ export function ProposalDetails({ proposal }: { proposal: Change }) {
   const fieldLabel = useFieldLabel(proposal.projectId, proposal.diffs)
   const locale = display.language === 'en' ? 'en' : 'ja'
   const rows = flattenDiffs(proposal.diffs, locale)
-  const names = new Map(
-    rows.flatMap((row) =>
+  const processes = useProcessOptions(
+    'processes',
+    { projectId: proposal.projectId, includeDeleted: true },
+    proposal.exclusions.length > 0,
+  )
+  const names = new Map([
+    ...(processes.data?.items ?? []).map(
+      (process) => [process.id, process.names[locale] || process.name] as const,
+    ),
+    ...rows.flatMap((row) =>
       row.entityName ? [[row.entityId, row.entityName] as const] : [],
     ),
-  )
+  ])
   const value = (field: string, entry: unknown) =>
     field === 'status' && typeof entry === 'string'
       ? t(`statusValues.${entry}`, { defaultValue: entry })
@@ -130,7 +139,9 @@ export function ProposalDetails({ proposal }: { proposal: Change }) {
           <ul>
             {proposal.exclusions.map((item) => (
               <li key={item.entityId}>
-                {names.get(item.entityId) ?? t('unnamed')}: {t(item.reason)}
+                {names.get(item.entityId) ??
+                  `${t('unnamed')} (${item.entityId})`}
+                : {t(item.reason)}
               </li>
             ))}
           </ul>

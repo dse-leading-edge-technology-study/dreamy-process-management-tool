@@ -10,6 +10,7 @@ import { i18n, registerNamespace } from '../../shared/i18n'
 import * as messages from './messages'
 import ApprovalsPage from './ApprovalsPage'
 import { formatPreferenceDateTime } from '../../shared/lib/dateOnly'
+import { ProposalDetails } from '../../features/governance/ProposalDetails'
 
 let api: ReturnType<typeof createStubApi>
 beforeEach(async () => {
@@ -21,6 +22,37 @@ afterEach(async () => {
   cleanup()
   vi.restoreAllMocks()
   await api.dispose()
+})
+it('shows names for excluded processes even when they have no diff', async () => {
+  await api.savePreferences({ ...(await api.getPreferences()), locale: 'en' })
+  const project = await api.get('projects', 'project-1')
+  const excluded = await api.get('processes', 'process-1-2')
+  const proposal = await api.previewChange({
+    projectId: project.id,
+    baseVersion: project.version,
+    reason: 'Move schedule',
+    edits: [2, 3].map((id) => ({
+      processId: `process-1-${id}`,
+      startDate: '2026-12-01',
+      endDate: '2026-12-04',
+    })),
+  })
+  expect(proposal.exclusions).toContainEqual({
+    entityId: excluded.id,
+    reason: 'fixed',
+  })
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ApiProvider api={api}>
+        <MemoryRouter>
+          <ProposalDetails proposal={proposal} />
+        </MemoryRouter>
+      </ApiProvider>
+    </QueryClientProvider>,
+  )
+  expect(
+    await screen.findByText(`${excluded.names.en || excluded.name}: Fixed`),
+  ).toBeVisible()
 })
 it.each([
   ['actual-release', 'Actuals protection release'],

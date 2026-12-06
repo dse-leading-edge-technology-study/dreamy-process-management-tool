@@ -396,6 +396,44 @@ test('only clipped code cells without controls add a keyboard stop', async ({
   await expect(page.getByRole('tooltip')).toHaveText(value)
 })
 
+test('reveals clipped plain and focusable name cells on hover and focus', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 768 })
+  await page.goto('/projects')
+  const table = page.locator('main table')
+  await expect(table.locator('tbody tr').first()).toBeVisible()
+  const customerIndex = await table
+    .getByRole('columnheader', { name: '顧客', exact: true })
+    .evaluate((header) => (header as HTMLTableCellElement).cellIndex)
+  const customer = table
+    .locator('tbody tr')
+    .first()
+    .locator('td')
+    .nth(customerIndex)
+  const longCustomer = '顧客名が長い場合の確認'.repeat(12)
+  await customer.evaluate((cell, text) => {
+    cell.textContent = text
+  }, longCustomer)
+  await expect(customer).toHaveAttribute('tabindex', '0')
+  await customer.hover()
+  await expect(page.getByRole('tooltip')).toHaveText(longCustomer)
+  await page.mouse.move(0, 0)
+  await customer.focus()
+  await expect(page.getByRole('tooltip')).toHaveText(longCustomer)
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('tooltip')).toHaveCount(0)
+
+  const name = table.locator('tbody td[data-kind="name"] a').first()
+  const longName = '長い案件名'.repeat(20)
+  await name.evaluate((element, text) => {
+    element.textContent = text
+  }, longName)
+  await name.focus()
+  await expect(page.getByRole('tooltip')).toHaveText(longName)
+  await expect(name.locator('..')).not.toHaveAttribute('tabindex', '0')
+})
+
 test('confirms before discarding terminology edits from escape or outside click', async ({
   page,
 }) => {

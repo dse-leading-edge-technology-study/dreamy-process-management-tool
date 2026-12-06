@@ -97,12 +97,18 @@ export function MasterEditor({
     [reason, setReason] = useState('')
   const [parameters, setParameters] = useState(''),
     [expected, setExpected] = useState('')
+  const savedFields = base?.draft?.schema?.length
+    ? base.draft.schema
+    : base?.schema?.length
+      ? base.schema
+      : definition.fields
   const rawFields = withCurrentLabels(
-    base?.draft?.schema?.length
-      ? base.draft.schema
-      : base?.schema?.length
-        ? base.schema
-        : definition.fields,
+    definition.kind === 'attribute'
+      ? definition.fields.map(
+          (field) =>
+            savedFields.find((saved) => saved.id === field.id) ?? field,
+        )
+      : savedFields,
     definition.fields,
   )
   const fields = rawFields.map((field) =>
