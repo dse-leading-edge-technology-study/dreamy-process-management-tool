@@ -344,6 +344,7 @@
   }
 }
 .aggregatedMark {
+  position: relative;
   margin-inline-start: 0.25rem;
   color: var(--color-text-muted);
   font-size: var(--font-sm);

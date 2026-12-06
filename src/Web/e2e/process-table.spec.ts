@@ -126,6 +126,62 @@ test('stretches the list table to the bottom of its pane', async ({ page }) => {
   ).toBeLessThanOrEqual(2)
 })
 
+for (const viewport of [
+  { width: 1440, height: 749 },
+  { width: 1024, height: 768 },
+]) {
+  test(`keeps scrolling inside the process list at ${viewport.width}x${viewport.height}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(viewport)
+    await page.goto('/projects/project-1/processes')
+    const list = page.getByRole('region', { name: '工程一覧のみ', exact: true })
+    const marker = list.getByText('Σ', { exact: true }).first()
+    await expect(marker).toBeVisible()
+    // Pad the short stub table with real aggregated row markup.
+    await marker.evaluate((el) => {
+      const row = el.closest('tr')!
+      const body = row.closest('tbody')!
+      while (body.rows.length < 60) body.appendChild(row.cloneNode(true))
+    })
+    const documentOverflow = () =>
+      page.evaluate(() => {
+        const root = document.scrollingElement!
+        return root.scrollHeight - root.clientHeight
+      })
+    expect(await documentOverflow()).toBe(0)
+
+    const scroller = list.locator('div:has(> table)')
+    const bottom = await scroller.evaluate((el) => {
+      el.scrollTop = el.scrollHeight
+      return {
+        scrollTop: el.scrollTop,
+        maxScrollTop: el.scrollHeight - el.clientHeight,
+      }
+    })
+    expect(bottom.scrollTop).toBeGreaterThan(0)
+    expect(bottom.scrollTop).toBe(bottom.maxScrollTop)
+
+    await scroller.hover()
+    const wheel = page.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          window.addEventListener(
+            'wheel',
+            () =>
+              requestAnimationFrame(() =>
+                requestAnimationFrame(() => resolve()),
+              ),
+            { once: true },
+          )
+        }),
+    )
+    await page.mouse.wheel(0, 600)
+    await wheel
+    expect(await page.evaluate(() => window.scrollY)).toBe(0)
+  })
+}
+
 test('keeps the list pane readable when narrow screens stack the side-by-side panes', async ({
   page,
 }) => {
