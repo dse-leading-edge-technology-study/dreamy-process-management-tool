@@ -78,7 +78,9 @@ describe('named planning drafts', () => {
       await waitFor(() => expect(create).toBeEnabled())
       await userEvent.click(create)
       await userEvent.type(
-        screen.getByLabelText(/Draft name/),
+        screen.getByLabelText(/Draft name/, {
+          selector: 'input, select, textarea',
+        }),
         'Delivery option',
       )
       await userEvent.click(screen.getByRole('button', { name: 'Save' }))

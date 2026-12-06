@@ -52,6 +52,7 @@ import {
   Field,
   FilterBar,
   ListPageHeader,
+  MoreMenu,
   SegmentedControl,
   SelectField,
   StatusBadge,
@@ -776,8 +777,9 @@ export default function ProcessesPage() {
       key: 'name',
       label: t('name'),
       kind: 'name',
-      width: 240,
+      width: 180,
       grow: true,
+      pinned: true,
       render: (row) => {
         const type = metadata.data?.processTypes.find(
           (type) => type.id === row.typeCode,
@@ -828,6 +830,7 @@ export default function ProcessesPage() {
             </span>
             <Button
               variant="ghost"
+              title={row.name}
               data-parent={parentIds.has(row.id)}
               onClick={(event) => openDirectDetail(row.id, undefined, event)}
               onDoubleClick={() => {
@@ -976,21 +979,32 @@ export default function ProcessesPage() {
       key: 'actions',
       label: t('detail'),
       kind: 'actions',
-      width: 180,
       render: (row) => (
         <div className={styles.rowActions}>
           <Button size="sm" onClick={() => openModalDetail(row.id)}>
             {t('detail')}
           </Button>
-          {canEdit && row.permissions?.canEdit && (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setInline({ id: row.id })}
-            >
-              {t('inline')}
-            </Button>
-          )}
+          {canEdit &&
+            row.permissions?.canEdit &&
+            (tabletColumns ? (
+              <MoreMenu label={t('rowActions', { name: row.name })}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setInline({ id: row.id })}
+                >
+                  {t('inline')}
+                </Button>
+              </MoreMenu>
+            ) : (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setInline({ id: row.id })}
+              >
+                {t('inline')}
+              </Button>
+            ))}
         </div>
       ),
     },

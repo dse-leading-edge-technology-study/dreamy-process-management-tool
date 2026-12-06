@@ -9,6 +9,38 @@ export function attributeTarget(definition: FieldDefinition): AttributeTarget {
   return definition.target ?? 'process'
 }
 
+/**
+ * Process fields the application already edits and shows. An attribute with
+ * the same id would appear twice in the editor and pickers (#94), so such
+ * definitions are not offered as process attributes.
+ */
+const standardProcessFields = new Set([
+  'name',
+  'status',
+  'progress',
+  'effort',
+  'startDate',
+  'endDate',
+  'dueDate',
+  'actualStartDate',
+  'actualEndDate',
+  'assignees',
+  'resource',
+  'type',
+  'barColor',
+  'plannedApportionedEffort',
+  'keyPlans',
+])
+
+export function collidesWithStandardField(
+  definition: FieldDefinition,
+): boolean {
+  return (
+    attributeTarget(definition) === 'process' &&
+    standardProcessFields.has(definition.id)
+  )
+}
+
 export function publishedAttributes(
   masters: readonly Master[],
   target: AttributeTarget,
@@ -18,7 +50,11 @@ export function publishedAttributes(
       (master) => master.kind === 'attribute' && master.status === 'published',
     )
     .flatMap((master) => master.definitions ?? [])
-    .filter((definition) => attributeTarget(definition) === target)
+    .filter(
+      (definition) =>
+        attributeTarget(definition) === target &&
+        !collidesWithStandardField(definition),
+    )
 }
 
 function validDate(value: string): boolean {

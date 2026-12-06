@@ -148,30 +148,10 @@ export function masterDefinitions(
       text('color', '色', 'Color', '#3b82f6'),
       text('icon', 'アイコン', 'Icon', 'square'),
     ]),
-    definition('attribute', '属性定義', 'Attributes', [
-      text('attributeId', '属性ID', 'Attribute ID'),
-      text('nameJa', '日本語名', 'Japanese name'),
-      text('nameEn', '英語名', 'English name'),
-      select('type', '型', 'Type', [
-        'text',
-        'number',
-        'boolean',
-        'date',
-        'select',
-      ]),
-      number('precision', '小数精度', 'Precision'),
-      text('unit', '単位', 'Unit'),
-      bool('required', '必須', 'Required'),
-      text('defaultValue', '既定値', 'Default value'),
-      number('minimum', '最小値', 'Minimum'),
-      number('maximum', '最大値', 'Maximum'),
-      text('validationExpression', '検証式', 'Validation expression'),
-      text('referenceMasterId', '参照マスタ', 'Reference master'),
-      bool('editable', '編集可', 'Editable', true),
-      bool('searchable', '検索可', 'Searchable', true),
-      bool('excelEnabled', 'Excel対象', 'Excel enabled', true),
-      ...dates(),
-    ]),
+    // The attribute definition itself is edited in the dedicated attribute
+    // definition section, so the generic settings only keep the validity
+    // period (#94).
+    definition('attribute', '属性定義', 'Attributes', [...dates()]),
     definition('template', 'テンプレート', 'Templates', [
       text('templateId', 'テンプレートID', 'Template ID'),
       number('publicVersion', '公開版', 'Published version', 1),
@@ -422,14 +402,6 @@ export function masterDefinitions(
     ]),
   ]
   const additional: Partial<Record<MasterKind, FieldDefinition[]>> = {
-    attribute: [
-      number('maxLength', '最大文字数', 'Maximum length'),
-      number('digits', '桁数', 'Digits'),
-      text('options', '候補コードと名称', 'Option codes and names'),
-      bool('active', '有効', 'Active', true),
-      bool('excelImportable', 'Excel取込可', 'Excel importable', true),
-      bool('excelExportable', 'Excel出力可', 'Excel exportable', true),
-    ],
     template: [
       bool('baseDateRequired', '基準日必須', 'Base date required', true),
       bool(

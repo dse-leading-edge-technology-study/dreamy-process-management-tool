@@ -118,8 +118,16 @@ export function ErrorState({
   )
 }
 const MENU_MARGIN = 8
-export function MoreMenu({ children }: { children: ReactNode }) {
+export function MoreMenu({
+  children,
+  label,
+}: {
+  children: ReactNode
+  // Name the trigger after its row when several menus share a screen.
+  label?: string
+}) {
   const { t } = useTranslation('common')
+  const name = label ?? t('moreActions')
   const [open, setOpen] = useState(false)
   const [position, setPosition] = useState<{ top: number; left: number }>()
   const trigger = useRef<HTMLButtonElement>(null)
@@ -181,8 +189,8 @@ export function MoreMenu({ children }: { children: ReactNode }) {
         ref={trigger}
         type="button"
         className={styles.moreMenuTrigger}
-        aria-label={t('moreActions')}
-        title={t('moreActions')}
+        aria-label={name}
+        title={name}
         aria-expanded={open}
         onClick={() => (open ? close(true) : setOpen(true))}
       >
@@ -193,7 +201,7 @@ export function MoreMenu({ children }: { children: ReactNode }) {
           <div
             ref={panel}
             role="group"
-            aria-label={t('moreActions')}
+            aria-label={name}
             className={styles.moreMenuPanel}
             style={{
               top: position?.top ?? 0,

@@ -137,7 +137,9 @@ test('shares dragged process column widths with the display settings', async ({
   const dragged = Math.round(await width(header))
   await page.getByRole('button', { name: '表示列', exact: true }).click()
   await page.getByRole('menuitem', { name: '列の並び順と幅' }).click()
-  await expect(page.getByLabel('状態の列幅')).toHaveValue(String(dragged))
+  await expect(
+    page.getByRole('spinbutton', { name: '状態の列幅' }),
+  ).toHaveValue(String(dragged))
 })
 
 test('resizes gantt label columns and keeps them after reload', async ({

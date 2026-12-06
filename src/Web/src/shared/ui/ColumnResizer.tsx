@@ -40,8 +40,9 @@ export function ColumnResizer({
       className={styles.columnResizer}
       role="separator"
       aria-orientation="vertical"
-      // A name here would also become part of the header's name, so the
-      // column is announced through the value text.
+      // Headers that contain this handle name themselves with
+      // aria-labelledby so this label does not become part of their name.
+      aria-label={t('columnWidthLabel', { name })}
       aria-valuetext={t('columnWidthValue', { name, width: value })}
       aria-describedby={describedBy}
       aria-valuemin={min}

@@ -5,6 +5,7 @@ import { useDisplayPreferences } from '../../shared/hooks'
 import { useTranslation } from '../../shared/i18n'
 import { Card, DataTable, StatusBadge } from '../../shared/ui'
 import { flattenDiffs } from '../versions/comparison'
+import { useProcessOptions } from '../processes/queries'
 import { formatValue } from './format'
 import { useFieldLabel } from './useFieldLabel'
 import { requesterName } from './presentation'
@@ -13,14 +14,28 @@ export function ProposalDetails({ proposal }: { proposal: Change }) {
   const display = useDisplayPreferences()
   const session = useSession()
   const fieldLabel = useFieldLabel(proposal.projectId, proposal.diffs)
-  const rows = flattenDiffs(proposal.diffs)
-  const value = (entry: unknown) =>
-    formatValue(entry, t('unset'), display.language, display.preferences)
+  const locale = display.language === 'en' ? 'en' : 'ja'
+  const rows = flattenDiffs(proposal.diffs, locale)
+  const processes = useProcessOptions(
+    'processes',
+    { projectId: proposal.projectId, includeDeleted: true },
+    proposal.exclusions.length > 0,
+  )
+  const names = new Map([
+    ...(processes.data?.items ?? []).map(
+      (process) => [process.id, process.names[locale] || process.name] as const,
+    ),
+    ...rows.flatMap((row) =>
+      row.entityName ? [[row.entityId, row.entityName] as const] : [],
+    ),
+  ])
+  const value = (field: string, entry: unknown) =>
+    field === 'status' && typeof entry === 'string'
+      ? t(`statusValues.${entry}`, { defaultValue: entry })
+      : formatValue(entry, t('unset'), display.language, display.preferences)
   return (
     <>
       <dl>
-        <dt>{t('requestId')}</dt>
-        <dd>{proposal.id}</dd>
         <dt>{t('status')}</dt>
         <dd>
           <StatusBadge
@@ -75,19 +90,16 @@ export function ProposalDetails({ proposal }: { proposal: Change }) {
               key: 'entityId',
               label: t('target'),
               sortable: true,
+              sortValue: (row) => row.entityName ?? '',
               render: (row) =>
                 row.resource === 'processes' ? (
                   <Link
                     to={`/projects/${proposal.projectId}/processes/${row.entityId}`}
                   >
-                    {row.entityName
-                      ? `${row.entityName} (${row.entityId})`
-                      : row.entityId}
+                    {row.entityName ?? t('unnamed')}
                   </Link>
-                ) : row.entityName ? (
-                  `${row.entityName} (${row.entityId})`
                 ) : (
-                  row.entityId
+                  (row.entityName ?? t('unnamed'))
                 ),
             },
             {
@@ -99,12 +111,14 @@ export function ProposalDetails({ proposal }: { proposal: Change }) {
             {
               key: 'before',
               label: t('before'),
-              render: (row) => value(row.before),
+              whiteSpace: 'nowrap',
+              render: (row) => value(row.field, row.before),
             },
             {
               key: 'after',
               label: t('after'),
-              render: (row) => value(row.after),
+              whiteSpace: 'nowrap',
+              render: (row) => value(row.field, row.after),
             },
           ]}
         />
@@ -125,7 +139,9 @@ export function ProposalDetails({ proposal }: { proposal: Change }) {
           <ul>
             {proposal.exclusions.map((item) => (
               <li key={item.entityId}>
-                {item.entityId}: {t(item.reason)}
+                {names.get(item.entityId) ??
+                  `${t('unnamed')} (${item.entityId})`}
+                : {t(item.reason)}
               </li>
             ))}
           </ul>

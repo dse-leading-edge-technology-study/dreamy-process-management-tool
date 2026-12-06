@@ -224,6 +224,8 @@ textarea.input {
   background: var(--surface-subtle);
   position: sticky;
   bottom: 0;
+  /* Stay above sticky table headers and pinned cells in the body (#93). */
+  z-index: 5;
 }
 .drawerOverlay {
   justify-content: flex-end;
@@ -594,6 +596,16 @@ textarea.input {
 .table th[data-grow='true'],
 .table td[data-grow='true'] {
   width: 99%;
+}
+/* Long names shorten with an ellipsis instead of pushing the other columns
+   out of view; the cell's min-width still keeps them readable. */
+.table th[data-kind='name'],
+.table td[data-kind='name'],
+.table th[data-grow='true'],
+.table td[data-grow='true'] {
+  max-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .table th[data-kind='code'],
 .table td[data-kind='code'] {

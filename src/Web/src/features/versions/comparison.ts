@@ -23,7 +23,21 @@ function fields(
   } else output[prefix] = value
   return output
 }
-export function flattenDiffs(diffs: readonly ChangeDiff[]): FieldDiff[] {
+function entityName(entity: unknown, locale: 'ja' | 'en') {
+  if (!entity || typeof entity !== 'object') return null
+  if ('name' in entity && typeof entity.name === 'string') return entity.name
+  // Masters and other localized entities keep their names per language.
+  if ('names' in entity && entity.names && typeof entity.names === 'object') {
+    const names = entity.names as Partial<Record<'ja' | 'en', unknown>>
+    const name = names[locale] || names.ja
+    if (typeof name === 'string' && name) return name
+  }
+  return null
+}
+export function flattenDiffs(
+  diffs: readonly ChangeDiff[],
+  locale: 'ja' | 'en' = 'ja',
+): FieldDiff[] {
   return diffs.flatMap((diff) => {
     const before = diff.before ? fields(diff.before) : {}
     const after = diff.after ? fields(diff.after) : {}
@@ -37,14 +51,7 @@ export function flattenDiffs(diffs: readonly ChangeDiff[]): FieldDiff[] {
             id: `${diff.resource}:${diff.entityId}:${field}`,
             resource: diff.resource,
             entityId: diff.entityId,
-            entityName: (() => {
-              const entity = diff.after ?? diff.before
-              return entity &&
-                'name' in entity &&
-                typeof entity.name === 'string'
-                ? entity.name
-                : null
-            })(),
+            entityName: entityName(diff.after ?? diff.before, locale),
             field,
             before: before[field],
             after: after[field],

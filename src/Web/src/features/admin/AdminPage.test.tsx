@@ -56,11 +56,20 @@ function setup(
   trialValue: number | string = 4,
   capabilities?: MasterCapabilities,
   actorRole = 'admin',
+  savedSchema?: {
+    live: Master['schema']
+    draft?: Master['schema']
+    current: Master['schema']
+  },
 ) {
   let current = structuredClone(master)
   current.kind = kind
   current.values = { [fieldId]: 2 }
   current.schema![0].id = fieldId
+  if (savedSchema) {
+    current.schema = savedSchema.live
+    if (savedSchema.draft) current.draft = { schema: savedSchema.draft }
+  }
   const update = vi.fn(
     async (_resource: string, _id: string, input: Partial<Master>) => {
       if (conflict)
@@ -109,7 +118,7 @@ function setup(
       {
         kind,
         names: { ja: '生成式', en: 'Formula' },
-        fields: current.schema,
+        fields: savedSchema ? savedSchema.current : current.schema,
         defaults: {},
         capabilities,
       },
@@ -135,6 +144,36 @@ function setup(
 }
 
 describe('Admin publication and version handling', () => {
+  it.each([false, true])(
+    'hides obsolete attribute settings from saved live and draft schemas (draft: %s)',
+    async (draft) => {
+      await i18n.changeLanguage('en')
+      const currentField = {
+        ...master.schema![0],
+        id: 'validFrom',
+        names: { ja: '開始', en: 'Valid from' },
+      }
+      const oldField = {
+        ...master.schema![0],
+        id: 'digits',
+        names: { ja: '桁数', en: 'Digits' },
+      }
+      const endField = {
+        ...currentField,
+        id: 'validTo',
+        names: { ja: '終了', en: 'Valid to' },
+      }
+      setup(false, 'validFrom', 'attribute', 4, undefined, 'admin', {
+        live: [currentField, oldField],
+        draft: draft ? [currentField, oldField] : undefined,
+        current: [currentField, endField],
+      })
+      fireEvent.click(await screen.findByRole('button', { name: 'Formula' }))
+      expect(await screen.findByLabelText(/Valid from/)).toBeVisible()
+      expect(screen.getByLabelText(/Valid to/)).toBeVisible()
+      expect(screen.queryByLabelText('Digits')).not.toBeInTheDocument()
+    },
+  )
   it('opens terminology settings without placing the form below the table', async () => {
     await i18n.changeLanguage('en')
     setup()
@@ -262,6 +301,18 @@ describe('Admin publication and version handling', () => {
       expect(await screen.findByText(label)).toBeVisible()
     },
   )
+  it('shows only validation results when trying out attribute definitions', async () => {
+    await i18n.changeLanguage('en')
+    setup(false, 'multiplier', 'attribute', 4)
+    fireEvent.click(await screen.findByRole('button', { name: 'Formula' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Trial' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Trial' })
+    expect(within(dialog).queryByLabelText('Trial input')).toBeNull()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Run trial' }))
+    expect(await within(dialog).findByText('No errors')).toBeVisible()
+    expect(within(dialog).queryByRole('table')).toBeNull()
+    expect(within(dialog).queryByText('actual')).toBeNull()
+  })
   it('persists calendar weekdays and holidays through the draft operation', async () => {
     await i18n.changeLanguage('en')
     const api = setup(false, 'multiplier', 'calendar')
@@ -355,9 +406,14 @@ describe('Admin publication and version handling', () => {
     await i18n.changeLanguage('en')
     const api = setup()
     fireEvent.click(await screen.findByRole('button', { name: 'Formula' }))
-    fireEvent.change(screen.getByLabelText(/Common code/), {
-      target: { value: 'new-code' },
-    })
+    fireEvent.change(
+      screen.getByLabelText(/Common code/, {
+        selector: 'input, select, textarea',
+      }),
+      {
+        target: { value: 'new-code' },
+      },
+    )
     fireEvent.change(screen.getByLabelText(/Japanese name/), {
       target: { value: '計算式' },
     })

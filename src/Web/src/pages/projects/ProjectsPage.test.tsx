@@ -102,12 +102,20 @@ describe('project list controls', () => {
       screen.getByRole('textbox', { name: '案件番号' }),
       'NEW-001',
     )
-    fireEvent.change(screen.getByLabelText(/^開始日/), {
-      target: { value: project.startDate },
-    })
-    fireEvent.change(screen.getByLabelText(/^完了日/), {
-      target: { value: project.endDate },
-    })
+    fireEvent.change(
+      screen.getByLabelText(/^開始日/, {
+        selector: 'input, select, textarea',
+      }),
+      {
+        target: { value: project.startDate },
+      },
+    )
+    fireEvent.change(
+      screen.getByLabelText(/^完了日/, { selector: 'input, select, textarea' }),
+      {
+        target: { value: project.endDate },
+      },
+    )
     await userEvent.type(screen.getByLabelText('関連受注番号'), '0007\n0008')
     await userEvent.type(screen.getByLabelText('関連生産番号'), '0009\n0010')
     await userEvent.click(screen.getByRole('button', { name: '保存' }))
@@ -636,13 +644,22 @@ describe('project list controls', () => {
     expect(
       screen.queryByRole('button', { name: '条件を解除' }),
     ).not.toBeInTheDocument()
-    await userEvent.selectOptions(screen.getByLabelText('機種'), 'lx')
+    await userEvent.selectOptions(
+      screen.getByLabelText('機種', {
+        selector: 'input, select, textarea',
+      }),
+      'lx',
+    )
     expect(
       screen.queryByRole('link', { name: first.names.ja }),
     ).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: second.names.ja })).toBeVisible()
     await userEvent.click(screen.getByRole('button', { name: '条件を解除' }))
-    expect(screen.getByLabelText('機種')).toHaveValue('')
+    expect(
+      screen.getByLabelText('機種', {
+        selector: 'input, select, textarea',
+      }),
+    ).toHaveValue('')
     expect(
       await screen.findByRole('link', { name: first.names.ja }),
     ).toBeVisible()
