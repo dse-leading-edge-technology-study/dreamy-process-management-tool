@@ -15,6 +15,7 @@ export function CapacityChart({
   demandLabel,
   capacityLabel,
   noCapacityLabel,
+  formatDate,
 }: {
   rows: ChartRow[]
   type: 'effort' | 'ratio'
@@ -25,6 +26,7 @@ export function CapacityChart({
   demandLabel: string
   capacityLabel: string
   noCapacityLabel: string
+  formatDate: (date: string) => string
 }) {
   const units = [...new Set(rows.map((row) => row.unit))]
   return (
@@ -62,7 +64,9 @@ export function CapacityChart({
           ].sort()[0],
         })
         const range = (start: string, end: string) =>
-          start === end ? start : `${start} – ${end}`
+          start === end
+            ? formatDate(start)
+            : `${formatDate(start)} – ${formatDate(end)}`
         const pointLabel = (date: string) => {
           const { start, end } = bounds(date)
           return range(start, end)

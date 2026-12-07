@@ -23,6 +23,7 @@ it('marks zero capacity with demand on the ratio chart instead of hiding it', ()
       demandLabel="需要工数"
       capacityLabel="有効工数"
       noCapacityLabel="能力なし"
+      formatDate={(date) => date}
     />,
   )
   expect(screen.getByText(/2026-11-26.*能力なし/)).toBeVisible()
@@ -52,6 +53,7 @@ it('distinguishes source units in multiple ratio chart captions and image names'
       demandLabel="需要工数"
       capacityLabel="有効工数"
       noCapacityLabel="能力なし"
+      formatDate={(date) => date}
     />,
   )
   for (const unit of ['h', 'machine']) {
@@ -99,6 +101,7 @@ it.each([
         demandLabel="需要工数"
         capacityLabel="有効工数"
         noCapacityLabel="能力なし"
+        formatDate={(date) => date}
       />,
     )
     expect(screen.getByText(`${label}: 能力なし`)).toBeVisible()
@@ -130,6 +133,7 @@ it('does not overlap the 100% threshold label with the maximum axis label', () =
       demandLabel="需要工数"
       capacityLabel="有効工数"
       noCapacityLabel="能力なし"
+      formatDate={(date) => date}
     />,
   )
   expect(document.querySelector('svg text')?.textContent).toBe('100')
@@ -155,6 +159,7 @@ it('shows the full clipped range and a separate threshold for multiple weeks', (
       demandLabel="需要工数"
       capacityLabel="有効工数"
       noCapacityLabel="能力なし"
+      formatDate={(date) => date}
     />,
   )
   expect(screen.getByText('2026-11-25 – 2026-12-02 · — 100%')).toBeVisible()

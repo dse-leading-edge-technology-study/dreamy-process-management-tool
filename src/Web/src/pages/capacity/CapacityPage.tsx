@@ -164,6 +164,8 @@ export default function CapacityPage() {
   }
   const projects = useCollectionPages('projects')
   const resources = useCollectionPages('resources')
+  const [refreshing, setRefreshing] = useState(false)
+  const refreshInProgress = useRef(false)
   const processIds = contribution?.row.processIds ?? []
   const processes = useQuery({
     queryKey: ['workspace', 'capacity', 'contributing-processes', processIds],
@@ -226,19 +228,45 @@ export default function CapacityPage() {
         calculatedAt: results.map((result) => result.calculatedAt).sort()[0],
       }
     },
-    enabled: canLoad && resources.isSuccess,
+    enabled: canLoad && resources.isSuccess && !refreshing,
   })
   const refreshCapacity = async () => {
-    const updatedProjects = await projects.refetch()
-    if (!updatedProjects.isSuccess || !completePeriod || invalidDates) return
-    const projectIds = updatedProjects.data
-      .filter((project) => !projectId || project.id === projectId)
-      .map((project) => project.id)
-    await invalidateFresh(queryClient, {
-      queryKey: ['workspace', 'capacity', 'cross-project', projectIds, period],
-      exact: true,
-      refetchType: 'all',
-    })
+    if (refreshInProgress.current) return
+    refreshInProgress.current = true
+    setRefreshing(true)
+    try {
+      await queryClient.cancelQueries({
+        queryKey: ['workspace', 'capacity', 'cross-project'],
+      })
+      const [updatedProjects, updatedResources] = await Promise.all([
+        projects.refetch(),
+        resources.refetch(),
+      ])
+      if (
+        !updatedProjects.isSuccess ||
+        !updatedResources.isSuccess ||
+        !completePeriod ||
+        invalidDates
+      )
+        return
+      const projectIds = updatedProjects.data
+        .filter((project) => !projectId || project.id === projectId)
+        .map((project) => project.id)
+      await invalidateFresh(queryClient, {
+        queryKey: [
+          'workspace',
+          'capacity',
+          'cross-project',
+          projectIds,
+          period,
+        ],
+        exact: true,
+        refetchType: 'none',
+      })
+    } finally {
+      refreshInProgress.current = false
+      setRefreshing(false)
+    }
   }
   const activeResources = resources.data ?? []
   const scope = resourceId ? resourceScope(activeResources, resourceId) : null
@@ -421,7 +449,7 @@ export default function CapacityPage() {
             <IconButton
               label={t('refresh')}
               onClick={() => void refreshCapacity()}
-              pending={query.isFetching || projects.isFetching}
+              pending={query.isFetching || refreshing}
               disabled={!canLoad}
               disabledReason={t('common:disabledReasons.date')}
             >
@@ -448,12 +476,7 @@ export default function CapacityPage() {
       {(projects.isError ||
         resources.isError ||
         (canLoad && query.isError)) && (
-        <ErrorState
-          onRetry={() => {
-            if (resources.isError) void resources.refetch()
-            void refreshCapacity()
-          }}
-        />
+        <ErrorState onRetry={() => void refreshCapacity()} />
       )}
       {canLoad && query.data && resources.isSuccess && (
         <Card className={styles.timelineCard}>
@@ -474,6 +497,7 @@ export default function CapacityPage() {
             demandLabel={t('demand')}
             capacityLabel={t('capacity')}
             noCapacityLabel={t('no-capacity')}
+            formatDate={display.formatDate}
           />
           {timelineRows.length === 0 ? (
             <EmptyState />
