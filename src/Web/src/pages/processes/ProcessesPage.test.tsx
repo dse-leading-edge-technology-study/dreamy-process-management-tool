@@ -64,6 +64,39 @@ function setup(path = '/projects/project-1/processes', actions?: HTMLElement) {
 }
 
 describe('integrated process workspace', () => {
+  it.each(['processes', 'gantt'])(
+    'uses saved progress formatting in %s without changing process values',
+    async (mode) => {
+      const preferences = await api.getPreferences()
+      await api.savePreferences({
+        ...preferences,
+        locale: 'en',
+        progressFractionDigits: 2,
+        progressRounding: 'truncate',
+      })
+      const leaf = await api.get('processes', 'process-1-2')
+      setup(`/projects/project-1/${mode}`)
+      const formatted = `${leaf.progress.toFixed(2)}%`
+      if (mode === 'gantt') {
+        expect(
+          (
+            await screen.findAllByRole('button', {
+              name: new RegExp(`${leaf.code} ${leaf.name} · ${formatted}`),
+            })
+          )[0],
+        ).toBeVisible()
+      } else {
+        const list = within(
+          await screen.findByRole('region', { name: 'Process list' }),
+        )
+        const row = (
+          await list.findByRole('button', { name: leaf.name })
+        ).closest('tr')!
+        expect(within(row).getByText(formatted)).toBeVisible()
+      }
+      expect((await api.get('processes', leaf.id)).progress).toBe(leaf.progress)
+    },
+  )
   it('places the new process action in the project header', async () => {
     const actions = document.createElement('div')
     document.body.append(actions)

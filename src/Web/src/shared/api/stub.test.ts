@@ -1781,7 +1781,12 @@ describe('persistent workspace adapter', () => {
       entity: project,
     })
     const legacyPreferences = Object.fromEntries(
-      Object.entries(defaultPreferences).filter(([key]) => key !== 'density'),
+      Object.entries(defaultPreferences).filter(
+        ([key]) =>
+          !['density', 'progressFractionDigits', 'progressRounding'].includes(
+            key,
+          ),
+      ),
     )
     await old.table('metadata').bulkPut([
       { key: 'initialized', value: true },
@@ -1799,6 +1804,8 @@ describe('persistent workspace adapter', () => {
     ).not.toHaveLength(0)
     expect(await migrated.getPreferences()).toMatchObject({
       density: 'compact',
+      progressFractionDigits: 1,
+      progressRounding: 'round',
     })
     expect((await migrated.list('projects')).items).toHaveLength(1)
     expect((await migrated.list('processes')).items).toHaveLength(0)

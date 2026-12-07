@@ -54,6 +54,33 @@ function setup(
   return api
 }
 describe('my work tabs and access', () => {
+  it('uses the saved progress display settings for assigned processes', async () => {
+    const api = createStubApi({
+      databaseName: crypto.randomUUID(),
+      scenario: { projectIds: ['project-1'] },
+    })
+    const preferences = await api.getPreferences()
+    await api.savePreferences({
+      ...preferences,
+      progressFractionDigits: 2,
+      progressRounding: 'truncate',
+    })
+    const user = (await api.getSession()).user!
+    const process = (await api.list('processes', { limit: 10000 })).items.find(
+      (item) =>
+        item.projectId === 'project-1' &&
+        item.status !== 'completed' &&
+        item.assigneeIds.includes(user.id) &&
+        !item.progressUnset,
+    )!
+    setup(api)
+    const row = (
+      await screen.findByRole('button', { name: process.names.ja })
+    ).closest('tr')!
+    expect(
+      within(row).getByText(`${process.progress.toFixed(2)}%`),
+    ).toBeVisible()
+  })
   it('displays history using the saved date and independent twelve-hour time format', async () => {
     const api = createStubApi({ databaseName: crypto.randomUUID() })
     const preferences = await api.getPreferences()

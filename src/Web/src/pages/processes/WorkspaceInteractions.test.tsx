@@ -744,7 +744,7 @@ describe('workspace display and scheduling interactions', () => {
       }),
     )
     expect(row.getByText('0 h')).toBeVisible()
-    expect(row.getByText('25%')).toBeVisible()
+    expect(row.getByText('25.0%')).toBeVisible()
     expect(row.getByText('Inspected')).toBeVisible()
     expect(row.getByText('No', { exact: true })).toBeVisible()
     expect(row.getByText('Urgent', { exact: true })).toBeVisible()
@@ -890,7 +890,7 @@ describe('workspace display and scheduling interactions', () => {
         aggregate === 'count'
           ? String(members.length)
           : aggregate === 'progress'
-            ? `${leaves.reduce((sum, row) => sum + row.progress, 0) / leaves.length}%`
+            ? `${(leaves.reduce((sum, row) => sum + row.progress, 0) / leaves.length).toFixed(1)}%`
             : `${leaves.reduce((sum, row) => sum + (row.effort ?? 0), 0)} ${records[0].unit}`
       if (aggregate !== 'count')
         expect(leaves.length).toBeLessThan(members.length)

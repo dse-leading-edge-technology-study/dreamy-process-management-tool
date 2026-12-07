@@ -16,6 +16,7 @@ import { useDisplayPreferences } from '../../shared/hooks'
 import { toDateOnly } from '../../shared/lib/dateOnly'
 import { processDelayDays } from '../../shared/lib/processDelay'
 import { formatAttributeValue } from '../../features/attributes/format'
+import { formatProgressNumber } from '../../features/processes/progressText'
 import {
   Button,
   Card,
@@ -329,7 +330,9 @@ export default function SummaryPage() {
                       <dd>
                         {metric.value === null
                           ? '—'
-                          : display.formatNumber(metric.value)}
+                          : metric.id === 'progress'
+                            ? formatProgressNumber(metric.value, display)
+                            : display.formatNumber(metric.value)}
                         {metric.value !== null && metric.unit && (
                           <small> {metric.unit}</small>
                         )}

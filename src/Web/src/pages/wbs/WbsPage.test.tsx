@@ -1,5 +1,11 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
 import { ApiProvider, type WorkspaceApi } from '../../shared/api'
@@ -152,6 +158,8 @@ describe('WbsPage', () => {
       ...preferences,
       dateFormat: 'dd/MM/yyyy',
       timeZone: 'America/New_York',
+      progressFractionDigits: 2,
+      progressRounding: 'truncate',
     })
     const metadata = await api.getWbsMetadata('project-1')
     const task = await api.create('wbs', {
@@ -169,6 +177,7 @@ describe('WbsPage', () => {
       processIds: [],
       comments: [],
       progressBasis: '',
+      progress: 70,
     })
     try {
       render(
@@ -183,7 +192,12 @@ describe('WbsPage', () => {
         </MemoryRouter>,
       )
       expect(await screen.findByText('03/11/2026')).toBeInTheDocument()
+      const row = screen
+        .getByText('表示形式', { selector: 'td' })
+        .closest('tr')!
+      expect(within(row).getByText('70.00')).toBeInTheDocument()
       expect((await api.get('wbs', task.id)).startDate).toBe('2026-11-03')
+      expect((await api.get('wbs', task.id)).progress).toBe(70)
     } finally {
       client.clear()
       await api.dispose()

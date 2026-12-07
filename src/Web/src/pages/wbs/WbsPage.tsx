@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { formatProgressNumber } from '../../features/processes/progressText'
 import {
   useApi,
   useCollection,
@@ -265,7 +266,7 @@ export default function WbsPage() {
                 render: (task) =>
                   task.progress === null
                     ? t('missing')
-                    : display.formatNumber(task.progress),
+                    : formatProgressNumber(task.progress, display),
               },
               {
                 key: 'remainingEffort',

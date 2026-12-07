@@ -59,6 +59,22 @@ function setup(
   return { api, list, query, unmount: view.unmount, reopen }
 }
 describe('project list controls', () => {
+  it('uses the saved progress display settings in the project list', async () => {
+    const api = createStubApi({ databaseName: crypto.randomUUID() })
+    const preferences = await api.getPreferences()
+    await api.savePreferences({
+      ...preferences,
+      progressFractionDigits: 2,
+      progressRounding: 'truncate',
+    })
+    const project = await api.get('projects', 'project-1')
+    setup('/projects', api)
+    const row = (
+      await screen.findByRole('link', { name: project.names.ja })
+    ).closest('tr')!
+    expect(row).toHaveTextContent('42.00%')
+    expect((await api.get('projects', project.id)).progress).toBe(42)
+  })
   it('uses the navigation title without duplicating the my-work destination', async () => {
     setup()
     expect(

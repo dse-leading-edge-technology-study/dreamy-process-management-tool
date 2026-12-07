@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { formatProgressNumber } from '../../features/processes/progressText'
 import {
   useApi,
   useCollection,
@@ -228,10 +229,7 @@ export default function ProjectsPage() {
                 label={t(`statuses.${project.status}`)}
               />
             ) : key === 'progress' ? (
-              display.formatNumber(project.progress / 100, {
-                style: 'percent',
-                maximumFractionDigits: 1,
-              })
+              `${formatProgressNumber(project.progress, display)}%`
             ) : key === 'startDate' || key === 'endDate' ? (
               project[key] ? (
                 display.formatDate(project[key])

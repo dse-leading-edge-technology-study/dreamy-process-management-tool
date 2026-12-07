@@ -717,6 +717,8 @@ export interface Preferences {
   dateFormat: 'yyyy-MM-dd' | 'dd/MM/yyyy' | 'MM/dd/yyyy'
   timeFormat: 'HH:mm' | 'h:mm a'
   numberFormat: Locale
+  progressFractionDigits?: 0 | 1 | 2
+  progressRounding?: 'round' | 'truncate'
   density: 'compact' | 'standard'
   weekStartsOn: 0 | 1
   columns: Record<string, string[]>
