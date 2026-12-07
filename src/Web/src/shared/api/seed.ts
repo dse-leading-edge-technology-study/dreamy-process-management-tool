@@ -94,7 +94,7 @@ function addLargePlan(
     const id = `resource-person-${i + 1}`
     const resource = {
       ...named(id, ja, en),
-      projectId,
+      projectId: null,
       code: `EMP-${String(i + 1).padStart(3, '0')}`,
       parentId: null,
       kind: 'person',
