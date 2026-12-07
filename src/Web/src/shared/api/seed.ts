@@ -544,12 +544,9 @@ export function seedData(): SeedData {
     retryCount: 3,
   })
   for (const definition of masterDefinitions()) {
+    if (definition.kind === 'resource') continue
     const existing = data.masters.find(
-      (master) =>
-        master.kind === definition.kind &&
-        (definition.kind === 'resource'
-          ? master.id === 'master-resource'
-          : true),
+      (master) => master.kind === definition.kind,
     )
     if (existing) {
       existing.schema = definition.fields

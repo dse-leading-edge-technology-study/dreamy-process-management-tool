@@ -247,8 +247,10 @@ export class WorkspaceDatabase extends Dexie {
         )
           throw problem(503, 'indexeddb-schema-incompatible')
         const entities = tx.table<StoredEntity>('entities')
-        const seed = seedData()
-        for (const resource of seed.resources) {
+        const storedResources = (
+          await entities.where('resource').equals('resources').toArray()
+        ).map((stored) => stored.entity as ResourceMap['resources'])
+        for (const resource of storedResources) {
           const key = `masters:${resource.id}`
           if (await entities.get(key)) continue
           const kind =
@@ -262,6 +264,7 @@ export class WorkspaceDatabase extends Dexie {
             resource: 'masters',
             entity: {
               ...resource,
+              deletedAt: resource.deletedAt,
               kind: 'resource',
               code: resource.code,
               status: 'published',
@@ -292,8 +295,13 @@ export class WorkspaceDatabase extends Dexie {
           if (schema !== 9 && schema !== 10)
             throw problem(503, 'indexeddb-schema-incompatible')
           if (schema === 9) {
-            const seed = seedData()
-            for (const resource of seed.resources) {
+            const storedResources = (
+              await this.entities
+                .where('resource')
+                .equals('resources')
+                .toArray()
+            ).map((stored) => stored.entity as ResourceMap['resources'])
+            for (const resource of storedResources) {
               const key = `masters:${resource.id}`
               if (await this.entities.get(key)) continue
               const kind =
@@ -307,6 +315,7 @@ export class WorkspaceDatabase extends Dexie {
                 resource: 'masters',
                 entity: {
                   ...resource,
+                  deletedAt: resource.deletedAt,
                   kind: 'resource',
                   code: resource.code,
                   status: 'published',
