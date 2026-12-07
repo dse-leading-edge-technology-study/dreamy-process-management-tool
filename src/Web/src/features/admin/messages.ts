@@ -132,6 +132,7 @@ export const ja = {
     'master-permission-denied': 'この設定を操作する権限がありません',
     'invalid-template': 'テンプレートの参照または設定を確認してください',
   },
+  attributeStandardFieldDetail: '属性「{{attribute}}」（ID: {{id}}）',
   weekdays: '稼働する曜日',
   weekdaysNames: {
     0: '日曜日',
@@ -426,6 +427,7 @@ export const en = {
       'You do not have permission for this configuration',
     'invalid-template': 'Check the template references and configuration',
   },
+  attributeStandardFieldDetail: '{{attribute}} (ID: {{id}})',
   weekdays: 'Working weekdays',
   weekdaysNames: {
     0: 'Sunday',

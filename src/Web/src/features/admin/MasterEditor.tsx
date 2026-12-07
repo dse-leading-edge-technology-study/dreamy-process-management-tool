@@ -92,6 +92,9 @@ export function MasterEditor({
     [discard, setDiscard] = useState(false)
   const [error, setError] = useState<unknown>(null),
     [latest, setLatest] = useState<Master | null>(null)
+  const [standardFieldErrorIndexes, setStandardFieldErrorIndexes] = useState<
+    number[]
+  >([])
   const [trialOpen, setTrialOpen] = useState(false),
     [requestOpen, setRequestOpen] = useState(false)
   const [trial, setTrial] = useState<MasterTrial | null>(null),
@@ -234,9 +237,12 @@ export function MasterEditor({
     setDirty(true)
     setTrial(null)
     setNotice('')
+    setError(null)
+    setStandardFieldErrorIndexes([])
   }
   const submit = form.handleSubmit(async (values) => {
     setError(null)
+    setStandardFieldErrorIndexes([])
     if (!editable) {
       setError(new Error(t('unauthorized')))
       return
@@ -265,10 +271,14 @@ export function MasterEditor({
       setError(new Error(t('attributeTargetLocked')))
       return
     }
-    if (
-      definition.kind === 'attribute' &&
-      definitions.some(collidesWithStandardField)
-    ) {
+    const standardFieldCollisions =
+      definition.kind === 'attribute'
+        ? definitions.flatMap((field, index) =>
+            collidesWithStandardField(field) ? [index] : [],
+          )
+        : []
+    if (standardFieldCollisions.length > 0) {
+      setStandardFieldErrorIndexes(standardFieldCollisions)
       setError(new Error(t('errorCodes.attribute-standard-field')))
       return
     }
@@ -344,6 +354,55 @@ export function MasterEditor({
     }
   })
   const conflict = error instanceof ApiError && error.problem.status === 409
+  const standardFieldErrorDetails = standardFieldErrorIndexes.flatMap(
+    (index) => {
+      const field = definitions[index]
+      return field
+        ? [
+            t('attributeStandardFieldDetail', {
+              attribute:
+                field.names[display.language] ||
+                field.names.ja ||
+                `${t('fieldKey')} ${index + 1}`,
+              id: field.id,
+            }),
+          ]
+        : []
+    },
+  )
+  const errorDescription =
+    error instanceof ApiError
+      ? [
+          `${t(`errorCodes.${error.problem.code}`, { defaultValue: error.problem.title })}${error.problem.detail ? `: ${error.problem.detail}` : ''}`,
+          ...Object.entries(error.problem.errors ?? {}).map(
+            ([path, messages]) => `${path}: ${messages.join(', ')}`,
+          ),
+          `(${error.problem.correlationId})`,
+        ].join(' · ')
+      : error instanceof Error
+        ? [error.message, ...standardFieldErrorDetails].join(' · ')
+        : undefined
+  const errorAlert = () =>
+    error !== null ? (
+      <ErrorState
+        title={conflict ? t('conflict') : t('error')}
+        description={errorDescription}
+        action={
+          conflict && (
+            <Button
+              onClick={() =>
+                void api
+                  .get('masters', base!.id)
+                  .then(setLatest)
+                  .catch(setError)
+              }
+            >
+              {t('reload')}
+            </Button>
+          )
+        }
+      />
+    ) : null
   const currentValues = () => ({
     code,
     names,
@@ -363,97 +422,70 @@ export function MasterEditor({
       onClose={onClose}
       dirty={dirty || form.formState.isDirty}
       footer={
-        <Toolbar>
-          <Button
-            disabled={busy}
-            disabledReason={t('common:disabledReasons.pending')}
-            onClick={() =>
-              dirty || form.formState.isDirty ? setDiscard(true) : onClose()
-            }
-          >
-            {t('close')}
-          </Button>
-          <Button
-            disabled={locked || !base || dirty || form.formState.isDirty}
-            disabledReason={
-              locked ? lockedReason : t('common:disabledReasons.saveFirst')
-            }
-            onClick={() => {
-              setTrialOpen(true)
-              setError(null)
-            }}
-            data-control="admin.M12"
-          >
-            {t('trial')}
-          </Button>
-          <Button
-            disabled={
-              busy ||
-              !publishable ||
-              !trial ||
-              dirty ||
-              form.formState.isDirty ||
-              trialForm.formState.isDirty ||
-              Object.keys(trial.errors).length > 0
-            }
-            disabledReason={t(
-              `common:disabledReasons.${busy ? 'pending' : 'publishTrial'}`,
-            )}
-            onClick={() => setRequestOpen(true)}
-            data-control="admin.M13"
-          >
-            {t('request')}
-          </Button>
-          <Button
-            variant="primary"
-            pending={save.isPending}
-            disabled={locked}
-            disabledReason={lockedReason}
-            onClick={() => void submit()}
-            data-control="admin.M11"
-          >
-            {t('draft')}
-          </Button>
-        </Toolbar>
+        <div className={styles.footerContent}>
+          {errorAlert()}
+          <Toolbar>
+            <Button
+              disabled={busy}
+              disabledReason={t('common:disabledReasons.pending')}
+              onClick={() =>
+                dirty || form.formState.isDirty ? setDiscard(true) : onClose()
+              }
+            >
+              {t('close')}
+            </Button>
+            <Button
+              disabled={locked || !base || dirty || form.formState.isDirty}
+              disabledReason={
+                locked ? lockedReason : t('common:disabledReasons.saveFirst')
+              }
+              onClick={() => {
+                setTrialOpen(true)
+                setError(null)
+                setStandardFieldErrorIndexes([])
+              }}
+              data-control="admin.M12"
+            >
+              {t('trial')}
+            </Button>
+            <Button
+              disabled={
+                busy ||
+                !publishable ||
+                !trial ||
+                dirty ||
+                form.formState.isDirty ||
+                trialForm.formState.isDirty ||
+                Object.keys(trial.errors).length > 0
+              }
+              disabledReason={t(
+                `common:disabledReasons.${busy ? 'pending' : 'publishTrial'}`,
+              )}
+              onClick={() => {
+                setError(null)
+                setStandardFieldErrorIndexes([])
+                setRequestOpen(true)
+              }}
+              data-control="admin.M13"
+            >
+              {t('request')}
+            </Button>
+            <Button
+              variant="primary"
+              pending={save.isPending}
+              disabled={locked}
+              disabledReason={lockedReason}
+              onClick={() => void submit()}
+              data-control="admin.M11"
+            >
+              {t('draft')}
+            </Button>
+          </Toolbar>
+        </div>
       }
     >
       <div className={styles.form}>
-        {error !== null && (
-          <ErrorState
-            title={conflict ? t('conflict') : t('error')}
-            description={
-              error instanceof ApiError
-                ? `${t(`errorCodes.${error.problem.code}`, { defaultValue: error.problem.title })}${error.problem.detail ? `: ${error.problem.detail}` : ''} (${error.problem.correlationId})`
-                : error instanceof Error
-                  ? error.message
-                  : undefined
-            }
-            action={
-              conflict && (
-                <Button
-                  onClick={() =>
-                    void api
-                      .get('masters', base!.id)
-                      .then(setLatest)
-                      .catch(setError)
-                  }
-                >
-                  {t('reload')}
-                </Button>
-              )
-            }
-          />
-        )}
         {notice && <p role="status">{notice}</p>}
-        {error instanceof ApiError && error.problem.errors && (
-          <ul role="alert">
-            {Object.entries(error.problem.errors).map(([path, messages]) => (
-              <li key={path}>
-                {path}: {messages.join(', ')}
-              </li>
-            ))}
-          </ul>
-        )}
         {references.isPending && <p role="status">{t('loading')}</p>}
         {references.error !== null && (
           <ErrorState onRetry={references.refetch} />
@@ -539,6 +571,7 @@ export function MasterEditor({
               definitions={definitions}
               targetSelectable={definition.kind === 'attribute'}
               publishedDefinitions={publishedDefinitions}
+              standardFieldErrorIndexes={standardFieldErrorIndexes}
               disabled={locked}
               disabledReason={lockedReason}
               onChange={(value) => {
@@ -660,24 +693,27 @@ export function MasterEditor({
         title={t('trial')}
         onClose={() => setTrialOpen(false)}
         footer={
-          <Toolbar>
-            <Button
-              disabled={runTrial.isPending}
-              disabledReason={t('common:disabledReasons.pending')}
-              onClick={() => setTrialOpen(false)}
-            >
-              {t('close')}
-            </Button>
-            <Button
-              pending={runTrial.isPending}
-              variant="primary"
-              onClick={() =>
-                void trialForm.handleSubmit(() => runTrial.mutate())()
-              }
-            >
-              {t('runTrial')}
-            </Button>
-          </Toolbar>
+          <div className={styles.footerContent}>
+            {errorAlert()}
+            <Toolbar>
+              <Button
+                disabled={runTrial.isPending}
+                disabledReason={t('common:disabledReasons.pending')}
+                onClick={() => setTrialOpen(false)}
+              >
+                {t('close')}
+              </Button>
+              <Button
+                pending={runTrial.isPending}
+                variant="primary"
+                onClick={() =>
+                  void trialForm.handleSubmit(() => runTrial.mutate())()
+                }
+              >
+                {t('runTrial')}
+              </Button>
+            </Toolbar>
+          </div>
         }
       >
         {validationOnly && <p>{t('trialValidationOnly')}</p>}
@@ -713,12 +749,6 @@ export function MasterEditor({
               disabled={runTrial.isPending}
             />
           </>
-        )}
-        {error !== null && (
-          <ErrorState
-            title={t('error')}
-            description={error instanceof Error ? error.message : undefined}
-          />
         )}
         {trial && (
           <>
@@ -789,24 +819,27 @@ export function MasterEditor({
         title={t('request')}
         onClose={() => setRequestOpen(false)}
         footer={
-          <Toolbar>
-            <Button
-              disabled={publish.isPending}
-              disabledReason={t('common:disabledReasons.pending')}
-              onClick={() => setRequestOpen(false)}
-            >
-              {t('cancel')}
-            </Button>
-            <Button
-              pending={publish.isPending}
-              disabled={!reason.trim()}
-              disabledReason={t('common:disabledReasons.reason')}
-              variant="primary"
-              onClick={() => publish.mutate()}
-            >
-              {t('submitRequest')}
-            </Button>
-          </Toolbar>
+          <div className={styles.footerContent}>
+            {errorAlert()}
+            <Toolbar>
+              <Button
+                disabled={publish.isPending}
+                disabledReason={t('common:disabledReasons.pending')}
+                onClick={() => setRequestOpen(false)}
+              >
+                {t('cancel')}
+              </Button>
+              <Button
+                pending={publish.isPending}
+                disabled={!reason.trim()}
+                disabledReason={t('common:disabledReasons.reason')}
+                variant="primary"
+                onClick={() => publish.mutate()}
+              >
+                {t('submitRequest')}
+              </Button>
+            </Toolbar>
+          </div>
         }
       >
         <TextAreaField
@@ -816,12 +849,6 @@ export function MasterEditor({
           required
           disabled={publish.isPending}
         />
-        {error !== null && (
-          <ErrorState
-            title={t('error')}
-            description={error instanceof Error ? error.message : undefined}
-          />
-        )}
       </Dialog>
       <ConfirmDialog
         open={discard}
