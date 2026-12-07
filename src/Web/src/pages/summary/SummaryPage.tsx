@@ -56,6 +56,7 @@ const defaultLayout: NonNullable<Preferences['summaryLayout']> = {
   inquiryFields: [],
   processDepth: 1,
 }
+const processPageSize = 50
 const standardFields = [
   'code',
   'name',
@@ -136,6 +137,14 @@ export default function SummaryPage() {
     useState<Preferences | null>(null)
   const [collapsed, setCollapsed] = useState(false)
   const [warningsCollapsed, setWarningsCollapsed] = useState(false)
+  const processDepth = preferences.data?.summaryLayout?.processDepth ?? 1
+  const [paging, setPaging] = useState({
+    projectId: id,
+    depth: processDepth,
+    page: 0,
+  })
+  if (paging.projectId !== id || paging.depth !== processDepth)
+    setPaging({ projectId: id, depth: processDepth, page: 0 })
   const exportController = useRef<AbortController | null>(null)
   useEffect(() => () => exportController.current?.abort(), [])
   const exportFile = useMutation({
@@ -293,6 +302,8 @@ export default function SummaryPage() {
       layout.processDepth === 0 ||
       (depths.get(process.id) ?? 0) < layout.processDepth,
   )
+  const pageCount = Math.ceil(overviewProcesses.length / processPageSize)
+  const currentPage = Math.min(paging.page, Math.max(0, pageCount - 1))
   const base = `/projects/${encodeURIComponent(project.id)}`
   const visibleWarnings = (alerts.data?.items ?? []).filter(
     (alert) =>
@@ -457,67 +468,111 @@ export default function SummaryPage() {
       {visible('processes') && (
         <Card title={t('processes')}>
           {overviewProcesses.length ? (
-            <DataTable
-              tableId="summary-processes"
-              caption={t('processes')}
-              rows={overviewProcesses}
-              rowKey={(process) => process.id}
-              columns={[
-                {
-                  key: 'name',
-                  label: t('process'),
-                  render: (process) => (
-                    <Link
-                      to={`${base}/processes/${encodeURIComponent(process.id)}`}
-                    >
-                      {process.names[locale] || process.names.ja}
-                    </Link>
-                  ),
-                },
-                {
-                  key: 'start',
-                  label: t('plannedStart'),
-                  render: (process) => display.formatDate(process.startDate),
-                },
-                {
-                  key: 'end',
-                  label: t('plannedEnd'),
-                  render: (process) => display.formatDate(process.endDate),
-                },
-                {
-                  key: 'actualStart',
-                  label: t('actualStart'),
-                  render: (process) =>
-                    process.actualStartDate
-                      ? display.formatDate(process.actualStartDate)
-                      : '—',
-                },
-                {
-                  key: 'actualEnd',
-                  label: t('actualEnd'),
-                  render: (process) =>
-                    process.actualEndDate
-                      ? display.formatDate(process.actualEndDate)
-                      : '—',
-                },
-                {
-                  key: 'progress',
-                  label: t('progress'),
-                  render: (process) =>
-                    process.progressUnset
-                      ? '—'
-                      : `${formatProgressNumber(process.progress, display)}%`,
-                },
-                {
-                  key: 'delay',
-                  label: t('delayDays'),
-                  render: (process) => {
-                    const days = processDelayDays(process, today)
-                    return days === null ? '—' : t('days', { count: days })
+            <>
+              <DataTable
+                tableId="summary-processes"
+                caption={t('processes')}
+                rows={overviewProcesses.slice(
+                  currentPage * processPageSize,
+                  (currentPage + 1) * processPageSize,
+                )}
+                rowKey={(process) => process.id}
+                columns={[
+                  {
+                    key: 'name',
+                    label: t('process'),
+                    render: (process) => (
+                      <Link
+                        to={`${base}/processes/${encodeURIComponent(process.id)}`}
+                      >
+                        {process.names[locale] || process.names.ja}
+                      </Link>
+                    ),
                   },
-                },
-              ]}
-            />
+                  {
+                    key: 'start',
+                    label: t('plannedStart'),
+                    render: (process) => display.formatDate(process.startDate),
+                  },
+                  {
+                    key: 'end',
+                    label: t('plannedEnd'),
+                    render: (process) => display.formatDate(process.endDate),
+                  },
+                  {
+                    key: 'actualStart',
+                    label: t('actualStart'),
+                    render: (process) =>
+                      process.actualStartDate
+                        ? display.formatDate(process.actualStartDate)
+                        : '—',
+                  },
+                  {
+                    key: 'actualEnd',
+                    label: t('actualEnd'),
+                    render: (process) =>
+                      process.actualEndDate
+                        ? display.formatDate(process.actualEndDate)
+                        : '—',
+                  },
+                  {
+                    key: 'progress',
+                    label: t('progress'),
+                    render: (process) =>
+                      process.progressUnset
+                        ? '—'
+                        : `${formatProgressNumber(process.progress, display)}%`,
+                  },
+                  {
+                    key: 'delay',
+                    label: t('delayDays'),
+                    render: (process) => {
+                      const days = processDelayDays(process, today)
+                      return days === null ? '—' : t('days', { count: days })
+                    },
+                  },
+                ]}
+              />
+              {pageCount > 1 && (
+                <nav
+                  className={styles.pagination}
+                  aria-label={t('processPagination')}
+                >
+                  <Button
+                    disabled={currentPage === 0}
+                    disabledReason={t('firstPage')}
+                    onClick={() =>
+                      setPaging({
+                        projectId: id,
+                        depth: processDepth,
+                        page: currentPage - 1,
+                      })
+                    }
+                  >
+                    {t('previousPage')}
+                  </Button>
+                  <span aria-live="polite">
+                    {t('pageNumber', {
+                      page: currentPage + 1,
+                      total: pageCount,
+                    })}
+                  </span>
+                  <Button
+                    disabled={currentPage >= pageCount - 1}
+                    disabledReason={t('lastPage')}
+                    onClick={() =>
+                      setPaging({
+                        projectId: id,
+                        depth: processDepth,
+                        page: currentPage + 1,
+                      })
+                    }
+                  >
+                    {t('nextPage')}
+                  </Button>
+                </nav>
+              )}
+            </>
           ) : (
             <EmptyLine>{t('noProcesses')}</EmptyLine>
           )}
