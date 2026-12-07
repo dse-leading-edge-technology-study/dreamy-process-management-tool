@@ -36,6 +36,60 @@ afterEach(async () => {
   for (const api of clients.splice(0)) await api.dispose()
 })
 describe('summary preferences and export', () => {
+  it('pages a large process overview and resets the page when depth changes', async () => {
+    const api = createStubApi({ databaseName: crypto.randomUUID() })
+    clients.push(api)
+    const list = api.list.bind(api)
+    const sample = (await list('processes', { projectId: 'project-1' }))
+      .items[0]
+    vi.spyOn(api, 'list').mockImplementation(
+      async (resource, query, signal) => {
+        const result = await list(resource, query, signal)
+        return resource === 'processes'
+          ? {
+              ...result,
+              items: Array.from({ length: 121 }, (_, index) => ({
+                ...sample,
+                id: `page-${index}`,
+                parentId: null,
+                names: { ja: `工程 ${index}`, en: `Process ${index}` },
+              })),
+              total: 121,
+              nextCursor: null,
+            }
+          : result
+      },
+    )
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ApiProvider api={api}>
+          <MemoryRouter initialEntries={['/projects/project-1']}>
+            <Routes>
+              <Route path="/projects/:id" element={<SummaryPage />} />
+            </Routes>
+          </MemoryRouter>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    expect(await screen.findByRole('link', { name: '工程 0' })).toBeVisible()
+    expect(
+      screen.queryByRole('link', { name: '工程 50' }),
+    ).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '次へ' }))
+    expect(screen.getByRole('link', { name: '工程 50' })).toBeVisible()
+    expect(
+      screen.queryByRole('link', { name: '工程 0' }),
+    ).not.toBeInTheDocument()
+    await userEvent.click(
+      screen.getByRole('button', { name: '表示項目・警告' }),
+    )
+    await userEvent.selectOptions(screen.getByLabelText('工程の表示階層'), '0')
+    await userEvent.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument(),
+    )
+    expect(screen.getByRole('link', { name: '工程 0' })).toBeVisible()
+  })
   it('locks all settings and dismissal during save and unlocks them after failure', async () => {
     const api = createStubApi({ databaseName: crypto.randomUUID() })
     clients.push(api)
