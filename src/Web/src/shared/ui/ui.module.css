@@ -862,6 +862,7 @@ textarea.input {
 .rowLink {
   color: var(--primary);
   font-weight: 600;
+  min-width: 24px;
   min-height: var(--control-compact);
 }
 .tableEmpty {

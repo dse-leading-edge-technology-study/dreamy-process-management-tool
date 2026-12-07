@@ -31,6 +31,105 @@ afterEach(async () => {
   vi.restoreAllMocks()
   await api.dispose()
 })
+it.each(['ja', 'en'] as const)(
+  'shows the appropriate version name in the list, comparison choices and details in %s',
+  async (locale) => {
+    await i18n.changeLanguage(locale)
+    const original = (await api.list('versions', { projectId: 'project-1' }))
+      .items[0]
+    const version = {
+      ...original,
+      name: 'Existing English name',
+      names: { ja: '日本語の版名', en: 'Different English name' },
+    }
+    const list = api.list.bind(api)
+    const get = api.get.bind(api)
+    vi.spyOn(api, 'list').mockImplementation(async (resource, query) => {
+      const result = await list(resource, query)
+      return resource === 'versions'
+        ? { ...result, items: result.items.map(() => version) }
+        : result
+    })
+    vi.spyOn(api, 'get').mockImplementation(async (resource, id) => {
+      const result = await get(resource, id)
+      return resource === 'versions' && id === version.id ? version : result
+    })
+    render(
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <ApiProvider api={api}>
+          <MemoryRouter initialEntries={['/projects/project-1/versions']}>
+            <Routes>
+              <Route path="/projects/:id/versions" element={<VersionsPage />} />
+            </Routes>
+          </MemoryRouter>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    const expected = locale === 'ja' ? version.names.ja : version.name
+    const rowButton = await screen.findByRole('button', {
+      name: String(version.number),
+    })
+    expect(within(rowButton.closest('tr')!).getByText(expected)).toBeVisible()
+    expect(
+      screen.getByRole('columnheader', {
+        name: locale === 'ja' ? '操作' : 'Target version',
+      }),
+    ).toBeVisible()
+    const user = userEvent.setup()
+    for (const label of locale === 'ja'
+      ? ['比較元の版', '比較先の版']
+      : ['Compare from', 'Compare to']) {
+      await user.click(screen.getByRole('button', { name: new RegExp(label) }))
+      expect(
+        await screen.findByRole('option', {
+          name: `${version.number} — ${expected}`,
+        }),
+      ).toBeVisible()
+      await user.keyboard('{Escape}')
+    }
+    await user.click(rowButton)
+    expect(
+      await within(await screen.findByRole('dialog')).findByText(expected),
+    ).toBeVisible()
+  },
+)
+it('falls back to the existing name when the Japanese version name is empty', async () => {
+  await i18n.changeLanguage('ja')
+  const original = (await api.list('versions', { projectId: 'project-1' }))
+    .items[0]
+  const version = {
+    ...original,
+    name: 'Fallback name',
+    names: { ...original.names, ja: '' },
+  }
+  const list = api.list.bind(api)
+  vi.spyOn(api, 'list').mockImplementation(async (resource, query) => {
+    const result = await list(resource, query)
+    return resource === 'versions'
+      ? { ...result, items: result.items.map(() => version) }
+      : result
+  })
+  render(
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
+      <ApiProvider api={api}>
+        <MemoryRouter initialEntries={['/projects/project-1/versions']}>
+          <Routes>
+            <Route path="/projects/:id/versions" element={<VersionsPage />} />
+          </Routes>
+        </MemoryRouter>
+      </ApiProvider>
+    </QueryClientProvider>,
+  )
+  expect(await screen.findByText('Fallback name')).toBeVisible()
+})
 it('starts without comparison selections and does not compare identical versions', async () => {
   render(
     <QueryClientProvider

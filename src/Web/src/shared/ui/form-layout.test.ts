@@ -26,4 +26,23 @@ describe('form layout', () => {
       section.remove()
     }
   })
+  it('gives table row actions at least 24px of width', () => {
+    const style = document.createElement('style')
+    style.textContent = readFileSync(
+      join(process.cwd(), 'src', 'shared', 'ui', 'ui.module.css'),
+      'utf8',
+    )
+    document.head.append(style)
+    const action = document.createElement('button')
+    action.className = 'rowLink'
+    document.body.append(action)
+    try {
+      expect(
+        Number.parseFloat(getComputedStyle(action).minWidth),
+      ).toBeGreaterThanOrEqual(24)
+    } finally {
+      action.remove()
+      style.remove()
+    }
+  })
 })
