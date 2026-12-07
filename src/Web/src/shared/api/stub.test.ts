@@ -2332,6 +2332,26 @@ describe('project custom attributes', () => {
     target,
     ...extra,
   })
+  it.each([
+    ['project', 'status'],
+    ['process', 'name'],
+    [undefined, 'code'],
+  ] as const)(
+    'rejects %s standard attribute ID %s without saving',
+    async (target, id) => {
+      const api = client()
+      const master = await api.get('masters', 'master-attribute')
+      await expect(
+        api.update('masters', master.id, {
+          version: master.version,
+          definitions: [...(master.definitions ?? []), attribute(id, target)],
+        }),
+      ).rejects.toMatchObject({
+        problem: { status: 422, code: 'attribute-standard-field' },
+      })
+      expect(await api.get('masters', master.id)).toEqual(master)
+    },
+  )
   it('separates project and process attributes and validates project values', async () => {
     const api = client()
     await publishAttributes(api, [
