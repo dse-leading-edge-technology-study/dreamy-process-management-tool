@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { RefreshCw } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { useApi, useCollectionPages, type Resource } from '../../shared/api'
+import { useApi, useCollectionPages, useSession, type Resource } from '../../shared/api'
 import { useTranslation } from '../../shared/i18n'
 import { useDisplayPreferences } from '../../shared/hooks'
 import { addDays, toDateOnly } from '../../shared/lib/dateOnly'
@@ -149,6 +149,7 @@ export default function CapacityPage() {
   const projects = useCollectionPages('projects')
   const resources = useCollectionPages('resources')
   const processes = useCollectionPages('processes')
+  const session = useSession()
   const display = useDisplayPreferences()
   const today = toDateOnly(new Date(), display.timeZone)
   const period = editedPeriod ?? {
@@ -275,6 +276,13 @@ export default function CapacityPage() {
     <div className={styles.page}>
       <ListPageHeader
         title={t('title')}
+        primaryAction={
+          session.data?.user?.roles.includes('admin') && (
+            <Button onClick={() => navigate('/resources')}>
+              {t('settings')}
+            </Button>
+          )
+        }
         filters={
           <FilterBar className={styles.filters}>
             <SelectField

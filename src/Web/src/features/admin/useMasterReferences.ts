@@ -31,7 +31,12 @@ export function useMasterReferences(kind: MasterKind) {
           {
             field: 'kind',
             operator: 'eq',
-            value: kind === 'approval' ? 'process-type' : 'template',
+            value:
+              kind === 'approval'
+                ? 'process-type'
+                : kind === 'resource'
+                  ? 'resource'
+                  : 'template',
           },
         ],
         signal,
@@ -39,6 +44,7 @@ export function useMasterReferences(kind: MasterKind) {
     enabled:
       kind === 'template' ||
       kind === 'generation-structure' ||
+      kind === 'resource' ||
       kind === 'approval',
   })
   const resources = useQuery({

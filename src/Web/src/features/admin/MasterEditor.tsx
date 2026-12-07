@@ -138,10 +138,14 @@ export function MasterEditor({
     let changed = true
     while (changed) {
       changed = false
-      for (const resource of references.resources) {
+      for (const resource of references.masters) {
+        const parentId =
+          typeof resource.values.parentId === 'string'
+            ? resource.values.parentId
+            : null
         if (
-          resource.parentId &&
-          forbiddenResourceIds.has(resource.parentId) &&
+          parentId &&
+          forbiddenResourceIds.has(parentId) &&
           !forbiddenResourceIds.has(resource.id)
         ) {
           forbiddenResourceIds.add(resource.id)
@@ -167,7 +171,7 @@ export function MasterEditor({
             type: 'select' as const,
             options: [
               { code: '', names: { ja: 'なし（最上位）', en: 'None (root)' } },
-              ...references.resources
+              ...references.masters
                 .filter((resource) => !forbiddenResourceIds.has(resource.id))
                 .map((resource) => ({
                   code: resource.id,
