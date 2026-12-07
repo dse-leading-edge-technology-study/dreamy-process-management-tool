@@ -251,10 +251,14 @@ describe('project list controls', () => {
       const { api } = setup(`/projects?target=${target}`)
       const project = await api.get('projects', 'project-1')
       const link = await screen.findByRole('link', { name: project.names.ja })
-      expect(link).toHaveAttribute('href', `/projects/${project.id}/${target}`)
+      const destination =
+        target === 'capacity'
+          ? `/capacity?projectId=${project.id}`
+          : `/projects/${project.id}/${target}`
+      expect(link).toHaveAttribute('href', destination)
       await userEvent.click(link)
       expect(
-        await screen.findByText(`/projects/${project.id}/${target}`),
+        await screen.findByText(destination),
       ).toBeVisible()
     },
   )
