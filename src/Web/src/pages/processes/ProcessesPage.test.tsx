@@ -130,6 +130,25 @@ describe('integrated process workspace', () => {
     }
   })
 
+  it('keeps long process names in a dedicated truncation label', async () => {
+    const process = await api.get('processes', 'process-1-2')
+    const name = '基本設計 作業 1-5 社内レビューおよび顧客承認取得'
+    await api.update('processes', process.id, {
+      version: process.version,
+      name,
+    })
+    setup()
+
+    const list = within(
+      await screen.findByRole('region', { name: 'Process list' }),
+    )
+    const button = await list.findByRole('button', { name })
+    const label = button.querySelector('span')
+
+    expect(label).toHaveTextContent(name)
+    expect(button).toHaveAttribute('title', name)
+  })
+
   it('marks aggregated parent values and explains the marker', async () => {
     // Seed policy leaves progress unset because child process-1-5 has no effort.
     const parent = await api.get('processes', 'process-1-1')
