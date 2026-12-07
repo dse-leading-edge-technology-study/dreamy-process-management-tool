@@ -59,6 +59,33 @@ describe('summary preferences and export', () => {
     expect(await screen.findByText('42.00')).toBeVisible()
     expect((await api.get('projects', 'project-1')).progress).toBe(42)
   })
+  it('preserves externally updated alert settings when only indicators were edited', async () => {
+    const api = createStubApi({ databaseName: crypto.randomUUID() })
+    clients.push(api)
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ApiProvider api={api}>
+          <MemoryRouter initialEntries={['/projects/project-1']}>
+            <Routes>
+              <Route path="/projects/:id" element={<SummaryPage />} />
+            </Routes>
+          </MemoryRouter>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    await screen.findByRole('heading', { name: '概要' })
+    await userEvent.click(
+      screen.getByRole('button', { name: '表示項目・警告' }),
+    )
+    await userEvent.click(screen.getByRole('checkbox', { name: '進捗' }))
+    const latest = await api.getPreferences()
+    await api.savePreferences({ ...latest, summaryAlerts: ['dependency'] })
+    await userEvent.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument(),
+    )
+    expect((await api.getPreferences()).summaryAlerts).toEqual(['dependency'])
+  })
   it('does not reveal a revoked project and can retry after access is restored', async () => {
     const api = createStubApi({
       databaseName: crypto.randomUUID(),

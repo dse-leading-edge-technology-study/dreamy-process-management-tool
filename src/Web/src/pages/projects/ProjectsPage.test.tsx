@@ -489,6 +489,7 @@ describe('project list controls', () => {
     // Another tab saves first, so the version on this screen is out of date.
     const other = await api.getPreferences()
     await api.savePreferences({ ...other, density: 'compact' })
+    vi.spyOn(api, 'savePreferences').mockRejectedValueOnce(new Error('offline'))
     await userEvent.click(customer)
     await screen.findByRole('heading', { name: 'データを取得できませんでした' })
     expect(screen.getByRole('columnheader', { name: '顧客' })).toBeVisible()
@@ -564,6 +565,7 @@ describe('project list controls', () => {
     await waitFor(() => expect(customer).not.toHaveAttribute('aria-disabled'))
     const other = await api.getPreferences()
     await api.savePreferences({ ...other, density: 'compact' })
+    vi.spyOn(api, 'savePreferences').mockRejectedValueOnce(new Error('offline'))
     await userEvent.click(customer)
     await screen.findByRole('heading', { name: 'データを取得できませんでした' })
     reopen()

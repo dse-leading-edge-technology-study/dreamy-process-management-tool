@@ -14,6 +14,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { ApiProvider, type ListFilters } from '../../shared/api'
 import { createStubApi } from '../../shared/api/stub'
+import { problem } from '../../shared/api/errors'
 import { i18n, registerNamespace } from '../../shared/i18n'
 import ProcessesPage from './ProcessesPage'
 import { processes } from './messages'
@@ -910,6 +911,31 @@ describe('integrated process workspace', () => {
       ]),
     )
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('restores saved columns after a failed save and applies the selection on retry', async () => {
+    vi.spyOn(api, 'savePreferences').mockRejectedValueOnce(
+      problem(500, 'error'),
+    )
+    setup()
+    const user = userEvent.setup()
+    await screen.findByRole('columnheader', { name: 'Progress' })
+    await user.click(screen.getByRole('button', { name: 'Columns' }))
+    const progress = screen.getByRole('menuitemcheckbox', { name: 'Progress' })
+    await waitFor(() => expect(progress).not.toHaveAttribute('aria-disabled'))
+    await user.click(progress)
+    await screen.findByText('Unable to save')
+    await waitFor(() =>
+      expect(
+        screen.getByRole('columnheader', { name: 'Progress' }),
+      ).toBeVisible(),
+    )
+    await user.click(screen.getByRole('button', { name: 'Retry' }))
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('columnheader', { name: 'Progress' }),
+      ).not.toBeInTheDocument(),
+    )
   })
 
   it('queues the layout dialog save while another preference save runs', async () => {

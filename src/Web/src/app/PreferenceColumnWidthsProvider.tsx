@@ -8,8 +8,6 @@ import {
 } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import {
-  ApiError,
-  isSavingPreferences,
   savePreferencesInQueue,
   useApi,
   usePreferences,
@@ -124,68 +122,35 @@ export function PreferenceColumnWidthsProvider({
       const current = state.current
       current.timer = undefined
       if (current.saving || !current.pending.size) return
-      // Another preference save sends the same version; wait for it to finish.
-      if (isSavingPreferences(client)) {
-        schedule()
-        return
-      }
       const owner = current.generation
       const pending = current.pending
       current.saving = true
       let saved = false
       let sent: Pending = new Map()
       try {
-        for (let attempt = 0; ; attempt++) {
-          const latest =
-            attempt === 0
-              ? client.getQueryData<Preferences>(preferencesKey)
-              : undefined
-          const base: Preferences =
-            latest ??
-            (await client.fetchQuery<Preferences>({
-              queryKey: preferencesKey,
-              queryFn: ({ signal }) => api.getPreferences(signal),
-              staleTime: 0,
-            }))
-          if (current.generation !== owner) return
-          sent = new Map(pending)
-          try {
-            await savePreferencesInQueue(
-              client,
-              () =>
-                api.savePreferences({
-                  ...base,
-                  tableColumnWidths: applyWidths(base.tableColumnWidths, sent),
-                }),
-              // Runs before the save counts as finished, so a save waiting in
-              // the queue is built from the new version.
-              (result) => {
-                if (current.generation !== owner) return
-                for (const [id, widths] of sent)
-                  if (pending.get(id) === widths) pending.delete(id)
-                client.setQueryData<Preferences>(preferencesKey, {
-                  ...result,
-                  tableColumnWidths: applyWidths(
-                    result.tableColumnWidths,
-                    pending,
-                  ),
-                })
-              },
-            )
+        sent = new Map(pending)
+        await savePreferencesInQueue(
+          client,
+          api,
+          (base) => {
+            if (current.generation !== owner)
+              throw new Error('Preference owner changed')
+            return {
+              ...base,
+              tableColumnWidths: applyWidths(base.tableColumnWidths, sent),
+            }
+          },
+          (result) => {
             if (current.generation !== owner) return
-            saved = true
-            break
-          } catch (error) {
-            // Another tab or screen saved first: retry once on top of it.
-            if (
-              attempt === 0 &&
-              error instanceof ApiError &&
-              error.problem.status === 412
-            )
-              continue
-            throw error
-          }
-        }
+            for (const [id, widths] of sent)
+              if (pending.get(id) === widths) pending.delete(id)
+            client.setQueryData<Preferences>(preferencesKey, {
+              ...result,
+              tableColumnWidths: applyWidths(result.tableColumnWidths, pending),
+            })
+          },
+        )
+        saved = true
         if (current.generation !== owner) return
         setFailed((previous) => {
           if (!previous) return previous

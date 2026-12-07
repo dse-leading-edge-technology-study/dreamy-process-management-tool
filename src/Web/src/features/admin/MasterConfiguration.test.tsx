@@ -121,6 +121,27 @@ function setup(
   )
   return { update, list }
 }
+it.each([
+  ['project', 'status'],
+  ['process', 'name'],
+] as const)(
+  'explains why a %s standard ID cannot be saved',
+  async (target, id) => {
+    await i18n.changeLanguage('en')
+    const api = setup(
+      'attribute',
+      {},
+      {
+        definitions: [{ ...field(id), target }],
+      },
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Save draft' }))
+    expect(
+      await screen.findByText(/standard field.*cannot be used/i),
+    ).toBeVisible()
+    expect(api.update).not.toHaveBeenCalled()
+  },
+)
 it('saves typed child mappings and preserves the complete relationship draft when server validation rejects a cycle', async () => {
   await i18n.changeLanguage('en')
   const api = setup(

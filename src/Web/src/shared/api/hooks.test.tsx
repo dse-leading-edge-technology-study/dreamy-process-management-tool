@@ -10,6 +10,7 @@ import {
   useDelete,
   useEntity,
   usePreferences,
+  usePreferenceSaveQueue,
   useSave,
   useSavePreferences,
   useSession,
@@ -24,6 +25,7 @@ import { getConfiguredApi } from './factory'
 import type { StubApi } from './stub'
 import type { CreateInput } from './types'
 import { createStubApi } from './stub'
+import { problem } from './errors'
 
 const clients: ReturnType<typeof createStubApi>[] = []
 afterEach(async () => {
@@ -43,6 +45,194 @@ function setup() {
   return { api, client, wrapper }
 }
 describe('shared query contracts', () => {
+  it('serializes a column change and a view save using the latest preferences', async () => {
+    const { api, wrapper } = setup()
+    const save = api.savePreferences.bind(api)
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    vi.spyOn(api, 'savePreferences').mockImplementationOnce(async (input) => {
+      await gate
+      return save(input)
+    })
+    const hook = renderHook(
+      () => ({
+        preferences: usePreferences(),
+        columns: usePreferenceSaveQueue('columns-test'),
+        save: useSavePreferences(),
+      }),
+      { wrapper },
+    )
+    await waitFor(() =>
+      expect(hook.result.current.preferences.data).toBeDefined(),
+    )
+    act(() => {
+      hook.result.current.columns.run({
+        build: (latest) => ({
+          ...latest,
+          columns: { ...latest.columns, processes: ['name'] },
+        }),
+      })
+    })
+    await waitFor(() => expect(api.savePreferences).toHaveBeenCalledTimes(1))
+    let saving!: Promise<unknown>
+    act(() => {
+      saving = hook.result.current.save.mutateAsync((latest) => ({
+        ...latest,
+        views: [
+          ...latest.views,
+          {
+            id: 'view-1',
+            name: 'Test view',
+            resource: 'processes',
+            filters: {},
+            columns: ['name'],
+            mode: 'list',
+          },
+        ],
+      }))
+    })
+    await act(async () => {
+      release()
+      await saving
+    })
+    expect(await api.getPreferences()).toMatchObject({
+      columns: { processes: ['name'] },
+      views: expect.arrayContaining([
+        expect.objectContaining({ id: 'view-1', name: 'Test view' }),
+      ]),
+    })
+  })
+
+  it('retries a preference conflict on the latest server version', async () => {
+    const { api, wrapper } = setup()
+    vi.spyOn(api, 'savePreferences').mockRejectedValueOnce(
+      problem(412, 'version-conflict'),
+    )
+    const hook = renderHook(
+      () => ({ preferences: usePreferences(), save: useSavePreferences() }),
+      { wrapper },
+    )
+    await waitFor(() =>
+      expect(hook.result.current.preferences.data).toBeDefined(),
+    )
+    await act(() =>
+      hook.result.current.save.mutateAsync((latest) => ({
+        ...latest,
+        theme: 'dark',
+      })),
+    )
+    expect(api.savePreferences).toHaveBeenCalledTimes(2)
+    expect(await api.getPreferences()).toMatchObject({ theme: 'dark' })
+  })
+  it('keeps other saves waiting while a conflict is refreshed and retried', async () => {
+    const { api, wrapper } = setup()
+    const hook = renderHook(
+      () => ({ preferences: usePreferences(), save: useSavePreferences() }),
+      { wrapper },
+    )
+    await waitFor(() =>
+      expect(hook.result.current.preferences.data).toBeDefined(),
+    )
+    const initial = hook.result.current.preferences.data!
+    await api.savePreferences({ ...initial, locale: 'en' })
+    const get = api.getPreferences.bind(api)
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    const refresh = vi
+      .spyOn(api, 'getPreferences')
+      .mockImplementation(async () => {
+        await gate
+        return get()
+      })
+    const saves = vi.spyOn(api, 'savePreferences')
+    let first!: Promise<unknown>
+    let second!: Promise<unknown>
+    act(() => {
+      first = hook.result.current.save.mutateAsync((latest) => ({
+        ...latest,
+        theme: 'dark',
+      }))
+    })
+    await waitFor(() => expect(refresh).toHaveBeenCalled())
+    act(() => {
+      second = hook.result.current.save.mutateAsync((latest) => ({
+        ...latest,
+        density: 'compact',
+      }))
+    })
+    expect(saves).toHaveBeenCalledTimes(1)
+    await act(async () => {
+      release()
+      await Promise.all([first, second])
+    })
+    expect(saves.mock.calls.map(([input]) => input.version)).toEqual([
+      initial.version,
+      initial.version + 1,
+      initial.version + 2,
+    ])
+    expect(await get()).toMatchObject({
+      locale: 'en',
+      theme: 'dark',
+      density: 'compact',
+    })
+  })
+  it.each(['success', 'conflict'])(
+    'discards queued saves after sign out when the old request returns %s',
+    async (outcome) => {
+      const { api, client, wrapper } = setup()
+      const original = await api.getPreferences()
+      let release!: () => void
+      const gate = new Promise<void>((resolve) => (release = resolve))
+      vi.spyOn(api, 'savePreferences').mockImplementation(async (input) => {
+        await gate
+        if (outcome === 'conflict') throw problem(412, 'version-conflict')
+        return { ...input, version: input.version + 1 }
+      })
+      vi.spyOn(api, 'signOut').mockResolvedValue()
+      const hook = renderHook(
+        () => ({
+          preferences: usePreferences(),
+          columns: usePreferenceSaveQueue('old-columns'),
+          save: useSavePreferences(),
+          signOut: useSignOut(),
+        }),
+        { wrapper },
+      )
+      await waitFor(() =>
+        expect(hook.result.current.preferences.data).toBeDefined(),
+      )
+      let saving!: Promise<unknown>
+      act(() => {
+        saving = hook.result.current.save.mutateAsync((latest) => ({
+          ...latest,
+          theme: 'dark',
+        }))
+      })
+      await waitFor(() => expect(api.savePreferences).toHaveBeenCalledTimes(1))
+      let another!: Promise<unknown>
+      act(() => {
+        another = hook.result.current.save.mutateAsync((latest) => ({
+          ...latest,
+          locale: 'en',
+        }))
+        hook.result.current.columns.run({
+          build: (latest) => ({ ...latest, columns: { private: ['old'] } }),
+        })
+      })
+      const settled = Promise.allSettled([saving, another])
+      const nextUser = { ...original, theme: 'light' as const }
+      vi.spyOn(api, 'getPreferences').mockResolvedValue(nextUser)
+      await act(() => hook.result.current.signOut.mutateAsync())
+      act(() => client.setQueryData(['preferences'], nextUser))
+      await act(async () => {
+        release()
+        await settled
+      })
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      expect(api.savePreferences).toHaveBeenCalledTimes(1)
+      expect(client.getQueryData(['preferences'])).toEqual(nextUser)
+    },
+  )
   it('keeps polling the company term and refreshes other labels when it changes elsewhere', async () => {
     const { api, client, wrapper } = setup()
     let terms = defaultTerminology
@@ -280,13 +470,12 @@ describe('shared query contracts', () => {
         ),
       ).toBe(false),
     )
-    const preferences = hook.result.current.preferences.data!
     await act(async () => {
-      await hook.result.current.savePreferences.mutateAsync({
-        ...preferences,
+      await hook.result.current.savePreferences.mutateAsync((latest) => ({
+        ...latest,
         locale: 'en',
         theme: 'dark',
-      })
+      }))
     })
     await waitFor(() =>
       expect(hook.result.current.preferences.data).toMatchObject({
