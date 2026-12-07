@@ -449,6 +449,8 @@ export default function CapacityPage() {
               (row) => row.resourceId === (resourceId || timelineRows[0]?.id),
             )}
             type={chartType}
+            scale={scale}
+            period={period}
             label={t(chartType === 'ratio' ? 'ratioChart' : 'effortChart')}
             resourceLabel={(() => {
               const resource = resourcesById.get(

@@ -1,4 +1,6 @@
 import type { CapacityRow } from '../../shared/api'
+import { nextCapacityPeriod } from '../../features/capacity/capacity'
+import { addDays } from '../../shared/lib/dateOnly'
 import styles from './capacity.module.css'
 
 type ChartRow = Omit<CapacityRow, 'remaining'>
@@ -6,6 +8,8 @@ type ChartRow = Omit<CapacityRow, 'remaining'>
 export function CapacityChart({
   rows,
   type,
+  scale,
+  period,
   label,
   resourceLabel,
   demandLabel,
@@ -14,6 +18,8 @@ export function CapacityChart({
 }: {
   rows: ChartRow[]
   type: 'effort' | 'ratio'
+  scale: 'day' | 'week' | 'month'
+  period: { startDate: string; endDate: string }
   label: string
   resourceLabel: string
   demandLabel: string
@@ -48,6 +54,19 @@ export function CapacityChart({
         const step = 520 / Math.max(points.length, 1)
         const y = (value: number) => 150 - (value / max) * 120
         const x = (index: number) => 50 + step * (index + 0.5)
+        const bounds = (date: string) => ({
+          start: date < period.startDate ? period.startDate : date,
+          end: [
+            addDays(nextCapacityPeriod(date, scale), -1),
+            period.endDate,
+          ].sort()[0],
+        })
+        const range = (start: string, end: string) =>
+          start === end ? start : `${start} – ${end}`
+        const pointLabel = (date: string) => {
+          const { start, end } = bounds(date)
+          return range(start, end)
+        }
         return (
           <figure key={unit} className={styles.chart}>
             <figcaption>{chartLabel}</figcaption>
@@ -69,9 +88,11 @@ export function CapacityChart({
                     stroke="var(--danger)"
                     strokeDasharray="4 4"
                   />
-                  <text x="4" y={y(100)} fill="currentColor">
-                    100%
-                  </text>
+                  {y(100) >= 50 && y(100) <= 134 && (
+                    <text x="4" y={y(100)} fill="currentColor">
+                      100%
+                    </text>
+                  )}
                 </g>
               )}
               {points.map((row, index) => {
@@ -84,19 +105,19 @@ export function CapacityChart({
                   : null
                 return (
                   <g key={row.date}>
-                    <title>{`${row.date}: ${demandLabel} ${row.demand ?? '—'}, ${capacityLabel} ${row.capacity ?? '—'}`}</title>
+                    <title>{`${pointLabel(row.date)}: ${demandLabel} ${row.demand ?? '—'}, ${capacityLabel} ${row.capacity ?? '—'}`}</title>
                     {type === 'ratio' &&
                       row.capacity === 0 &&
                       row.demand !== null &&
                       row.demand > 0 && (
-                        <text
-                          x={x(index)}
-                          y="20"
-                          textAnchor="middle"
-                          fill="var(--danger)"
-                        >
-                          !
-                        </text>
+                        <line
+                          x1={x(index)}
+                          x2={x(index)}
+                          y1="18"
+                          y2="24"
+                          stroke="var(--danger)"
+                          strokeWidth="2"
+                        />
                       )}
                     {type === 'effort' && row.demand !== null && (
                       <rect
@@ -129,7 +150,11 @@ export function CapacityChart({
               })}
             </svg>
             <div>
-              {points[0]?.date} – {points.at(-1)?.date} ·{' '}
+              {range(
+                bounds(points[0].date).start,
+                bounds(points[points.length - 1].date).end,
+              )}{' '}
+              ·{' '}
               {type === 'effort'
                 ? `■ ${demandLabel} / — ${capacityLabel}`
                 : '— 100%'}
@@ -142,7 +167,7 @@ export function CapacityChart({
                 )
                 .map((row) => (
                   <div key={row.date}>
-                    {row.date}: {noCapacityLabel}
+                    {pointLabel(row.date)}: {noCapacityLabel}
                   </div>
                 ))}
           </figure>
