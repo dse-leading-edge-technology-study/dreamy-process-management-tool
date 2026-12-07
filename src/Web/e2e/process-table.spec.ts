@@ -1,5 +1,8 @@
 import { expect, test, type Page } from '@playwright/test'
 
+const longProcessName =
+  '基本設計 作業 1-5 社内レビューおよび顧客承認取得 / '.repeat(8)
+
 async function columnWidths(page: Page) {
   await expect(page.locator('main tbody tr').first()).toBeVisible()
   return page
@@ -7,6 +10,58 @@ async function columnWidths(page: Page) {
     .evaluateAll((cells) =>
       cells.map((cell) => cell.getBoundingClientRect().width),
     )
+}
+
+async function expectLongProcessNameEllipsis(page: Page) {
+  const label = page
+    .locator('main tbody tr td[data-kind="name"] button > span')
+    .first()
+  await expect(label).toBeVisible()
+  await label.evaluate((element, name) => {
+    element.textContent = name
+  }, longProcessName)
+
+  const metrics = await label.evaluate((element) => {
+    const button = element.closest('button')
+    const textNode = element.firstChild
+    if (!button || !textNode) throw new Error('Process name label is missing')
+    const range = document.createRange()
+    range.setStart(textNode, 0)
+    range.setEnd(textNode, 1)
+    const firstCharacter = range.getBoundingClientRect()
+    const labelRect = element.getBoundingClientRect()
+    const labelStyle = getComputedStyle(element)
+    const buttonStyle = getComputedStyle(button)
+    return {
+      firstCharacterLeft: firstCharacter.left,
+      firstCharacterRight: firstCharacter.right,
+      labelLeft: labelRect.left,
+      labelRight: labelRect.right,
+      buttonContentLeft:
+        button.getBoundingClientRect().left +
+        parseFloat(buttonStyle.borderLeftWidth) +
+        parseFloat(buttonStyle.paddingLeft),
+      clientWidth: element.clientWidth,
+      scrollWidth: element.scrollWidth,
+      overflow: labelStyle.overflowX,
+      textOverflow: labelStyle.textOverflow,
+      whiteSpace: labelStyle.whiteSpace,
+      justifyContent: buttonStyle.justifyContent,
+    }
+  })
+
+  expect(['flex-start', 'flow-start']).toContain(metrics.justifyContent)
+  expect(metrics.labelLeft).toBeCloseTo(metrics.buttonContentLeft, 0)
+  expect(metrics.overflow).toBe('hidden')
+  expect(metrics.textOverflow).toBe('ellipsis')
+  expect(metrics.whiteSpace).toBe('nowrap')
+  expect(metrics.scrollWidth).toBeGreaterThan(metrics.clientWidth)
+  expect(metrics.firstCharacterLeft).toBeGreaterThanOrEqual(
+    metrics.labelLeft - 0.5,
+  )
+  expect(metrics.firstCharacterRight).toBeLessThanOrEqual(
+    metrics.labelRight + 0.5,
+  )
 }
 
 test('gives surplus width to the name column instead of the code column', async ({
@@ -31,6 +86,30 @@ test('gives surplus width to the name column instead of the code column', async 
   }
   expect(Math.abs(wide.code - narrow.code)).toBeLessThanOrEqual(1)
   expect(wide.name - narrow.name).toBeGreaterThan(1000)
+})
+
+for (const width of [1440, 1024]) {
+  test(`ellipsizes long process names without clipping their start at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 693 })
+    await page.goto('/projects/project-1/processes')
+    await expectLongProcessNameEllipsis(page)
+  })
+}
+
+test('ellipsizes long process names when the name column is narrowed', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 693 })
+  await page.goto('/projects/project-1/processes')
+  const header = page.locator('main thead th[data-kind="name"]').first()
+  const resizeHandle = header.getByRole('separator')
+  await expect(resizeHandle).toBeVisible()
+  await resizeHandle.focus()
+  await page.keyboard.press('Home')
+  await expect(resizeHandle).toHaveAttribute('aria-valuenow', '120')
+  await expectLongProcessNameEllipsis(page)
 })
 
 test('indents child process names to the right of their parent', async ({

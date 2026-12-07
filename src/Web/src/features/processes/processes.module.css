@@ -245,9 +245,16 @@
 }
 .treeName > :last-child > button {
   max-width: 100%;
+  min-width: 0;
+  justify-content: flex-start;
+  flex-shrink: 1;
+}
+.treeName > :last-child > button > span {
+  display: block;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  flex-shrink: 1;
+  white-space: nowrap;
 }
 .treeToggle {
   display: inline-flex;
