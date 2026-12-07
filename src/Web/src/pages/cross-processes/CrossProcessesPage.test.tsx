@@ -126,3 +126,43 @@ it('reports retrieval failures and allows retry', async () => {
   await userEvent.click(await screen.findByRole('button', { name: '再試行' }))
   expect(await screen.findByRole('region', { name: '工程一覧' })).toBeVisible()
 })
+
+it('loads every page of matching processes', async () => {
+  const original = api.list.bind(api)
+  const list = vi.spyOn(api, 'list')
+  list.mockImplementation((resource, filters, signal) =>
+    original(
+      resource,
+      resource === 'processes' ? { ...filters, limit: 3 } : filters,
+      signal,
+    ),
+  )
+  setup()
+  await screen.findByRole('option', { name: '作業' })
+  await userEvent.selectOptions(screen.getByLabelText('工程種別'), 'WORK')
+  const table = await screen.findByRole('region', { name: '工程一覧' })
+  const links = within(table).getAllByRole('link')
+  expect(
+    links.some((link) => link.getAttribute('href')?.includes('project-2')),
+  ).toBe(true)
+  expect(
+    list.mock.calls.some(
+      ([resource, filters]) =>
+        resource === 'processes' && Boolean(filters?.cursor),
+    ),
+  ).toBe(true)
+})
+
+it('does not show a progress fill when aggregate progress is unset', async () => {
+  const project = await api.get('projects', 'project-1')
+  const process = await api.get('processes', 'process-1-1')
+  expect(process.progressUnset).toBe(true)
+  setup()
+  await screen.findByRole('option', { name: '作業' })
+  await userEvent.selectOptions(screen.getByLabelText('工程種別'), 'WORK')
+  const gantt = await screen.findByRole('region', { name: 'ガント' })
+  const bar = await within(gantt).findByRole('button', {
+    name: `${project.names.ja} / ${process.names.ja}: ${process.startDate} – ${process.endDate}`,
+  })
+  expect(bar.parentElement?.querySelector('[aria-hidden="true"]')).toBeNull()
+})
