@@ -167,6 +167,33 @@ it('does not show a progress fill when aggregate progress is unset', async () =>
   expect(bar.parentElement?.querySelector('[aria-hidden="true"]')).toBeNull()
 })
 
+it('marks milestone processes at their planned completion date', async () => {
+  const milestone = await api.get('processes', 'process-1-1')
+  const ordinary = await api.get('processes', 'process-1-2')
+  await api.update('processes', milestone.id, {
+    version: milestone.version,
+    milestone: true,
+  })
+  await api.update('processes', ordinary.id, {
+    version: ordinary.version,
+    milestone: false,
+  })
+  setup()
+  await screen.findByRole('option', { name: '作業' })
+  await userEvent.selectOptions(screen.getByLabelText('工程種別'), 'WORK')
+  const gantt = await screen.findByRole('region', { name: 'ガント' })
+  expect(
+    await within(gantt).findByRole('img', {
+      name: `マイルストーン: ${milestone.names.ja} ${milestone.endDate}`,
+    }),
+  ).toBeVisible()
+  expect(
+    within(gantt).queryByRole('img', {
+      name: `マイルストーン: ${ordinary.names.ja} ${ordinary.endDate}`,
+    }),
+  ).not.toBeInTheDocument()
+})
+
 it('uses the current type color unless a process has its own color', async () => {
   const project = await api.get('projects', 'project-1')
   const first = await api.get('processes', 'process-1-1')
