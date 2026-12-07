@@ -41,6 +41,7 @@ it('shows names for excluded processes even when they have no diff', async () =>
     entityId: excluded.id,
     reason: 'fixed',
   })
+  const list = vi.spyOn(api, 'list')
   render(
     <QueryClientProvider client={new QueryClient()}>
       <ApiProvider api={api}>
@@ -53,6 +54,72 @@ it('shows names for excluded processes even when they have no diff', async () =>
   expect(
     await screen.findByText(`${excluded.names.en || excluded.name}: Fixed`),
   ).toBeVisible()
+  expect(list).toHaveBeenCalledWith(
+    'processes',
+    expect.objectContaining({
+      projectId: project.id,
+      includeDeleted: true,
+      conjunction: 'or',
+      conditions: proposal.exclusions.map(({ entityId }) => ({
+        field: 'id',
+        operator: 'eq',
+        value: entityId,
+      })),
+    }),
+    expect.any(AbortSignal),
+  )
+})
+it('does not request processes when there are no exclusions', async () => {
+  const project = await api.get('projects', 'project-1')
+  const proposal = await api.previewChange({
+    projectId: project.id,
+    baseVersion: project.version,
+    reason: 'Move schedule',
+    edits: [],
+  })
+  const list = vi.spyOn(api, 'list')
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ApiProvider api={api}>
+        <MemoryRouter>
+          <ProposalDetails proposal={{ ...proposal, exclusions: [] }} />
+        </MemoryRouter>
+      </ApiProvider>
+    </QueryClientProvider>,
+  )
+  await screen.findByText('Move schedule')
+  expect(
+    list.mock.calls.filter(([resource]) => resource === 'processes'),
+  ).toHaveLength(0)
+})
+it('keeps the unnamed fallback when loading excluded processes fails', async () => {
+  const project = await api.get('projects', 'project-1')
+  const proposal = await api.previewChange({
+    projectId: project.id,
+    baseVersion: project.version,
+    reason: 'Move schedule',
+    edits: [],
+  })
+  vi.spyOn(api, 'list').mockRejectedValue(new Error('unavailable'))
+  render(
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
+      <ApiProvider api={api}>
+        <MemoryRouter>
+          <ProposalDetails
+            proposal={{
+              ...proposal,
+              exclusions: [{ entityId: 'missing-process', reason: 'fixed' }],
+            }}
+          />
+        </MemoryRouter>
+      </ApiProvider>
+    </QueryClientProvider>,
+  )
+  expect(await screen.findByText(/missing-process.*Fixed/)).toBeVisible()
 })
 it.each([
   ['actual-release', 'Actuals protection release'],
