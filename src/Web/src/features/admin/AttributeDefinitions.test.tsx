@@ -28,22 +28,20 @@ it.each([
     fieldTypeLabel: 'Type',
     options: ['Text', 'Number', 'Boolean', 'Date', 'Options'],
   },
-])('shows localized attribute type names in $language', async ({
-  language,
-  addFieldLabel,
-  fieldTypeLabel,
-  options,
-}) => {
-  await i18n.changeLanguage(language)
-  render(<Harness />)
-  fireEvent.click(screen.getByRole('button', { name: addFieldLabel }))
-  const fieldType = screen.getByLabelText(new RegExp(`^${fieldTypeLabel}`))
-  expect(
-    within(fieldType)
-      .getAllByRole('option')
-      .map((option) => option.textContent),
-  ).toEqual(options)
-})
+])(
+  'shows localized attribute type names in $language',
+  async ({ language, addFieldLabel, fieldTypeLabel, options }) => {
+    await i18n.changeLanguage(language)
+    render(<Harness />)
+    fireEvent.click(screen.getByRole('button', { name: addFieldLabel }))
+    const fieldType = screen.getByLabelText(new RegExp(`^${fieldTypeLabel}`))
+    expect(
+      within(fieldType)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual(options)
+  },
+)
 
 function Harness() {
   const [definitions, setDefinitions] = useState<FieldDefinition[]>([])

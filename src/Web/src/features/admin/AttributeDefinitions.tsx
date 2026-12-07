@@ -174,13 +174,7 @@ export function AttributeDefinitions({
             options={['text', 'number', 'boolean', 'date', 'select'].map(
               (value) => ({
                 value,
-                label: t(
-                  value === 'text'
-                    ? 'string'
-                    : value === 'select'
-                      ? 'selectType'
-                      : value,
-                ),
+                label: t(`options.${value}`),
               }),
             )}
             onChange={(type) =>
