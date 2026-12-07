@@ -2193,7 +2193,7 @@ describe('persistent workspace adapter', () => {
         precision: 0,
       },
       {
-        id: 'code',
+        id: 'customCode',
         names: { ja: 'コード', en: 'Code' },
         type: 'select' as const,
         required: false,
@@ -2255,7 +2255,7 @@ describe('persistent workspace adapter', () => {
       { quantity: 0 },
       { quantity: 4 },
       { quantity: 1.5 },
-      { quantity: 1, code: 'B' },
+      { quantity: 1, customCode: 'B' },
       { quantity: 1, date: 'bad' },
       { quantity: 1, note: 'long' },
       { quantity: 1, enabled: 'yes' },
@@ -2270,7 +2270,7 @@ describe('persistent workspace adapter', () => {
           version: row.version,
           attributes: {
             quantity: 2,
-            code: 'A',
+            customCode: 'A',
             date: '2026-12-01',
             note: 'ok',
             enabled: false,

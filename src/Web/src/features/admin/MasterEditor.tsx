@@ -25,6 +25,7 @@ import {
   DataTable,
 } from '../../shared/ui'
 import { AttributeDefinitions } from './AttributeDefinitions'
+import { collidesWithStandardField } from '../../shared/api/attributes'
 import { movesPublishedTarget } from './attributeTargets'
 import { CalendarSettings } from './CalendarSettings'
 import {
@@ -256,6 +257,13 @@ export function MasterEditor({
       )
     ) {
       setError(new Error(t('attributeTargetLocked')))
+      return
+    }
+    if (
+      definition.kind === 'attribute' &&
+      definitions.some(collidesWithStandardField)
+    ) {
+      setError(new Error(t('errorCodes.attribute-standard-field')))
       return
     }
     try {
