@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto'
-import { afterEach, beforeEach, expect, it } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -9,6 +9,7 @@ import { i18n, registerNamespace } from '../../shared/i18n'
 import { processes } from '../../pages/processes/messages'
 import { processDetail } from '../../pages/process-detail/messages'
 import { SearchDrawer } from './SearchDrawer'
+import { problem } from '../../shared/api/errors'
 
 let api: ReturnType<typeof createStubApi>
 beforeEach(() => {
@@ -91,4 +92,41 @@ it('blocks saving until preferences are available', async () => {
     </QueryClientProvider>,
   )
   expect(screen.getByRole('button', { name: 'Save view' })).toBeDisabled()
+})
+
+it('shows a readable conflict without internal details when saving a view fails', async () => {
+  registerNamespace('processes', processes)
+  registerNamespace('processDetail', processDetail)
+  await i18n.changeLanguage('en')
+  const conflict = problem(412, 'version-conflict')
+  vi.spyOn(api, 'savePreferences').mockRejectedValue(conflict)
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(
+    <QueryClientProvider client={client}>
+      <ApiProvider api={api}>
+        <SearchDrawer
+          filters={{}}
+          settings={{
+            columns: [],
+            columnWidths: {},
+            groupBy: '',
+            aggregate: 'none',
+            sorts: [],
+            expandedIds: [],
+          }}
+          metadata={undefined}
+          mode="list"
+          onClose={() => {}}
+          onApply={() => {}}
+        />
+      </ApiProvider>
+    </QueryClientProvider>,
+  )
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Save view' })).toBeEnabled())
+  await userEvent.type(screen.getByLabelText('View name'), 'My view')
+  await userEvent.click(screen.getByRole('button', { name: 'Save view' }))
+  expect(await screen.findByText(/preferences were changed elsewhere/i)).toBeVisible()
+  expect(screen.queryByText(/version-conflict/)).not.toBeInTheDocument()
+  expect(screen.queryByText(conflict.problem.correlationId)).not.toBeInTheDocument()
+  expect(screen.getByLabelText('View name')).toHaveValue('My view')
 })

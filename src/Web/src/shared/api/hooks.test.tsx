@@ -108,6 +108,54 @@ describe('shared query contracts', () => {
     expect(api.savePreferences).toHaveBeenCalledTimes(2)
     expect(await api.getPreferences()).toMatchObject({ theme: 'dark' })
   })
+  it('keeps other saves waiting while a conflict is refreshed and retried', async () => {
+    const { api, wrapper } = setup()
+    const hook = renderHook(
+      () => ({ preferences: usePreferences(), save: useSavePreferences() }),
+      { wrapper },
+    )
+    await waitFor(() => expect(hook.result.current.preferences.data).toBeDefined())
+    const initial = hook.result.current.preferences.data!
+    await api.savePreferences({ ...initial, locale: 'en' })
+    const get = api.getPreferences.bind(api)
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    const refresh = vi.spyOn(api, 'getPreferences').mockImplementation(async () => {
+      await gate
+      return get()
+    })
+    const saves = vi.spyOn(api, 'savePreferences')
+    let first!: Promise<unknown>
+    let second!: Promise<unknown>
+    act(() => {
+      first = hook.result.current.save.mutateAsync((latest) => ({
+        ...latest,
+        theme: 'dark',
+      }))
+    })
+    await waitFor(() => expect(refresh).toHaveBeenCalled())
+    act(() => {
+      second = hook.result.current.save.mutateAsync((latest) => ({
+        ...latest,
+        density: 'compact',
+      }))
+    })
+    expect(saves).toHaveBeenCalledTimes(1)
+    await act(async () => {
+      release()
+      await Promise.all([first, second])
+    })
+    expect(saves.mock.calls.map(([input]) => input.version)).toEqual([
+      initial.version,
+      initial.version + 1,
+      initial.version + 2,
+    ])
+    expect(await get()).toMatchObject({
+      locale: 'en',
+      theme: 'dark',
+      density: 'compact',
+    })
+  })
   it('keeps polling the company term and refreshes other labels when it changes elsewhere', async () => {
     const { api, client, wrapper } = setup()
     let terms = defaultTerminology
