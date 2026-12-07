@@ -136,12 +136,43 @@ it.each([
       },
     )
     fireEvent.click(screen.getByRole('button', { name: 'Save draft' }))
-    expect(
-      await screen.findByText(/standard field.*cannot be used/i),
-    ).toBeVisible()
+    const dialog = screen.getByRole('dialog')
+    const footer = dialog.querySelector('footer')
+    expect(footer).not.toBeNull()
+    const alert = await within(footer!).findByRole('alert')
+    expect(alert).toBeVisible()
+    expect(alert).toHaveTextContent(new RegExp(`ID: ${id}`, 'i'))
     expect(api.update).not.toHaveBeenCalled()
   },
 )
+it.each([
+  {
+    name: 'required attribute fields',
+    initial: {
+      definitions: [
+        { ...field(''), names: { ja: '', en: '' }, required: true },
+      ],
+    },
+  },
+  {
+    name: 'locked published attribute targets',
+    initial: {
+      definitions: [{ ...field('stable'), target: 'process' as const }],
+      draft: {
+        definitions: [{ ...field('stable'), target: 'project' as const }],
+      },
+    },
+  },
+])('shows %s validation errors in the fixed dialog footer', async ({ initial }) => {
+  await i18n.changeLanguage('en')
+  setup('attribute', {}, initial)
+  fireEvent.click(screen.getByRole('button', { name: 'Save draft' }))
+
+  const dialog = screen.getByRole('dialog')
+  const footer = dialog.querySelector('footer')
+  expect(footer).not.toBeNull()
+  expect(await within(footer!).findByRole('alert')).toBeVisible()
+})
 it('saves typed child mappings and preserves the complete relationship draft when server validation rejects a cycle', async () => {
   await i18n.changeLanguage('en')
   const api = setup(
