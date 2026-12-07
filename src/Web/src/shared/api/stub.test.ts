@@ -1811,6 +1811,46 @@ describe('persistent workspace adapter', () => {
     expect((await migrated.list('processes')).items).toHaveLength(0)
     expect((await migrated.list('jobs')).items).toHaveLength(0)
   })
+  it.each(['upgrade', 'fallback'] as const)(
+    'migrates resource parents only into master values via %s',
+    async (mode) => {
+      const name = crypto.randomUUID()
+      const old = new Dexie(name)
+      old.version(mode === 'upgrade' ? 9 : 10).stores({
+        entities: '&key,resource',
+        metadata: '&key',
+      })
+      await old.open()
+      const resource = {
+        ...seedData().resources[0],
+        parentId: 'custom-parent',
+        name: 'Custom resource',
+      }
+      await old.table('entities').put({
+        key: `resources:${resource.id}`,
+        resource: 'resources',
+        entity: resource,
+      })
+      await old.table('metadata').bulkPut([
+        { key: 'initialized', value: true },
+        { key: 'schemaVersion', value: 9 },
+      ])
+      old.close()
+      const database = new WorkspaceDatabase(name)
+      try {
+        await database.initialize()
+        const master = await database.read('masters', resource.id)
+        expect(master).toMatchObject({
+          name: 'Custom resource',
+          values: { parentId: 'custom-parent' },
+        })
+        expect(master).not.toHaveProperty('parentId')
+        expect(await database.read('resources', resource.id)).toEqual(resource)
+      } finally {
+        await database.delete()
+      }
+    },
+  )
   it('rejects incompatible persisted schemas rather than resetting or opening memory storage', async () => {
     const name = crypto.randomUUID(),
       database = new WorkspaceDatabase(name)
