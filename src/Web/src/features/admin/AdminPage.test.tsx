@@ -310,7 +310,16 @@ describe('Admin publication and version handling', () => {
       fireEvent.click(await screen.findByRole('button', { name: 'Formula' }))
       fireEvent.click(screen.getByRole('button', { name: 'Trial' }))
       fireEvent.click(await screen.findByRole('button', { name: 'Run trial' }))
-      expect(await screen.findByText(label)).toBeVisible()
+      const result = await screen.findByText(label, { selector: 'td' })
+      const resultHeader = screen.getByRole('columnheader', {
+        name: 'Trial result',
+      })
+      if (typeof value === 'number') {
+        expect(resultHeader).toHaveAttribute('data-kind', 'number')
+        expect(result.closest('td')).toHaveAttribute('data-kind', 'number')
+      } else {
+        expect(resultHeader).not.toHaveAttribute('data-kind')
+      }
     },
   )
   it('shows only validation results when trying out attribute definitions', async () => {
