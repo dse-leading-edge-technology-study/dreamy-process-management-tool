@@ -92,6 +92,54 @@ it('does not request processes when there are no exclusions', async () => {
     list.mock.calls.filter(([resource]) => resource === 'processes'),
   ).toHaveLength(0)
 })
+it('loads multiple excluded processes including deleted ones in a filtered request', async () => {
+  await api.savePreferences({ ...(await api.getPreferences()), locale: 'en' })
+  const project = await api.get('projects', 'project-1')
+  const first = await api.get('processes', 'process-1-2')
+  const deleted = await api.get('processes', 'process-1-3')
+  const proposal = await api.previewChange({
+    projectId: project.id,
+    baseVersion: project.version,
+    reason: 'Move schedule',
+    edits: [],
+  })
+  await api.delete('processes', deleted.id, deleted.version)
+  const list = vi.spyOn(api, 'list')
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ApiProvider api={api}>
+        <MemoryRouter>
+          <ProposalDetails
+            proposal={{
+              ...proposal,
+              exclusions: [first, deleted].map(({ id }) => ({
+                entityId: id,
+                reason: 'fixed',
+              })),
+            }}
+          />
+        </MemoryRouter>
+      </ApiProvider>
+    </QueryClientProvider>,
+  )
+  expect(
+    await screen.findByText(`${first.names.en || first.name}: Fixed`),
+  ).toBeVisible()
+  expect(
+    await screen.findByText(`${deleted.names.en || deleted.name}: Fixed`),
+  ).toBeVisible()
+  const calls = list.mock.calls.filter(([resource]) => resource === 'processes')
+  expect(calls).toHaveLength(1)
+  expect(calls[0][1]).toMatchObject({
+    conjunction: 'or',
+    includeDeleted: true,
+    conditions: [first, deleted].map(({ id }) => ({
+      field: 'id',
+      operator: 'eq',
+      value: id,
+    })),
+  })
+})
 it('keeps the unnamed fallback when loading excluded processes fails', async () => {
   const project = await api.get('projects', 'project-1')
   const proposal = await api.previewChange({
@@ -100,7 +148,7 @@ it('keeps the unnamed fallback when loading excluded processes fails', async () 
     reason: 'Move schedule',
     edits: [],
   })
-  vi.spyOn(api, 'list').mockRejectedValue(new Error('unavailable'))
+  const list = vi.spyOn(api, 'list').mockRejectedValue(new Error('unavailable'))
   render(
     <QueryClientProvider
       client={
@@ -119,6 +167,7 @@ it('keeps the unnamed fallback when loading excluded processes fails', async () 
       </ApiProvider>
     </QueryClientProvider>,
   )
+  await waitFor(() => expect(list).toHaveBeenCalled())
   expect(await screen.findByText(/missing-process.*Fixed/)).toBeVisible()
 })
 it.each([
