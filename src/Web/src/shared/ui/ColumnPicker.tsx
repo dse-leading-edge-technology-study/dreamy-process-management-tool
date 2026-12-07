@@ -153,11 +153,18 @@ export function ColumnPicker({
   }
   const toggle = (option: ColumnPickerOption) => {
     if (option.required || disabled) return
-    onChange(
-      value.includes(option.id)
-        ? value.filter((id) => id !== option.id)
-        : [...value, option.id],
+    if (value.includes(option.id)) {
+      onChange(value.filter((id) => id !== option.id))
+      return
+    }
+    const optionIndex = options.findIndex(({ id }) => id === option.id)
+    const insertAt = value.findIndex(
+      (id) =>
+        options.findIndex((candidate) => candidate.id === id) > optionIndex,
     )
+    const next = [...value]
+    next.splice(insertAt < 0 ? next.length : insertAt, 0, option.id)
+    onChange(next)
   }
   const isDefault =
     value.length === defaultValue.length &&
