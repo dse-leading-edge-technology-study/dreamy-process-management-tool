@@ -1,12 +1,13 @@
 import { useEffect, useId, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import { RefreshCw } from 'lucide-react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   useApi,
   useCollectionPages,
   useSession,
+  invalidateFresh,
   type Resource,
 } from '../../shared/api'
 import { useTranslation } from '../../shared/i18n'
@@ -77,6 +78,7 @@ const statusMarks: Partial<Record<(typeof capacityStates)[number], string>> = {
 
 export default function CapacityPage() {
   const api = useApi()
+  const queryClient = useQueryClient()
   const navigate = useNavigate()
   const { t, i18n } = useTranslation('capacity')
   const [scale, setScale] = useState<'day' | 'week' | 'month'>('day')
@@ -226,6 +228,18 @@ export default function CapacityPage() {
     },
     enabled: canLoad && resources.isSuccess,
   })
+  const refreshCapacity = async () => {
+    const updatedProjects = await projects.refetch()
+    if (updatedProjects.isError || !completePeriod || invalidDates) return
+    const projectIds = updatedProjects.data
+      .filter((project) => !projectId || project.id === projectId)
+      .map((project) => project.id)
+    await invalidateFresh(queryClient, {
+      queryKey: ['workspace', 'capacity', 'cross-project', projectIds, period],
+      exact: true,
+      refetchType: 'all',
+    })
+  }
   const activeResources = resources.data ?? []
   const scope = resourceId ? resourceScope(activeResources, resourceId) : null
   const weekStartsOn = query.data?.policy?.weekStartsOn ?? display.weekStartsOn
@@ -406,8 +420,8 @@ export default function CapacityPage() {
           <>
             <IconButton
               label={t('refresh')}
-              onClick={() => void query.refetch()}
-              pending={query.isFetching || projects.isPending}
+              onClick={() => void refreshCapacity()}
+              pending={query.isFetching || projects.isFetching}
               disabled={!canLoad}
               disabledReason={t('common:disabledReasons.date')}
             >
@@ -436,9 +450,8 @@ export default function CapacityPage() {
         (canLoad && query.isError)) && (
         <ErrorState
           onRetry={() => {
-            if (projects.isError) void projects.refetch()
             if (resources.isError) void resources.refetch()
-            if (canLoad && query.isError) void query.refetch()
+            void refreshCapacity()
           }}
         />
       )}
