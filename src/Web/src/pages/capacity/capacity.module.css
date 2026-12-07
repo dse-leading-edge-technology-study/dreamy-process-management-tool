@@ -14,8 +14,12 @@
 }
 .charts {
   display: flex;
+  flex: 0 1 auto;
   flex-wrap: wrap;
   gap: 8px;
+  min-height: 0;
+  max-height: min(240px, 40%);
+  overflow: auto;
 }
 .chart {
   flex: 1 1 300px;

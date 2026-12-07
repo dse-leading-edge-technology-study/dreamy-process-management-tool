@@ -22,7 +22,12 @@ export function CapacityChart({
 }) {
   const units = [...new Set(rows.map((row) => row.unit))]
   return (
-    <div className={styles.charts}>
+    <div
+      className={styles.charts}
+      role="region"
+      aria-label={label}
+      tabIndex={0}
+    >
       {units.map((unit) => {
         const points = rows
           .filter((row) => row.unit === unit)

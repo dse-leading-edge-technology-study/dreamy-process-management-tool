@@ -28,7 +28,9 @@ test('keeps the timeline usable when the chart contains many warnings', async ({
     }
   })
   await expect
-    .poll(() => chart.evaluate((element) => element.scrollHeight > element.clientHeight))
+    .poll(() =>
+      chart.evaluate((element) => element.scrollHeight > element.clientHeight),
+    )
     .toBe(true)
   const timeline = page.getByRole('region', { name: '負荷' })
   await timeline.evaluate((element) => {
