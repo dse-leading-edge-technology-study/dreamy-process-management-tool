@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useNavigate } from 'react-router-dom'
 import { expect, it, vi } from 'vitest'
@@ -101,6 +101,7 @@ it('shows combined load, filters by project, and switches the chart', async () =
   const cell = await screen.findByRole('button', {
     name: /資源.*137\.5%.*過負荷/,
   })
+  const back = screen.getByRole('button', { name: '戻る' })
   expect(vi.mocked(api.list).mock.calls.filter(([kind]) => kind === 'processes')).toHaveLength(0)
   await user.click(cell)
   const dialog = screen.getByRole('dialog', { name: '寄与工程' })
@@ -113,7 +114,7 @@ it('shows combined load, filters by project, and switches the chart', async () =
       { field: 'id', operator: 'eq', value: 'p2' },
     ],
   })
-  await user.click(screen.getByRole('button', { name: '戻る' }))
+  fireEvent.click(back)
   expect(screen.queryByRole('dialog', { name: '寄与工程' })).not.toBeInTheDocument()
   expect(await screen.findByRole('button', { name: /資源.*62\.5%/ })).toBeVisible()
   await user.click(screen.getByRole('button', { name: /案件/ }))

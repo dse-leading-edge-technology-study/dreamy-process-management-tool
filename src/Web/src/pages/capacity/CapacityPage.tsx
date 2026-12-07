@@ -95,6 +95,12 @@ export default function CapacityPage() {
   const [expanded, setExpanded] = useState<string[]>([])
   const [contribution, setContribution] = useState<Contribution | null>(null)
   const [tooltip, setTooltip] = useState<CellTooltip | null>(null)
+  const [filterState, setFilterState] = useState({ projectId, resourceId })
+  if (filterState.projectId !== projectId || filterState.resourceId !== resourceId) {
+    setFilterState({ projectId, resourceId })
+    setContribution(null)
+    setTooltip(null)
+  }
   const tooltipRef = useRef<HTMLDivElement>(null)
   const hideTimer = useRef<number | undefined>(undefined)
   const tooltipId = useId()
@@ -153,7 +159,25 @@ export default function CapacityPage() {
   }
   const projects = useCollectionPages('projects')
   const resources = useCollectionPages('resources')
-  const processes = useCollectionPages('processes')
+  const processIds = contribution?.row.processIds ?? []
+  const processes = useQuery({
+    queryKey: ['workspace', 'capacity', 'contributing-processes', processIds],
+    enabled: processIds.length > 0,
+    queryFn: async ({ signal }) => {
+      const items: Awaited<ReturnType<typeof api.list<'processes'>>>['items'] = []
+      let cursor: string | undefined
+      do {
+        const page = await api.list('processes', {
+          conditions: processIds.map((id) => ({ field: 'id', operator: 'eq', value: id })),
+          conjunction: 'or',
+          cursor,
+        }, signal)
+        items.push(...page.items)
+        cursor = page.nextCursor ?? undefined
+      } while (cursor)
+      return items
+    },
+  })
   const session = useSession()
   const display = useDisplayPreferences()
   const today = toDateOnly(new Date(), display.timeZone)
@@ -422,6 +446,7 @@ export default function CapacityPage() {
             })()}
             demandLabel={t('demand')}
             capacityLabel={t('capacity')}
+            noCapacityLabel={t('no-capacity')}
           />
           {timelineRows.length === 0 ? (
             <EmptyState />

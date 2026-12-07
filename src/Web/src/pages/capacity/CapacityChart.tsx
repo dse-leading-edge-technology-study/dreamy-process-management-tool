@@ -10,6 +10,7 @@ export function CapacityChart({
   resourceLabel,
   demandLabel,
   capacityLabel,
+  noCapacityLabel,
 }: {
   rows: ChartRow[]
   type: 'effort' | 'ratio'
@@ -17,6 +18,7 @@ export function CapacityChart({
   resourceLabel: string
   demandLabel: string
   capacityLabel: string
+  noCapacityLabel: string
 }) {
   const units = [...new Set(rows.map((row) => row.unit))]
   return (
@@ -81,6 +83,9 @@ export function CapacityChart({
                 return (
                   <g key={row.date}>
                     <title>{`${row.date}: ${demandLabel} ${row.demand ?? '—'}, ${capacityLabel} ${row.capacity ?? '—'}`}</title>
+                    {type === 'ratio' && row.capacity === 0 && row.demand !== null && row.demand > 0 && (
+                      <text x={x(index)} y="20" textAnchor="middle" fill="var(--danger)">!</text>
+                    )}
                     {type === 'effort' && row.demand !== null && (
                       <rect
                         x={x(index) - Math.min(step * 0.3, 10)}
@@ -117,6 +122,9 @@ export function CapacityChart({
                 ? `■ ${demandLabel} / — ${capacityLabel}`
                 : '— 100%'}
             </div>
+            {type === 'ratio' && points.filter((row) => row.capacity === 0 && row.demand !== null && row.demand > 0).map((row) => (
+              <div key={row.date}>{row.date}: {noCapacityLabel}</div>
+            ))}
           </figure>
         )
       })}

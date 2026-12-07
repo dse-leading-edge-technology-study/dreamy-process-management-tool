@@ -14,6 +14,10 @@ test('opens the contributing processes from the capacity timeline', async ({
 }) => {
   await page.setViewportSize({ width: 1440, height: 700 })
   await openCapacity(page, 'project-2')
+  const timeline = page.getByRole('region', { name: '負荷' })
+  await timeline.evaluate((element) => {
+    element.scrollLeft = 36 * 42
+  })
   const cell = page.getByRole('button', {
     name: /作業班 2.*2026-11-16.*能力なし/,
   })
