@@ -154,6 +154,31 @@ describe('controlled foundation components', () => {
       within(screen.getAllByRole('row')[1]).getByRole('button', { name: 'A' }),
     ).toBeVisible()
   })
+  it('right-aligns clickable numeric values in the first column', () => {
+    render(
+      <DataTable
+        tableId="test"
+        rows={[
+          { id: 'a', version: 2 },
+          { id: 'b', version: 10 },
+        ]}
+        rowKey={(row) => row.id}
+        columns={[
+          {
+            key: 'version',
+            label: 'Version',
+            kind: 'number',
+            render: (row) => String(row.version),
+          },
+        ]}
+        onRowClick={() => {}}
+      />,
+    )
+
+    expect(screen.getByRole('button', { name: '2' })).toHaveStyle({
+      textAlign: 'right',
+    })
+  })
   it('exposes semantic column kinds and a fixed selection column', () => {
     render(
       <DataTable
