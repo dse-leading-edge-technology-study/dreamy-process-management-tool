@@ -10,6 +10,7 @@ import {
   useDelete,
   useEntity,
   usePreferences,
+  usePreferenceSaveQueue,
   useSave,
   useSavePreferences,
   useSession,
@@ -24,6 +25,7 @@ import { getConfiguredApi } from './factory'
 import type { StubApi } from './stub'
 import type { CreateInput } from './types'
 import { createStubApi } from './stub'
+import { problem } from './errors'
 
 const clients: ReturnType<typeof createStubApi>[] = []
 afterEach(async () => {
@@ -43,6 +45,69 @@ function setup() {
   return { api, client, wrapper }
 }
 describe('shared query contracts', () => {
+  it('serializes a column change and a view save using the latest preferences', async () => {
+    const { api, wrapper } = setup()
+    const save = api.savePreferences.bind(api)
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    vi.spyOn(api, 'savePreferences').mockImplementationOnce(async (input) => {
+      await gate
+      return save(input)
+    })
+    const hook = renderHook(
+      () => ({
+        preferences: usePreferences(),
+        columns: usePreferenceSaveQueue('columns-test'),
+        save: useSavePreferences(),
+      }),
+      { wrapper },
+    )
+    await waitFor(() => expect(hook.result.current.preferences.data).toBeDefined())
+    act(() => {
+      hook.result.current.columns.run({
+        build: (latest) => ({
+          ...latest,
+          columns: { ...latest.columns, processes: ['name'] },
+        }),
+      })
+    })
+    await waitFor(() => expect(api.savePreferences).toHaveBeenCalledTimes(1))
+    let saving!: Promise<unknown>
+    act(() => {
+      saving = hook.result.current.save.mutateAsync((latest) => ({
+        ...latest,
+        theme: 'dark',
+      }))
+    })
+    await act(async () => {
+      release()
+      await saving
+    })
+    expect(await api.getPreferences()).toMatchObject({
+      columns: { processes: ['name'] },
+      theme: 'dark',
+    })
+  })
+
+  it('retries a preference conflict on the latest server version', async () => {
+    const { api, wrapper } = setup()
+    vi.spyOn(api, 'savePreferences').mockRejectedValueOnce(
+      problem(412, 'version-conflict'),
+    )
+    const hook = renderHook(
+      () => ({ preferences: usePreferences(), save: useSavePreferences() }),
+      { wrapper },
+    )
+    await waitFor(() => expect(hook.result.current.preferences.data).toBeDefined())
+    await act(() =>
+      hook.result.current.save.mutateAsync((latest) => ({
+        ...latest,
+        theme: 'dark',
+      })),
+    )
+    expect(api.savePreferences).toHaveBeenCalledTimes(2)
+    expect(await api.getPreferences()).toMatchObject({ theme: 'dark' })
+  })
   it('keeps polling the company term and refreshes other labels when it changes elsewhere', async () => {
     const { api, client, wrapper } = setup()
     let terms = defaultTerminology
