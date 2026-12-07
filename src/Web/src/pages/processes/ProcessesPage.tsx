@@ -845,7 +845,7 @@ export default function ProcessesPage() {
                   openDirectDetail(row.id, 'edit')
               }}
             >
-              {row.name}
+              <span>{row.name}</span>
             </Button>
           </div>
         )
