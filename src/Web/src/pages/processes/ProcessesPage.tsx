@@ -1289,7 +1289,7 @@ export default function ProcessesPage() {
                 />
                 {scale === 'week' && (
                   <SelectField
-                    className={styles.scaleField}
+                    className={`${styles.scaleField} ${styles.weekLabelField}`}
                     label={t('common:weekDisplay')}
                     value={weekLabelMode}
                     onChange={(value) => {

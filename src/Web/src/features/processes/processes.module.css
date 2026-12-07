@@ -31,6 +31,19 @@
   align-items: var(--density-scale-selector-align, stretch);
   gap: var(--density-field-gap, 4px);
 }
+/* The field sizes to label + control so the control never overlaps its neighbours; only the control has a fixed width. */
+.scaleField.weekLabelField {
+  width: auto;
+  min-width: max-content;
+  flex: 0 0 auto;
+}
+.weekLabelField button {
+  width: 11rem;
+  flex: 0 0 11rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 /* React Aria renders the Select label as a span, so target the first child rather than a label element. */
 .scaleField > :first-child {
   white-space: nowrap;

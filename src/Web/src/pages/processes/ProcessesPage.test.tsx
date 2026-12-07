@@ -18,6 +18,7 @@ import { problem } from '../../shared/api/errors'
 import { i18n, registerNamespace } from '../../shared/i18n'
 import ProcessesPage from './ProcessesPage'
 import { processes } from './messages'
+import styles from '../../features/processes/processes.module.css'
 import { processDetail } from '../process-detail/messages'
 import { ProjectHeaderActionsContext } from '../../shared/ui/projectHeaderContext'
 
@@ -337,9 +338,9 @@ describe('integrated process workspace', () => {
     const weekLabels = await screen.findByRole('button', {
       name: /Week labels/,
     })
-    expect(weekLabels.parentElement?.className).toBe(
-      scale.parentElement?.className,
-    )
+    expect(weekLabels.parentElement).toHaveClass(styles.weekLabelField)
+    expect(weekLabels.parentElement).toHaveClass(styles.scaleField)
+    expect(scale.parentElement).toHaveClass(styles.scaleField)
 
     await user.click(scale)
     await user.click(await screen.findByRole('option', { name: 'Day' }))
@@ -349,10 +350,11 @@ describe('integrated process workspace', () => {
     expect(screen.queryByRole('button', { name: /Week labels/ })).toBeNull()
     await user.click(scale)
     await user.click(await screen.findByRole('option', { name: 'Week' }))
-    expect(
-      screen.getByRole('button', { name: /Week labels/ }).parentElement
-        ?.className,
-    ).toBe(scale.parentElement?.className)
+    const restoredWeekLabels = screen.getByRole('button', {
+      name: /Week labels/,
+    })
+    expect(restoredWeekLabels.parentElement).toHaveClass(styles.scaleField)
+    expect(restoredWeekLabels.parentElement).toHaveClass(styles.weekLabelField)
   })
 
   it('sizes the side-by-side divider from the pointer and the reachable range', async () => {
