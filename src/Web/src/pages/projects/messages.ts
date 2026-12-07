@@ -30,6 +30,7 @@ export const ja = {
   search: '検索',
   columns: '表示列',
   crossGantt: '選択{{project}}のガント',
+  crossProcesses: '工程種別で見る',
   myWork: '自分の作業',
   targetHint: '開く{{project}}を選択してください（{{target}}）',
   targets: {
@@ -87,6 +88,7 @@ export const en = {
   search: 'Search',
   columns: 'Columns',
   crossGantt: 'Selected {{projects}} Gantt',
+  crossProcesses: 'View by process type',
   myWork: 'My work',
   targetHint: 'Select a {{project}} to open ({{target}})',
   targets: {

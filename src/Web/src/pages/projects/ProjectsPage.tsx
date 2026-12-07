@@ -358,6 +358,11 @@ export default function ProjectsPage() {
               onChange={saveColumns}
             />
             <Button
+              onClick={() => navigate('/cross-projects/process-types')}
+            >
+              {t('crossProcesses')}
+            </Button>
+            <Button
               pending={opening}
               disabled={selectedIds.length === 0}
               disabledReason={t('common:disabledReasons.project')}
