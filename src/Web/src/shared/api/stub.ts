@@ -5225,17 +5225,21 @@ class PersistentWorkspaceApi implements StubApi {
         master.values.capacity < 0)
     )
       throw problem(422, 'validation-failed', { capacity: ['invalid-number'] })
+    const parentId =
+      typeof master.values.parentId === 'string' && master.values.parentId
+        ? master.values.parentId
+        : null
+    const parent = parentId
+      ? await this.db.read('resources', parentId)
+      : undefined
     const resource: Resource = {
       ...(current ?? entityBase(master.id)),
       name: master.name,
       names: master.names,
       description: master.description,
       code: master.code,
-      projectId: null,
-      parentId:
-        typeof master.values.parentId === 'string' && master.values.parentId
-          ? master.values.parentId
-          : null,
+      projectId: current ? current.projectId : (parent?.projectId ?? null),
+      parentId,
       kind:
         kind === 'machine' ? 'equipment' : kind === 'user' ? 'person' : 'team',
       unit:
