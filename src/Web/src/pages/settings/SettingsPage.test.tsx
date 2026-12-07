@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { ApiProvider } from '../../shared/api'
 import { createStubApi } from '../../shared/api/stub'
@@ -27,6 +27,59 @@ afterEach(async () => {
   for (const client of clients.splice(0)) await client.dispose()
 })
 describe('settings persistence', () => {
+  it('keeps unsaved input when conflict refresh fails', async () => {
+    const api = createStubApi({ databaseName: crypto.randomUUID() })
+    clients.push(api)
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(
+      <QueryClientProvider client={client}>
+        <ApiProvider api={api}>
+          <ThemeProvider>
+            <SettingsRoute />
+          </ThemeProvider>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    await userEvent.selectOptions(
+      await screen.findByLabelText('表示密度'),
+      'standard',
+    )
+    const latest = await api.getPreferences()
+    await api.savePreferences({ ...latest, theme: 'dark' })
+    vi.spyOn(api, 'getPreferences').mockRejectedValueOnce(new Error('offline'))
+    await userEvent.click(screen.getByRole('button', { name: '保存' }))
+    expect(
+      await screen.findByRole('heading', { name: '保存できませんでした' }),
+    ).toBeVisible()
+    expect(screen.getByLabelText('表示密度')).toHaveValue('standard')
+  })
+  it('preserves unrelated settings changed elsewhere while editing', async () => {
+    const api = createStubApi({ databaseName: crypto.randomUUID() })
+    clients.push(api)
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ApiProvider api={api}>
+          <ThemeProvider>
+            <SettingsRoute />
+          </ThemeProvider>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    await userEvent.selectOptions(
+      await screen.findByLabelText('表示密度'),
+      'standard',
+    )
+    const latest = await api.getPreferences()
+    await api.savePreferences({ ...latest, theme: 'dark' })
+    await userEvent.click(screen.getByRole('button', { name: '保存' }))
+    await screen.findByRole('status')
+    expect(await api.getPreferences()).toMatchObject({
+      theme: 'dark',
+      density: 'standard',
+    })
+  })
   it('groups preferences by purpose under visible section headings', async () => {
     const api = createStubApi({ databaseName: crypto.randomUUID() })
     clients.push(api)

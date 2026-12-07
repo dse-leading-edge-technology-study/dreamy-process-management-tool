@@ -185,10 +185,10 @@ export function SearchDrawer({
       sorts: display(form).sorts,
     }
     try {
-      await save.mutateAsync({
-        ...preferences.data,
-        views: [...preferences.data.views, view],
-      })
+      await save.mutateAsync((latest) => ({
+        ...latest,
+        views: [...latest.views, view],
+      }))
       setViewError('')
       reset(form)
     } catch {
@@ -551,7 +551,7 @@ export function SearchDrawer({
             <span role="status">{t('saved')}</span>
           )}
         </Toolbar>
-        <ApiFeedback error={save.error ?? preferences.error} />
+        <ApiFeedback preference error={save.error ?? preferences.error} />
       </form>
     </Drawer>
   )

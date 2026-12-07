@@ -380,6 +380,13 @@ export default function ProcessesPage() {
           delete next.columns
           return next
         }),
+      onError: () =>
+        setSettingsOverride((current) => {
+          if (current.columns !== columns) return current
+          const next = { ...current }
+          delete next.columns
+          return next
+        }),
     })
   }
   function moveProcessColumn(id: string, offset: -1 | 1) {
@@ -1869,8 +1876,16 @@ export default function ProcessesPage() {
           )}
         </div>
       )}
-      <ApiFeedback error={timelineQueue.error} onRetry={timelineQueue.retry} />
-      <ApiFeedback error={columnQueue.error} onRetry={columnQueue.retry} />
+      <ApiFeedback
+        preference
+        error={timelineQueue.error}
+        onRetry={timelineQueue.retry}
+      />
+      <ApiFeedback
+        preference
+        error={columnQueue.error}
+        onRetry={columnQueue.retry}
+      />
       {state.drawerOpen && (
         <SearchDrawer
           filters={{ ...state.filters, baselineId: baselineId || undefined }}
@@ -1958,7 +1973,11 @@ export default function ProcessesPage() {
               )}
             </div>
           ))}
-          <ApiFeedback error={columnQueue.error} onRetry={columnQueue.retry} />
+          <ApiFeedback
+            preference
+            error={columnQueue.error}
+            onRetry={columnQueue.retry}
+          />
         </Dialog>
       )}
       {contextProcess && (

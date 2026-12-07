@@ -20,7 +20,6 @@ export {
   usePreferenceSaveQueue,
   type PreferenceSaveRequest,
   savePreferencesInQueue,
-  isSavingPreferences,
   useTerminology,
   useTerminologySync,
   useSaveTerminology,
