@@ -152,6 +152,11 @@ it.each([
     const alert = await within(footer!).findByRole('alert')
     expect(alert).toBeVisible()
     expect(alert).toHaveTextContent(new RegExp(`ID: ${id}`, 'i'))
+    const attributeId = screen.getByLabelText(/Attribute ID/)
+    expect(attributeId).toHaveAttribute('aria-invalid', 'true')
+    expect(
+      document.getElementById(attributeId.getAttribute('aria-describedby')!),
+    ).toHaveTextContent(new RegExp(`ID: ${id}`, 'i'))
     expect(api.update).not.toHaveBeenCalled()
   },
 )
@@ -173,16 +178,19 @@ it.each([
       },
     },
   },
-])('shows %s validation errors in the fixed dialog footer', async ({ initial }) => {
-  await i18n.changeLanguage('en')
-  setup('attribute', {}, initial)
-  fireEvent.click(screen.getByRole('button', { name: 'Save draft' }))
+])(
+  'shows %s validation errors in the fixed dialog footer',
+  async ({ initial }) => {
+    await i18n.changeLanguage('en')
+    setup('attribute', {}, initial)
+    fireEvent.click(screen.getByRole('button', { name: 'Save draft' }))
 
-  const dialog = screen.getByRole('dialog')
-  const footer = dialog.querySelector('footer')
-  expect(footer).not.toBeNull()
-  expect(await within(footer!).findByRole('alert')).toBeVisible()
-})
+    const dialog = screen.getByRole('dialog')
+    const footer = dialog.querySelector('footer')
+    expect(footer).not.toBeNull()
+    expect(await within(footer!).findByRole('alert')).toBeVisible()
+  },
+)
 it('shows publication request failures in the fixed request dialog footer', async () => {
   await i18n.changeLanguage('en')
   const api = setup('attribute')
