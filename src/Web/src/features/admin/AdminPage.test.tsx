@@ -53,7 +53,7 @@ function setup(
   conflict = false,
   fieldId = 'multiplier',
   kind: Master['kind'] = 'formula',
-  trialValue: number | string = 4,
+  trialValue: number | string | Record<string, number | string | null> = 4,
   capabilities?: MasterCapabilities,
   actorRole = 'admin',
   savedSchema?: {
@@ -90,7 +90,8 @@ function setup(
     version: current.version,
     values: {},
     errors: {},
-    results: { actual: trialValue },
+    results:
+      typeof trialValue === 'object' ? trialValue : { actual: trialValue },
   }))
   const requestMasterPublication = vi.fn(async () => ({
     id: 'change1',
@@ -322,6 +323,23 @@ describe('Admin publication and version handling', () => {
       }
     },
   )
+  it('right-aligns numeric trial results when optional comparisons are empty', async () => {
+    await i18n.changeLanguage('en')
+    setup(false, 'multiplier', 'formula', {
+      actual: 1234.5,
+      expected: null,
+      difference: null,
+    })
+    fireEvent.click(await screen.findByRole('button', { name: 'Formula' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Trial' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Run trial' }))
+
+    const result = await screen.findByText('1,234.5', { selector: 'td' })
+    expect(
+      screen.getByRole('columnheader', { name: 'Trial result' }),
+    ).toHaveAttribute('data-kind', 'number')
+    expect(result.closest('td')).toHaveAttribute('data-kind', 'number')
+  })
   it('shows only validation results when trying out attribute definitions', async () => {
     await i18n.changeLanguage('en')
     setup(false, 'multiplier', 'attribute', 4)

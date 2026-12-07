@@ -123,7 +123,12 @@ describe('controlled foundation components', () => {
         rowKey={(row) => row.id}
         columns={[
           { key: 'name', label: 'Name', render: (row) => row.name },
-          { key: 'amount', label: 'Amount', sortable: true },
+          {
+            key: 'amount',
+            label: 'Amount',
+            kind: 'number',
+            sortable: true,
+          },
         ]}
         selectedIds={['a', 'hidden']}
         onSelectionChange={select}
@@ -131,6 +136,9 @@ describe('controlled foundation components', () => {
         caption="Records"
       />,
     )
+    expect(screen.getByRole('button', { name: /Amount/ })).toHaveStyle({
+      textAlign: 'right',
+    })
     await userEvent.click(screen.getByRole('button', { name: /Amount/ }))
     expect(
       within(screen.getAllByRole('row')[1]).getByRole('button', { name: 'B' }),
