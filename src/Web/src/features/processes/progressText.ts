@@ -11,8 +11,8 @@ export function formatProgressNumber(
 ): string {
   const digits = display.preferences?.progressFractionDigits ?? 1
   const truncate = display.preferences?.progressRounding === 'truncate'
-  // Remove floating-point calculation noise before truncating, without changing aggregation.
-  const displayValue = truncate ? Number(value.toPrecision(15)) : value
+  // Keep eight guard digits beyond the displayed precision to absorb calculation noise.
+  const displayValue = truncate ? Number(value.toFixed(digits + 8)) : value
   return display.formatNumber(displayValue, {
     minimumFractionDigits: digits,
     maximumFractionDigits: digits,
