@@ -380,6 +380,13 @@ export default function ProcessesPage() {
           delete next.columns
           return next
         }),
+      onError: () =>
+        setSettingsOverride((current) => {
+          if (current.columns !== columns) return current
+          const next = { ...current }
+          delete next.columns
+          return next
+        }),
     })
   }
   function moveProcessColumn(id: string, offset: -1 | 1) {

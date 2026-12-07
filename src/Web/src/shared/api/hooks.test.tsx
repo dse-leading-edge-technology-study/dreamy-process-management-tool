@@ -345,13 +345,12 @@ describe('shared query contracts', () => {
         ),
       ).toBe(false),
     )
-    const preferences = hook.result.current.preferences.data!
     await act(async () => {
-      await hook.result.current.savePreferences.mutateAsync({
-        ...preferences,
+      await hook.result.current.savePreferences.mutateAsync((latest) => ({
+        ...latest,
         locale: 'en',
         theme: 'dark',
-      })
+      }))
     })
     await waitFor(() =>
       expect(hook.result.current.preferences.data).toMatchObject({

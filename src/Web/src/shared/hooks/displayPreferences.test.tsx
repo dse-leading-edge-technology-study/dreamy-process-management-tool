@@ -29,8 +29,8 @@ function OtherPage() {
       <output aria-label="Row height">{display.rowHeight}</output>
       <button
         onClick={() =>
-          save.mutate({
-            ...display.preferences!,
+          save.mutate((latest) => ({
+            ...latest,
             locale: 'en',
             numberFormat: 'en',
             dateFormat: 'dd/MM/yyyy',
@@ -38,7 +38,7 @@ function OtherPage() {
             timeZone: 'America/New_York',
             density: 'standard',
             weekStartsOn: 0,
-          })
+          }))
         }
       >
         Change preferences

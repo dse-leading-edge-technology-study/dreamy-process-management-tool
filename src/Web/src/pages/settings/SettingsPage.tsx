@@ -67,7 +67,17 @@ function PreferencesForm({ preferences }: { preferences: Preferences }) {
       return
     }
     try {
-      const next = await save.mutateAsync({ ...preferences, ...draft })
+      const next = await save.mutateAsync((latest) => ({
+        ...latest,
+        locale: draft.locale,
+        timeZone: draft.timeZone,
+        theme: draft.theme,
+        dateFormat: draft.dateFormat,
+        timeFormat: draft.timeFormat,
+        numberFormat: draft.numberFormat,
+        density: draft.density,
+        weekStartsOn: draft.weekStartsOn,
+      }))
       setDraft(next)
       setTheme(next.theme)
       await i18n.changeLanguage(next.locale)

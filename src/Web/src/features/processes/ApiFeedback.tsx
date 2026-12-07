@@ -20,7 +20,7 @@ export function ApiFeedback({
       description={
         <>
           {t('saveFailed')}
-          {problem && (
+          {problem && !stale && (
             <>
               <br />
               <code>

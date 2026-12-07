@@ -577,11 +577,11 @@ export default function SummaryPage() {
               onClick={async () => {
                 if (!configuration) return
                 try {
-                  await savePreferences.mutateAsync({
-                    ...preferences.data!,
+                  await savePreferences.mutateAsync((latest) => ({
+                    ...latest,
                     summaryMetrics: configuration.summaryMetrics,
                     summaryAlerts: configuration.summaryAlerts,
-                  })
+                  }))
                   setConfiguration(null)
                 } catch {
                   /* Keep the selected settings available for retry. */
