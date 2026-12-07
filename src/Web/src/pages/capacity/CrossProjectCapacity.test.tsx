@@ -289,3 +289,173 @@ it('refreshes the project list before retrying or refreshing the capacity aggreg
       .map(([id]) => id),
   ).toEqual(['a'])
 })
+
+it('refreshes the resource hierarchy before recalculating and retries a failed resource reload', async () => {
+  let parentId = 'a'
+  let failResources = false
+  let releaseResources: (() => void) | undefined
+  let resourceGate: Promise<void> | undefined
+  const api = {
+    getSession: vi.fn().mockResolvedValue({
+      authenticated: true,
+      user: { roles: ['employee'] },
+    }),
+    getPreferences: vi.fn().mockResolvedValue({ timeZone: 'Asia/Tokyo' }),
+    list: vi.fn(async (kind: string) => {
+      if (kind === 'projects') return { items: [{ id: 'p', name: '案件' }] }
+      if (kind !== 'resources') return { items: [] }
+      if (failResources) throw new Error('resource unavailable')
+      await resourceGate
+      return {
+        items: [
+          { id: 'a', name: '部署A', parentId: null, unit: 'h' },
+          { id: 'b', name: '部署B', parentId: null, unit: 'h' },
+          { id: 'r', name: '担当者', parentId, unit: 'h' },
+        ],
+      }
+    }),
+    getCapacity: vi.fn(async (_id: string, period: { startDate: string }) => ({
+      policy: { warningThreshold: 90, overloadThreshold: 100 },
+      items: [
+        {
+          resourceId: 'r',
+          date: period.startDate,
+          capacity: 8,
+          demand: 12,
+          remaining: -4,
+          unit: 'h',
+          processIds: [],
+        },
+      ],
+    })),
+  } as unknown as WorkspaceApi
+  const user = userEvent.setup()
+  render(
+    <MemoryRouter>
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <ApiProvider api={api}>
+          <CapacityPage />
+        </ApiProvider>
+      </QueryClientProvider>
+    </MemoryRouter>,
+  )
+  expect(
+    await screen.findByRole('button', { name: /部署A.*150%/ }),
+  ).toBeVisible()
+  parentId = 'b'
+  resourceGate = new Promise((resolve) => {
+    releaseResources = resolve
+  })
+  const before = vi.mocked(api.getCapacity).mock.calls.length
+  await user.click(screen.getByRole('button', { name: '最新の情報に更新' }))
+  await waitFor(() =>
+    expect(
+      vi.mocked(api.list).mock.calls.filter(([kind]) => kind === 'resources'),
+    ).toHaveLength(2),
+  )
+  expect(vi.mocked(api.getCapacity)).toHaveBeenCalledTimes(before)
+  resourceGate = undefined
+  releaseResources?.()
+  expect(
+    await screen.findByRole('button', { name: /部署B.*150%/ }),
+  ).toBeVisible()
+  await waitFor(() =>
+    expect(vi.mocked(api.getCapacity).mock.calls.length).toBeGreaterThan(
+      before,
+    ),
+  )
+
+  failResources = true
+  const beforeFailure = vi.mocked(api.getCapacity).mock.calls.length
+  await user.click(screen.getByRole('button', { name: '最新の情報に更新' }))
+  await screen.findByRole('button', { name: '再試行' })
+  expect(vi.mocked(api.getCapacity)).toHaveBeenCalledTimes(beforeFailure)
+  failResources = false
+  parentId = 'a'
+  await user.click(screen.getByRole('button', { name: '再試行' }))
+  expect(
+    await screen.findByRole('button', { name: /部署A.*150%/ }),
+  ).toBeVisible()
+  await waitFor(() =>
+    expect(vi.mocked(api.getCapacity).mock.calls.length).toBeGreaterThan(
+      beforeFailure,
+    ),
+  )
+})
+
+it('uses the saved date format in chart ranges, point titles, and zero-capacity warnings', async () => {
+  const api = {
+    getSession: vi.fn().mockResolvedValue({
+      authenticated: true,
+      user: { roles: ['employee'] },
+    }),
+    getPreferences: vi.fn().mockResolvedValue({
+      timeZone: 'Asia/Tokyo',
+      dateFormat: 'dd/MM/yyyy',
+    }),
+    list: vi.fn(async (kind: string) => ({
+      items:
+        kind === 'projects'
+          ? [{ id: 'p', name: '案件' }]
+          : kind === 'resources'
+            ? [{ id: 'r', name: '資源', parentId: null, unit: 'h' }]
+            : [],
+    })),
+    getCapacity: vi.fn().mockResolvedValue({
+      policy: { warningThreshold: 90, overloadThreshold: 100 },
+      items: [
+        {
+          resourceId: 'r',
+          date: '2026-11-26',
+          capacity: 0,
+          demand: 4,
+          remaining: -4,
+          unit: 'h',
+          processIds: [],
+        },
+      ],
+    }),
+  } as unknown as WorkspaceApi
+  const user = userEvent.setup()
+  render(
+    <MemoryRouter>
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <ApiProvider api={api}>
+          <CapacityPage />
+        </ApiProvider>
+      </QueryClientProvider>
+    </MemoryRouter>,
+  )
+  fireEvent.change(screen.getByLabelText('開始日'), {
+    target: { value: '2026-11-26' },
+  })
+  fireEvent.change(screen.getByLabelText('完了日'), {
+    target: { value: '2026-11-28' },
+  })
+  await screen.findByRole('button', { name: /資源.*能力なし/ })
+  await user.click(screen.getByRole('button', { name: /グラフ形式/ }))
+  await user.click(await screen.findByRole('option', { name: '負荷率' }))
+  await user.click(screen.getByRole('button', { name: /表示単位/ }))
+  await user.click(await screen.findByRole('option', { name: '週' }))
+  const chart = screen.getByRole('region', { name: '負荷率' })
+  expect(chart).toHaveTextContent('26/11/2026 – 28/11/2026')
+  expect(
+    within(chart).getByText(/26\/11\/2026 – 28\/11\/2026: 能力なし/),
+  ).toBeInTheDocument()
+  expect(chart.querySelector('title')).toHaveTextContent(
+    '26/11/2026 – 28/11/2026',
+  )
+  expect(vi.mocked(api.getCapacity)).toHaveBeenLastCalledWith(
+    'p',
+    { startDate: '2026-11-26', endDate: '2026-11-28' },
+    expect.any(AbortSignal),
+  )
+})
