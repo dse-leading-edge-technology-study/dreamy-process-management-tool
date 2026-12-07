@@ -3,7 +3,12 @@ import { createPortal } from 'react-dom'
 import { RefreshCw } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { useApi, useCollectionPages, useSession, type Resource } from '../../shared/api'
+import {
+  useApi,
+  useCollectionPages,
+  useSession,
+  type Resource,
+} from '../../shared/api'
 import { useTranslation } from '../../shared/i18n'
 import { useDisplayPreferences } from '../../shared/hooks'
 import { addDays, toDateOnly } from '../../shared/lib/dateOnly'

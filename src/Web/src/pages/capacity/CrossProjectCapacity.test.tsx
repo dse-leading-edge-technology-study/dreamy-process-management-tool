@@ -12,12 +12,10 @@ registerNamespace(messages.namespace, messages)
 
 it('shows combined load, filters by project, and switches the chart', async () => {
   const api = {
-    getSession: vi
-      .fn()
-      .mockResolvedValue({
-        authenticated: true,
-        user: { roles: ['employee'] },
-      }),
+    getSession: vi.fn().mockResolvedValue({
+      authenticated: true,
+      user: { roles: ['employee'] },
+    }),
     getPreferences: vi.fn().mockResolvedValue({ timeZone: 'Asia/Tokyo' }),
     list: vi.fn(async (kind: string) => ({
       items:
