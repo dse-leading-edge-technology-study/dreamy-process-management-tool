@@ -9,6 +9,7 @@ import { registerNamespace, useTranslation } from '../../shared/i18n'
 import { toDateOnly, addDays } from '../../shared/lib/dateOnly'
 import { DataTable, EmptyState, ErrorState, Field, FilterBar, ListPageHeader, SelectField, Timeline, type Column } from '../../shared/ui'
 import { filterCrossProcesses } from './model'
+import styles from './cross-processes.module.css'
 
 registerNamespace('crossProcesses', {
   ja: {
@@ -45,6 +46,7 @@ export default function CrossProcessesPage() {
   const [to, setTo] = useState('')
   const [invalidFrom, setInvalidFrom] = useState(false)
   const [invalidTo, setInvalidTo] = useState(false)
+  const [filterRevision, setFilterRevision] = useState(0)
   const projects = useCollectionPages('projects', { limit: 1000 })
   const resources = useCollectionPages('resources', { limit: 1000 })
   const firstProject = projects.data?.[0]?.id
@@ -53,12 +55,20 @@ export default function CrossProcessesPage() {
     queryFn: () => api.getProcessMetadata(firstProject!),
     enabled: Boolean(firstProject),
   })
-  const processes = useQuery({
-    queryKey: ['workspace', 'cross-processes'],
-    queryFn: ({ signal }) => collectAll(api, 'processes', {}, signal),
-    enabled: Boolean(type),
-  })
   const invalid = invalidFrom || invalidTo || Boolean(from && to && from > to)
+  const processes = useQuery({
+    queryKey: ['workspace', 'cross-processes', type, from, to],
+    queryFn: ({ signal }) => collectAll(api, 'processes', {
+      startDate: from || undefined,
+      endDate: to || undefined,
+      conditions: [
+        { field: 'typeId', operator: 'eq', value: type },
+        { field: 'typeCode', operator: 'eq', value: type },
+      ],
+      conjunction: 'or',
+    }, signal),
+    enabled: Boolean(type) && !invalid,
+  })
   const projectMap = new Map((projects.data ?? []).map((project) => [project.id, project]))
   const resourceMap = new Map((resources.data ?? []).map((resource) => [resource.id, resource.names[locale] || resource.names.ja]))
   const assigneeMap = new Map((metadata.data?.assignees ?? []).map((person) => [person.id, person.names[locale] || person.names.ja]))
@@ -91,22 +101,22 @@ export default function CrossProcessesPage() {
   return (
     <>
       <ListPageHeader title={t('title')} onRefresh={retry} filters={
-        <FilterBar active={Boolean(type || status || from || to)} onClear={() => { setType(''); setStatus(''); setFrom(''); setTo('') }}>
+        <FilterBar active={Boolean(type || status || from || to || invalidFrom || invalidTo)} onClear={() => { setType(''); setStatus(''); setFrom(''); setTo(''); setInvalidFrom(false); setInvalidTo(false); setFilterRevision((value) => value + 1) }}>
           <SelectField native label={t('type')} value={type} onChange={setType} options={[{ value: '', label: t('choose') }, ...(metadata.data?.processTypes ?? []).map((item) => ({ value: item.id, label: item.names[locale] || item.names.ja }))]} />
           <SelectField native label={t('status')} value={status} onChange={setStatus} options={[{ value: '', label: t('all') }, ...['inquiry', 'ordered', 'active', 'completed'].map((value) => ({ value, label: t(`statuses.${value}`) }))]} />
-          <Field label={t('from')} type="date" value={from} onChange={setFrom} onInvalidChange={setInvalidFrom} />
-          <Field label={t('to')} type="date" value={to} onChange={setTo} onInvalidChange={setInvalidTo} error={from && to && from > to ? t('invalid') : undefined} />
+          <Field key={`from-${filterRevision}`} label={t('from')} type="date" value={from} onChange={setFrom} onInvalidChange={setInvalidFrom} />
+          <Field key={`to-${filterRevision}`} label={t('to')} type="date" value={to} onChange={setTo} onInvalidChange={setInvalidTo} error={from && to && from > to ? t('invalid') : undefined} />
         </FilterBar>
       } />
       {failed ? <ErrorState onRetry={retry} /> : loading ? <EmptyState title={t('loading')} /> : !type ? <EmptyState title={t('chooseType')} /> : invalid ? null : rows.length === 0 ? <EmptyState title={t('empty')} /> : (
-        <>
-          <section aria-label={t('list')}>
-            <DataTable tableId="cross-processes" columns={columns} rows={rows} rowKey={(row) => row.id} />
+        <div className={styles.results}>
+          <section className={styles.pane} aria-label={t('list')}>
+            <DataTable fill tableId="cross-processes" columns={columns} rows={rows} rowKey={(row) => row.id} />
           </section>
-          <div>
-            <Timeline rows={rows.map((row) => ({ id: row.id, label: `${projectMap.get(row.projectId)?.names[locale] || projectMap.get(row.projectId)?.names.ja} / ${row.names[locale] || row.names.ja}`, start: row.startDate, end: row.endDate, progress: row.progress, color: row.barColor || row.defaultBarColor }))} start={start} end={end} scale="month" locale={display.locale} dateFormat={display.dateFormat} weekStartsOn={display.weekStartsOn} onRowClick={(row) => { const process = rows.find((item) => item.id === row.id); if (process) navigate(detailPath(process)) }} />
+          <div className={styles.pane}>
+            <Timeline fill rows={rows.map((row) => ({ id: row.id, label: `${projectMap.get(row.projectId)?.names[locale] || projectMap.get(row.projectId)?.names.ja} / ${row.names[locale] || row.names.ja}`, start: row.startDate, end: row.endDate, progress: row.progress, color: row.barColor || row.defaultBarColor }))} start={start} end={end} scale="month" locale={display.locale} dateFormat={display.dateFormat} weekStartsOn={display.weekStartsOn} onRowClick={(row) => { const process = rows.find((item) => item.id === row.id); if (process) navigate(detailPath(process)) }} />
           </div>
-        </>
+        </div>
       )}
     </>
   )
