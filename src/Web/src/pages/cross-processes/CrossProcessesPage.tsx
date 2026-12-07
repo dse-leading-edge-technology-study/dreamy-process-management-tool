@@ -348,7 +348,7 @@ export default function CrossProcessesPage() {
                 label: `${projectMap.get(row.projectId)?.names[locale] || projectMap.get(row.projectId)?.names.ja} / ${row.names[locale] || row.names.ja}`,
                 start: row.startDate,
                 end: row.endDate,
-                progress: row.progress,
+                progress: row.progressUnset ? undefined : row.progress,
                 color: row.barColor || row.defaultBarColor,
               }))}
               start={start}
