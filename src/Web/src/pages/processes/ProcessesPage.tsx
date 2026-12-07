@@ -805,6 +805,11 @@ export default function ProcessesPage() {
             className={styles.treeName}
             style={{ '--tree-depth': depth } as CSSProperties}
           >
+            <span
+              aria-hidden="true"
+              className={styles.treeIndent}
+              style={{ flex: `0 1 ${depth * 16}px` }}
+            />
             <span className={styles.treeToggle}>
               {hasChildren && (
                 <Button
