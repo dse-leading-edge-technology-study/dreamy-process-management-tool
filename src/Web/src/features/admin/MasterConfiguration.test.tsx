@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -25,6 +26,7 @@ interface SetupBehavior {
   trialInvalid?: boolean
   trialConflict?: boolean
   publicationConflict?: boolean
+  latestGet?: () => Promise<Master>
 }
 const field = (
   id: string,
@@ -49,6 +51,7 @@ function setup(
     trialInvalid = false,
     trialConflict = false,
     publicationConflict = false,
+    latestGet,
   } = behavior
   const master: Master = {
     id: 'master1',
@@ -112,7 +115,7 @@ function setup(
       })
     throw new Error('publication request failed')
   })
-  const get = vi.fn(async () => master)
+  const get = vi.fn(async () => latestGet?.() ?? master)
   const list = vi.fn(async (resource: string) => ({
     items:
       resource === 'resources'
@@ -161,7 +164,7 @@ function setup(
       </ApiProvider>
     </QueryClientProvider>,
   )
-  return { update, list, trialMaster, requestMasterPublication, get }
+  return { update, list, trialMaster, requestMasterPublication, get, master }
 }
 it.each([
   ['project', 'status'],
@@ -225,6 +228,7 @@ it.each([
     expect(footer).not.toBeNull()
     const errorRegion = await within(footer!).findByRole('region')
     expect(await within(errorRegion).findByRole('alert')).toBeVisible()
+    expect(errorRegion).toHaveAttribute('tabindex', '0')
     expect(errorRegion).not.toContainElement(
       within(footer!).getByRole('button', { name: 'Save draft' }),
     )
@@ -365,6 +369,63 @@ it('reveals parent conflict resolution after loading the latest version from the
   expect(
     screen.getByRole('button', { name: 'Edit against latest version' }),
   ).toBeVisible()
+})
+it('does not close a trial dialog opened while an older latest-version request is pending', async () => {
+  await i18n.changeLanguage('en')
+  let resolveLatest!: (value: Master) => void
+  const latestPromise = new Promise<Master>((resolve) => {
+    resolveLatest = resolve
+  })
+  const api = setup(
+    'attribute',
+    {},
+    {},
+    { publicationConflict: true, latestGet: () => latestPromise },
+  )
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'Trial' })).toBeEnabled(),
+  )
+
+  fireEvent.click(screen.getByRole('button', { name: 'Trial' }))
+  const trialDialog = screen.getByRole('dialog', { name: 'Trial' })
+  fireEvent.click(
+    within(trialDialog).getByRole('button', { name: 'Run trial' }),
+  )
+  await waitFor(() => expect(api.trialMaster).toHaveBeenCalled())
+  fireEvent.click(
+    within(trialDialog).getAllByRole('button', { name: 'Close' }).at(-1)!,
+  )
+
+  const requestButton = screen.getByRole('button', {
+    name: 'Request publication',
+  })
+  await waitFor(() => expect(requestButton).toBeEnabled())
+  fireEvent.click(requestButton)
+  const requestDialog = screen.getByRole('dialog', {
+    name: 'Request publication',
+  })
+  fireEvent.change(within(requestDialog).getByLabelText(/Request reason/), {
+    target: { value: 'Reviewed' },
+  })
+  fireEvent.click(
+    within(requestDialog).getByRole('button', { name: 'Submit request' }),
+  )
+  await waitFor(() => expect(api.requestMasterPublication).toHaveBeenCalled())
+  fireEvent.click(
+    within(requestDialog).getByRole('button', { name: 'Check latest version' }),
+  )
+  await waitFor(() => expect(api.get).toHaveBeenCalled())
+  fireEvent.click(
+    within(requestDialog).getByRole('button', { name: 'Cancel' }),
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'Trial' }))
+  expect(screen.getByRole('dialog', { name: 'Trial' })).toBeVisible()
+
+  await act(async () => {
+    resolveLatest(api.master)
+    await latestPromise
+  })
+  expect(screen.getByRole('dialog', { name: 'Trial' })).toBeVisible()
 })
 it('saves typed child mappings and preserves the complete relationship draft when server validation rejects a cycle', async () => {
   await i18n.changeLanguage('en')

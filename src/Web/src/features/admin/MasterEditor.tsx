@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
@@ -95,8 +95,17 @@ export function MasterEditor({
   const [standardFieldErrorIndexes, setStandardFieldErrorIndexes] = useState<
     number[]
   >([])
-  const [trialOpen, setTrialOpen] = useState(false),
-    [requestOpen, setRequestOpen] = useState(false)
+  const [trialOpen, setTrialOpenState] = useState(false),
+    [requestOpen, setRequestOpenState] = useState(false)
+  const childDialogEpoch = useRef(0)
+  const setTrialOpen = (open: boolean) => {
+    childDialogEpoch.current += 1
+    setTrialOpenState(open)
+  }
+  const setRequestOpen = (open: boolean) => {
+    childDialogEpoch.current += 1
+    setRequestOpenState(open)
+  }
   const [trial, setTrial] = useState<MasterTrial | null>(null),
     [reason, setReason] = useState('')
   const trialResultValues = trial ? Object.values(trial.results) : []
@@ -396,12 +405,15 @@ export function MasterEditor({
     ) : null
   const reloadLatest = () => {
     if (!base) return
+    const requestEpoch = childDialogEpoch.current
     void api
       .get('masters', base.id)
       .then((value) => {
         setLatest(value)
-        setTrialOpen(false)
-        setRequestOpen(false)
+        if (childDialogEpoch.current === requestEpoch) {
+          setTrialOpen(false)
+          setRequestOpen(false)
+        }
       })
       .catch(setError)
   }
@@ -418,6 +430,7 @@ export function MasterEditor({
         className={styles.footerErrorArea}
         role="region"
         aria-label={t('error')}
+        tabIndex={0}
       >
         {errorAlert()}
         {trialValidationAlert}
