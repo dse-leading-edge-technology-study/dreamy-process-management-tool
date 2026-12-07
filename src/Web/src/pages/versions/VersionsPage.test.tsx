@@ -76,7 +76,12 @@ it.each(['ja', 'en'] as const)(
     expect(within(rowButton.closest('tr')!).getByText(expected)).toBeVisible()
     expect(
       screen.getByRole('columnheader', {
-        name: locale === 'ja' ? '操作' : 'Target version',
+        name: locale === 'ja' ? '操作' : 'Actions',
+      }),
+    ).toBeVisible()
+    expect(
+      screen.getByRole('columnheader', {
+        name: locale === 'ja' ? '版名' : 'Version name',
       }),
     ).toBeVisible()
     const user = userEvent.setup()
@@ -392,7 +397,7 @@ it('finalizes a new named version at the configured unit without rewriting the s
   )
   const dialog = await screen.findByRole('dialog')
   const name = await within(dialog).findByRole('textbox', {
-    name: 'Baseline name',
+    name: 'Version name',
   })
   await user.clear(name)
   await user.type(name, 'Confirmed plan')
