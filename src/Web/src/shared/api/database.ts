@@ -12,6 +12,39 @@ export interface Metadata {
   key: string
   value: unknown
 }
+function resourceMaster(
+  resource: ResourceMap['resources'],
+): ResourceMap['masters'] {
+  const kind =
+    resource.kind === 'equipment'
+      ? 'machine'
+      : resource.kind === 'person'
+        ? 'user'
+        : 'group'
+  return {
+    id: resource.id,
+    version: resource.version,
+    updatedAt: resource.updatedAt,
+    deletedAt: resource.deletedAt,
+    name: resource.name,
+    names: resource.names,
+    description: resource.description,
+    kind: 'resource',
+    code: resource.code,
+    status: 'published',
+    values: {
+      resourceType: kind,
+      parentId: resource.parentId,
+      unit: resource.unit,
+      capacity: resource.capacity,
+      calendarId: resource.calendarId,
+    },
+    resourceRelations: resource.resourceRelations,
+    holidays: [],
+    workingWeekdays: [],
+    unit: resource.unit,
+  }
+}
 export class WorkspaceDatabase extends Dexie {
   readonly entities
   readonly metadata
@@ -253,32 +286,10 @@ export class WorkspaceDatabase extends Dexie {
         for (const resource of storedResources) {
           const key = `masters:${resource.id}`
           if (await entities.get(key)) continue
-          const kind =
-            resource.kind === 'equipment'
-              ? 'machine'
-              : resource.kind === 'person'
-                ? 'user'
-                : 'group'
           await entities.put({
             key,
             resource: 'masters',
-            entity: {
-              ...resource,
-              deletedAt: resource.deletedAt,
-              kind: 'resource',
-              code: resource.code,
-              status: 'published',
-              values: {
-                resourceType: kind,
-                parentId: resource.parentId,
-                unit: resource.unit,
-                capacity: resource.capacity,
-                calendarId: resource.calendarId,
-              },
-              holidays: [],
-              workingWeekdays: [],
-              unit: resource.unit,
-            },
+            entity: resourceMaster(resource),
           })
         }
         await metadata.put({ key: 'schemaVersion', value: 10 })
@@ -304,32 +315,10 @@ export class WorkspaceDatabase extends Dexie {
             for (const resource of storedResources) {
               const key = `masters:${resource.id}`
               if (await this.entities.get(key)) continue
-              const kind =
-                resource.kind === 'equipment'
-                  ? 'machine'
-                  : resource.kind === 'person'
-                    ? 'user'
-                    : 'group'
               await this.entities.put({
                 key,
                 resource: 'masters',
-                entity: {
-                  ...resource,
-                  deletedAt: resource.deletedAt,
-                  kind: 'resource',
-                  code: resource.code,
-                  status: 'published',
-                  values: {
-                    resourceType: kind,
-                    parentId: resource.parentId,
-                    unit: resource.unit,
-                    capacity: resource.capacity,
-                    calendarId: resource.calendarId,
-                  },
-                  holidays: [],
-                  workingWeekdays: [],
-                  unit: resource.unit,
-                },
+                entity: resourceMaster(resource),
               })
             }
             await this.metadata.put({ key: 'schemaVersion', value: 10 })
