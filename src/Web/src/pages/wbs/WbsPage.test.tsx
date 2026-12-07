@@ -178,6 +178,7 @@ describe('WbsPage', () => {
       comments: [],
       progressBasis: '',
       progress: 70,
+      remainingEffort: 14,
     })
     try {
       render(
@@ -192,10 +193,25 @@ describe('WbsPage', () => {
         </MemoryRouter>,
       )
       expect(await screen.findByText('03/11/2026')).toBeInTheDocument()
+      const progressHeader = screen.getByRole('columnheader', {
+        name: '進捗率（%）',
+      })
+      const remainingHeader = screen.getByRole('columnheader', {
+        name: '残工数',
+      })
+      expect(progressHeader).toHaveAttribute('data-kind', 'number')
+      expect(remainingHeader).toHaveAttribute('data-kind', 'number')
       const row = screen
         .getByText('表示形式', { selector: 'td' })
         .closest('tr')!
-      expect(within(row).getByText('70.00')).toBeInTheDocument()
+      expect(within(row).getByText('70.00').closest('td')).toHaveAttribute(
+        'data-kind',
+        'number',
+      )
+      expect(within(row).getByText('14').closest('td')).toHaveAttribute(
+        'data-kind',
+        'number',
+      )
       expect((await api.get('wbs', task.id)).startDate).toBe('2026-11-03')
       expect((await api.get('wbs', task.id)).progress).toBe(70)
     } finally {

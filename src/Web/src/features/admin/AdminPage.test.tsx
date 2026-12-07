@@ -144,6 +144,19 @@ function setup(
 }
 
 describe('Admin publication and version handling', () => {
+  it('right-aligns the version header and values in the master table', async () => {
+    await i18n.changeLanguage('en')
+    setup()
+
+    expect(
+      await screen.findByRole('columnheader', { name: 'Version' }),
+    ).toHaveAttribute('data-kind', 'number')
+    expect(screen.getByText('1', { selector: 'td' }).closest('td')).toHaveAttribute(
+      'data-kind',
+      'number',
+    )
+  })
+
   it.each([false, true])(
     'hides obsolete attribute settings from saved live and draft schemas (draft: %s)',
     async (draft) => {
