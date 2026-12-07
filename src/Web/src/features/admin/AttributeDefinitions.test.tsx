@@ -14,6 +14,35 @@ import * as messages from './messages'
 
 afterEach(cleanup)
 registerNamespace(messages.namespace, messages)
+
+it.each([
+  {
+    language: 'ja',
+    addFieldLabel: '属性を追加',
+    fieldTypeLabel: '型',
+    options: ['文字列', '数値', '真偽値', '日付', '選択肢'],
+  },
+  {
+    language: 'en',
+    addFieldLabel: 'Add attribute',
+    fieldTypeLabel: 'Type',
+    options: ['Text', 'Number', 'Boolean', 'Date', 'Options'],
+  },
+])(
+  'shows localized attribute type names in $language',
+  async ({ language, addFieldLabel, fieldTypeLabel, options }) => {
+    await i18n.changeLanguage(language)
+    render(<Harness />)
+    fireEvent.click(screen.getByRole('button', { name: addFieldLabel }))
+    const fieldType = screen.getByLabelText(new RegExp(`^${fieldTypeLabel}`))
+    expect(
+      within(fieldType)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual(options)
+  },
+)
+
 function Harness() {
   const [definitions, setDefinitions] = useState<FieldDefinition[]>([])
   return (
