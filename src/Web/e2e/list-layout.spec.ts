@@ -585,9 +585,8 @@ test.describe('capacity at 1440x749', () => {
     await page.goto('/capacity?projectId=project-1')
     const timeline = page.getByRole('region', { name: '負荷' })
     await expect(timeline.getByText('作業班 1', { exact: true })).toBeVisible()
-    const metrics = await page.evaluate(() => {
-      const main = document.querySelector('main')!
-      const region = main.querySelector<HTMLElement>('[role="region"]')!
+    const metrics = await timeline.evaluate((region) => {
+      const main = region.closest('main')!
       const axis = region.querySelector('[class*="_axis_"]')!
       const row = region.querySelector('[class*="_row_"]')!
       const legend = main.querySelector('ul[aria-label="負荷の凡例"]')!

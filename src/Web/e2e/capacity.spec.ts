@@ -14,7 +14,7 @@ test('keeps the timeline usable when the chart contains many warnings', async ({
 }) => {
   await page.setViewportSize({ width: 1440, height: 700 })
   await openCapacity(page, 'project-2')
-  await page.getByRole('combobox', { name: 'グラフ形式' }).click()
+  await page.getByRole('button', { name: /グラフ形式/ }).click()
   await page.getByRole('option', { name: '負荷率' }).click()
   const chart = page.getByRole('region', { name: '負荷率' })
   await expect(chart.getByRole('img')).toBeVisible()

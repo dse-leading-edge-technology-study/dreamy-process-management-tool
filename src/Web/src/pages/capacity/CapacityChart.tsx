@@ -29,6 +29,9 @@ export function CapacityChart({
       tabIndex={0}
     >
       {units.map((unit) => {
+        const chartUnit =
+          type === 'ratio' ? (units.length > 1 ? `${unit}, %` : '%') : unit
+        const chartLabel = `${resourceLabel} · ${label} (${chartUnit})`
         const points = rows
           .filter((row) => row.unit === unit)
           .sort((a, b) => a.date.localeCompare(b.date))
@@ -47,14 +50,8 @@ export function CapacityChart({
         const x = (index: number) => 50 + step * (index + 0.5)
         return (
           <figure key={unit} className={styles.chart}>
-            <figcaption>
-              {resourceLabel} · {label} ({type === 'ratio' ? '%' : unit})
-            </figcaption>
-            <svg
-              viewBox="0 0 600 180"
-              role="img"
-              aria-label={`${resourceLabel} · ${label} (${type === 'ratio' ? '%' : unit})`}
-            >
+            <figcaption>{chartLabel}</figcaption>
+            <svg viewBox="0 0 600 180" role="img" aria-label={chartLabel}>
               <line x1="50" y1="150" x2="570" y2="150" stroke="currentColor" />
               <text x="4" y="34" fill="currentColor">
                 {Math.round(max * 100) / 100}
