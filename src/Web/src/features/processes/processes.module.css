@@ -31,6 +31,17 @@
   align-items: var(--density-scale-selector-align, stretch);
   gap: var(--density-field-gap, 4px);
 }
+.weekLabelField {
+  width: 180px;
+  flex: 0 0 180px;
+}
+.weekLabelField button {
+  width: 180px;
+  min-width: 180px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 /* React Aria renders the Select label as a span, so target the first child rather than a label element. */
 .scaleField > :first-child {
   white-space: nowrap;

@@ -820,7 +820,6 @@ export function Timeline({
                   <SelectField
                     native
                     label={t('weekDisplay')}
-                    className={styles.weekLabelModeField}
                     value={activeWeekLabelMode}
                     onChange={(value) => {
                       if (

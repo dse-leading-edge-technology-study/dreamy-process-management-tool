@@ -151,7 +151,6 @@ describe('Timeline', () => {
     )
     expect(screen.getByTitle('2026/12/28')).toHaveTextContent('12/28')
     const setting = screen.getByRole('combobox', { name: '週の表示' })
-    expect(setting.parentElement).toHaveClass(styles.weekLabelModeField)
     await userEvent.selectOptions(setting, 'iso')
     expect(screen.getByTitle('2026/12/28')).toHaveTextContent('第53週')
     expect(screen.getByTitle('2027/01/04')).toHaveTextContent('第1週')

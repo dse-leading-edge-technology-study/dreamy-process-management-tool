@@ -77,16 +77,6 @@
   padding: 0 4px;
   font-size: var(--font-xs);
 }
-.weekLabelModeField {
-  width: 160px;
-  flex: 0 0 160px;
-}
-.weekLabelModeField select {
-  height: var(--control-compact);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 .axisDay {
   position: absolute;
   top: var(--axis-day-top, 56px);
