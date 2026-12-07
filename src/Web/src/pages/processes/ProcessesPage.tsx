@@ -1281,6 +1281,25 @@ export default function ProcessesPage() {
                     label: t(value),
                   }))}
                 />
+                {scale === 'week' && (
+                  <SelectField
+                    label={t('common:weekDisplay')}
+                    value={weekLabelMode}
+                    onChange={(value) => {
+                      if (
+                        value === 'start' ||
+                        value === 'iso' ||
+                        value === 'month'
+                      )
+                        setWeekLabelMode(value)
+                    }}
+                    options={[
+                      { value: 'start', label: t('common:weekStartDate') },
+                      { value: 'iso', label: t('common:isoWeekNumber') },
+                      { value: 'month', label: t('common:monthWeekNumber') },
+                    ]}
+                  />
+                )}
                 <Button
                   onClick={() => {
                     dispatch({
@@ -1483,25 +1502,6 @@ export default function ProcessesPage() {
                       })),
                     ]}
                   />
-                  {alignedPanes && scale === 'week' && (
-                    <SelectField
-                      label={t('common:weekDisplay')}
-                      value={weekLabelMode}
-                      onChange={(value) => {
-                        if (
-                          value === 'start' ||
-                          value === 'iso' ||
-                          value === 'month'
-                        )
-                          setWeekLabelMode(value)
-                      }}
-                      options={[
-                        { value: 'start', label: t('common:weekStartDate') },
-                        { value: 'iso', label: t('common:isoWeekNumber') },
-                        { value: 'month', label: t('common:monthWeekNumber') },
-                      ]}
-                    />
-                  )}
                   {state.mode !== 'list' && (
                     <SelectField
                       label={t('baseline')}
@@ -1753,6 +1753,7 @@ export default function ProcessesPage() {
                   fill={alignedPanes}
                   weekLabelMode={weekLabelMode}
                   onWeekLabelModeChange={setWeekLabelMode}
+                  showWeekLabelModeSelector={false}
                   labelWidth={timelineSettings.labelWidth}
                   labelResizeDisabled={!preferences.data}
                   onLabelWidthChange={(labelWidth) =>
