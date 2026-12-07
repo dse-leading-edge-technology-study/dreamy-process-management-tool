@@ -4367,6 +4367,10 @@ class PersistentWorkspaceApi implements StubApi {
           input.dateFormat,
         ) ||
         !['ja', 'en'].includes(input.numberFormat) ||
+        (input.progressFractionDigits !== undefined &&
+          ![0, 1, 2].includes(input.progressFractionDigits)) ||
+        (input.progressRounding !== undefined &&
+          !['round', 'truncate'].includes(input.progressRounding)) ||
         !['compact', 'standard'].includes(input.density) ||
         ![0, 1].includes(input.weekStartsOn)
       )

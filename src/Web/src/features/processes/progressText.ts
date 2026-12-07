@@ -1,18 +1,24 @@
-import type { Process } from '../../shared/api'
+import type { Preferences, Process } from '../../shared/api'
 
-/**
- * Formats process progress for display. Progress that the progress policy
- * leaves unset is shown as "—" so it is never confused with 0%. Aggregated
- * progress without a rounding setting can have many decimals, so it is shown
- * rounded to a whole percent (#94).
- */
+type ProgressDisplay = {
+  formatNumber: (value: number, options?: Intl.NumberFormatOptions) => string
+  preferences?: Pick<Preferences, 'progressFractionDigits' | 'progressRounding'>
+}
+
+export function formatProgressNumber(value: number, display: ProgressDisplay): string {
+  const digits = display.preferences?.progressFractionDigits ?? 1
+  return display.formatNumber(value, {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+    roundingMode: display.preferences?.progressRounding === 'truncate' ? 'trunc' : 'halfExpand',
+  })
+}
+
 export function processProgressText(
   process: Pick<Process, 'progress' | 'progressUnset'>,
-  display: {
-    formatNumber: (value: number, options?: Intl.NumberFormatOptions) => string
-  },
+  display: ProgressDisplay,
 ): string {
   return process.progressUnset
     ? '—'
-    : `${display.formatNumber(process.progress, { maximumFractionDigits: 0 })}%`
+    : `${formatProgressNumber(process.progress, display)}%`
 }

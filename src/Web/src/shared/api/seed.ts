@@ -25,6 +25,8 @@ export const defaultPreferences: Preferences = {
   dateFormat: 'yyyy-MM-dd',
   timeFormat: 'HH:mm',
   numberFormat: 'ja',
+  progressFractionDigits: 1,
+  progressRounding: 'round',
   density: 'compact',
   weekStartsOn: 1,
   columns: {},

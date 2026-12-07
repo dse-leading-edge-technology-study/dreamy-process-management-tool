@@ -37,6 +37,8 @@ function PreferencesForm({ preferences }: { preferences: Preferences }) {
     'dateFormat',
     'timeFormat',
     'numberFormat',
+    'progressFractionDigits',
+    'progressRounding',
     'density',
     'weekStartsOn',
   ].some(
@@ -191,6 +193,34 @@ function PreferencesForm({ preferences }: { preferences: Preferences }) {
             options={[
               { value: '1', label: t('monday') },
               { value: '0', label: t('sunday') },
+            ]}
+          />
+          <SelectField
+            native
+            label={t('progressFractionDigits')}
+            disabled={save.isPending}
+            name="progressFractionDigits"
+            value={String(draft.progressFractionDigits ?? 1)}
+            onChange={(value) =>
+              change('progressFractionDigits', Number(value) as 0 | 1 | 2)
+            }
+            options={[0, 1, 2].map((value) => ({
+              value: String(value),
+              label: t('fractionDigits', { count: value }),
+            }))}
+          />
+          <SelectField
+            native
+            label={t('progressRounding')}
+            disabled={save.isPending}
+            name="progressRounding"
+            value={draft.progressRounding ?? 'round'}
+            onChange={(value) =>
+              change('progressRounding', value as Preferences['progressRounding'])
+            }
+            options={[
+              { value: 'round', label: t('round') },
+              { value: 'truncate', label: t('truncate') },
             ]}
           />
         </fieldset>
