@@ -76,8 +76,25 @@ export function rollupResourceCapacity(
   const parents = new Map(
     resources.map((resource) => [resource.id, resource.parentId]),
   )
+  const descendantKeys = new Set<string>()
+  for (const row of rows) {
+    const visited = new Set([row.resourceId])
+    let id = parents.get(row.resourceId)
+    while (id && !visited.has(id)) {
+      visited.add(id)
+      descendantKeys.add(JSON.stringify([id, row.date, row.unit]))
+      id = parents.get(id)
+    }
+  }
   const result = new Map<string, CapacityRow>()
   for (const row of rows) {
+    const capacity =
+      row.capacity === null &&
+      row.demand === 0 &&
+      row.processIds.length === 0 &&
+      descendantKeys.has(JSON.stringify([row.resourceId, row.date, row.unit]))
+        ? 0
+        : row.capacity
     const visited = new Set<string>()
     let id: string | null | undefined = row.resourceId
     while (id && !visited.has(id)) {
@@ -88,17 +105,24 @@ export function rollupResourceCapacity(
         result.set(key, {
           ...row,
           resourceId: id,
+          capacity,
+          remaining:
+            capacity === null || row.demand === null
+              ? null
+              : capacity - row.demand,
           processIds: [...row.processIds],
         })
       } else {
-        const capacity = addNullable(prior.capacity, row.capacity)
+        const totalCapacity = addNullable(prior.capacity, capacity)
         const demand = addNullable(prior.demand, row.demand)
         result.set(key, {
           ...prior,
-          capacity,
+          capacity: totalCapacity,
           demand,
           remaining:
-            capacity === null || demand === null ? null : capacity - demand,
+            totalCapacity === null || demand === null
+              ? null
+              : totalCapacity - demand,
           processIds: [...new Set([...prior.processIds, ...row.processIds])],
         })
       }

@@ -48,7 +48,7 @@ export function CapacityChart({
             <svg
               viewBox="0 0 600 180"
               role="img"
-              aria-label={`${resourceLabel} · ${label} (${unit})`}
+              aria-label={`${resourceLabel} · ${label} (${type === 'ratio' ? '%' : unit})`}
             >
               <line x1="50" y1="150" x2="570" y2="150" stroke="currentColor" />
               <text x="4" y="34" fill="currentColor">
