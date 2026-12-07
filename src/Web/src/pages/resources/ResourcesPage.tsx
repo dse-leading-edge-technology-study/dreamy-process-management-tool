@@ -1,6 +1,12 @@
 import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
-import { useApi, useCollection, useDelete, type Master } from '../../shared/api'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  useApi,
+  useCollectionPages,
+  useDelete,
+  type Master,
+  invalidateFresh,
+} from '../../shared/api'
 import { useTranslation } from '../../shared/i18n'
 import {
   Button,
@@ -19,10 +25,18 @@ export default function ResourcesPage() {
     queryKey: ['workspace', 'master-definitions'],
     queryFn: () => api.getMasterDefinitions(),
   })
-  const collection = useCollection('masters', {
+  const collection = useCollectionPages('masters', {
+    includeDeleted: true,
     conditions: [{ field: 'kind', operator: 'eq', value: 'resource' }],
   })
   const remove = useDelete('masters')
+  const client = useQueryClient()
+  const restore = useMutation({
+    mutationFn: (master: Master) =>
+      api.restore('masters', master.id, master.version),
+    onSuccess: () => invalidateFresh(client, { queryKey: ['workspace'] }),
+    retry: false,
+  })
   const [editing, setEditing] = useState<Master | null | undefined>()
   const [removing, setRemoving] = useState<Master | null>(null)
   const [parentId, setParentId] = useState<string | null>(null)
@@ -30,10 +44,10 @@ export default function ResourcesPage() {
   const locale = i18n.resolvedLanguage === 'en' ? 'en' : 'ja'
   const definition = definitions.data?.find((item) => item.kind === 'resource')
   const resources =
-    collection.data?.items.filter(
-      (item) => item.kind === 'resource' && !item.deletedAt,
-    ) ?? []
-  const tree = buildResourceTree(resources)
+    collection.data?.filter((item) => item.kind === 'resource') ?? []
+  const activeResources = resources.filter((item) => !item.deletedAt)
+  const canEdit = definition?.capabilities?.canEdit ?? false
+  const tree = buildResourceTree(activeResources)
 
   if (definitions.isPending || collection.isPending)
     return <p role="status">{t('loading')}</p>
@@ -65,6 +79,8 @@ export default function ResourcesPage() {
         <Button
           variant="ghost"
           onClick={() => setEditing(node.master)}
+          disabled={!canEdit && node.master.deletedAt == null}
+          disabledReason={t('common:disabledReasons.permission')}
           aria-label={`${t('edit')}: ${node.master.names[locale] || node.master.names.ja}`}
         >
           {node.master.names[locale] || node.master.names.ja}
@@ -72,10 +88,22 @@ export default function ResourcesPage() {
         <span>
           {String(node.master.values.resourceType ?? node.master.code)}
         </span>
-        <Button onClick={() => openCreate(node.master.id)}>
+        <Button
+          disabled={!canEdit}
+          disabledReason={t('common:disabledReasons.permission')}
+          onClick={() => openCreate(node.master.id)}
+        >
           {t('addChild')}
         </Button>
-        <Button variant="danger" onClick={() => setRemoving(node.master)}>
+        <Button
+          variant="danger"
+          disabled={!canEdit}
+          disabledReason={t('common:disabledReasons.permission')}
+          onClick={() => {
+            remove.reset()
+            setRemoving(node.master)
+          }}
+        >
           {t('delete')}
         </Button>
       </div>
@@ -93,7 +121,12 @@ export default function ResourcesPage() {
         title={locale === 'en' ? 'Resources' : '資源'}
         onRefresh={() => void collection.refetch()}
         primaryAction={
-          <Button variant="primary" onClick={() => openCreate(null)}>
+          <Button
+            variant="primary"
+            disabled={!canEdit}
+            disabledReason={t('common:disabledReasons.permission')}
+            onClick={() => openCreate(null)}
+          >
             {locale === 'en' ? 'Add resource' : '資源を追加'}
           </Button>
         }
@@ -104,6 +137,26 @@ export default function ResourcesPage() {
         <ul className={styles.resourceTree}>
           {tree.map((node) => renderNode(node))}
         </ul>
+      )}
+      {resources.some((resource) => Boolean(resource.deletedAt)) && (
+        <section>
+          <h2>{t('deleted')}</h2>
+          {resources
+            .filter((resource) => Boolean(resource.deletedAt))
+            .map((resource) => (
+              <div className={styles.resourceRow} key={resource.id}>
+                <span>{resource.names[locale] || resource.names.ja}</span>
+                <Button
+                  disabled={!canEdit}
+                  disabledReason={t('common:disabledReasons.permission')}
+                  pending={restore.isPending}
+                  onClick={() => restore.mutate(resource)}
+                >
+                  {t('restore')}
+                </Button>
+              </div>
+            ))}
+        </section>
       )}
       {editing !== undefined && (
         <MasterEditor
@@ -137,6 +190,13 @@ export default function ResourcesPage() {
               .catch(() => undefined)
           }}
         >
+          {remove.error && (
+            <p role="alert">
+              {remove.error instanceof Error
+                ? remove.error.message
+                : t('error')}
+            </p>
+          )}
           {resources.some(
             (resource) =>
               typeof resource.values.parentId === 'string' &&

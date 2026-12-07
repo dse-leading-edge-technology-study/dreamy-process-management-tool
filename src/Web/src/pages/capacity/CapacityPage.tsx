@@ -262,7 +262,7 @@ function ProjectCapacity({ id }: { id: string }) {
         title={t('title')}
         primaryAction={
           session.data?.user?.roles.includes('admin') && (
-            <Button onClick={() => navigate('/admin?kind=resource')}>
+            <Button onClick={() => navigate('/resources')}>
               {t('settings')}
             </Button>
           )

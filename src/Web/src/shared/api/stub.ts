@@ -285,7 +285,7 @@ class PersistentWorkspaceApi implements StubApi {
     const canManage = basic
       ? basic.includes('system-admin') ||
         (basic.includes('master-manager') &&
-          ['template', 'attribute'].includes(kind))
+          ['template', 'attribute', 'resource'].includes(kind))
       : this.user().roles.includes('admin')
     const capabilities: MasterCapabilities = {
       canRead: !this.user().roles.includes('guest'),
@@ -973,7 +973,8 @@ class PersistentWorkspaceApi implements StubApi {
       if (
         filters.projectId &&
         (resource === 'projects' ? entity.id : field(entity, 'projectId')) !==
-          filters.projectId
+          filters.projectId &&
+        !(resource === 'resources' && field(entity, 'projectId') == null)
       )
         return false
       if (
@@ -2223,6 +2224,32 @@ class PersistentWorkspaceApi implements StubApi {
     return this.write(async () => {
       const previous = await this.require(resource, id, true)
       requireVersion(previous, version)
+      if (deleted && resource === 'masters') {
+        const master = previous as Master
+        if (master.kind === 'resource') this.checkMaster('resource', 'canEdit')
+      }
+      if (deleted && resource === 'masters') {
+        const master = previous as Master
+        if (master.kind === 'resource') {
+          const resourceRecord = await this.db
+            .all('resources')
+            .then((rows) => rows.find((row) => row.id === id))
+          if (resourceRecord && !resourceRecord.deletedAt) {
+            if (
+              (await this.db.all('resources')).some(
+                (row) => !row.deletedAt && row.parentId === id,
+              )
+            )
+              throw problem(422, 'has-children')
+            if (
+              (await this.db.all('processes')).some(
+                (row) => !row.deletedAt && row.resourceIds.includes(id),
+              )
+            )
+              throw problem(422, 'in-use')
+          }
+        }
+      }
       if (
         deleted &&
         resource === 'processes' &&
@@ -2254,6 +2281,19 @@ class PersistentWorkspaceApi implements StubApi {
         throw problem(422, 'in-use')
       const entity = touch({ ...previous, deletedAt: deleted ? now() : null })
       await this.db.put(resource, entity)
+      if (resource === 'masters') {
+        const master = previous as Master
+        if (master.kind === 'resource') {
+          const resourceRecord = (await this.db.all('resources')).find(
+            (row) => row.id === id,
+          )
+          if (resourceRecord)
+            await this.db.put('resources', {
+              ...resourceRecord,
+              deletedAt: deleted ? now() : null,
+            })
+        }
+      }
       if (resource === 'processes') {
         await this.linkProcess(previous as Process, entity as Process)
         await this.recordProcessHistory(
