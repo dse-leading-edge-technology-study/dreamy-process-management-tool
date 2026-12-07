@@ -25,4 +25,8 @@ it('marks zero capacity with demand on the ratio chart instead of hiding it', ()
   )
   expect(screen.getByText(/2026-11-26.*能力なし/)).toBeVisible()
   expect(screen.getByRole('img', { name: '資源 · 負荷率 (%)' })).toBeVisible()
+  expect(screen.getByRole('region', { name: '負荷率' })).toHaveAttribute(
+    'tabindex',
+    '0',
+  )
 })

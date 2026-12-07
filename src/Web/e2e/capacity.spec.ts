@@ -9,6 +9,39 @@ async function openCapacity(
   await page.getByLabel('完了日').fill('2026-12-01')
 }
 
+test('keeps the timeline usable when the chart contains many warnings', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 700 })
+  await openCapacity(page, 'project-2')
+  await page.getByRole('combobox', { name: 'グラフ形式' }).click()
+  await page.getByRole('option', { name: '負荷率' }).click()
+  const chart = page.getByRole('region', { name: '負荷率' })
+  await expect(chart.getByRole('img')).toBeVisible()
+  await chart.evaluate((element) => {
+    const figure = element.querySelector('figure')
+    if (!figure) throw new Error('chart figure is missing')
+    for (let i = 0; i < 100; i++) {
+      const warning = document.createElement('div')
+      warning.textContent = `2026-11-16: 能力なし ${i}`
+      figure.append(warning)
+    }
+  })
+  await expect
+    .poll(() => chart.evaluate((element) => element.scrollHeight > element.clientHeight))
+    .toBe(true)
+  const timeline = page.getByRole('region', { name: '負荷' })
+  await timeline.evaluate((element) => {
+    element.scrollLeft = 36 * 42
+  })
+  const cell = timeline.getByRole('button', {
+    name: /作業班 2.*2026-11-16.*能力なし/,
+  })
+  await expect(cell).toBeInViewport()
+  await cell.click()
+  await expect(page.getByRole('dialog', { name: '寄与工程' })).toBeVisible()
+})
+
 test('opens the contributing processes from the capacity timeline', async ({
   page,
 }) => {
