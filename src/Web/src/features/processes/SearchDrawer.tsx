@@ -551,7 +551,7 @@ export function SearchDrawer({
             <span role="status">{t('saved')}</span>
           )}
         </Toolbar>
-        <ApiFeedback error={save.error ?? preferences.error} />
+        <ApiFeedback preference error={save.error ?? preferences.error} />
       </form>
     </Drawer>
   )

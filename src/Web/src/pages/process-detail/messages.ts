@@ -81,6 +81,8 @@ export const processDetail = {
     error: '保存できませんでした',
     reload: '最新の情報に更新',
     conflict: '他の変更があります。入力を確認し、再取得してください。',
+    preferenceConflict:
+      '個人設定が別の場所で更新されたため、保存できませんでした。もう一度保存してください。',
     original: '編集元',
     current: '現在値',
     edited: '編集中の値',
@@ -236,6 +238,8 @@ export const processDetail = {
     error: 'Unable to save',
     reload: 'Reload current values',
     conflict: 'This record has changed. Check your inputs and reload.',
+    preferenceConflict:
+      'Your preferences were changed elsewhere. Please save again.',
     original: 'Original',
     current: 'Current',
     edited: 'Edited',

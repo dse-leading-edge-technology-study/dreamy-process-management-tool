@@ -5,9 +5,11 @@ import { ErrorState } from '../../shared/ui'
 export function ApiFeedback({
   error,
   onRetry,
+  preference = false,
 }: {
   error: unknown
   onRetry?: () => void
+  preference?: boolean
 }) {
   const { t } = useTranslation('processDetail')
   if (!error) return null
@@ -16,7 +18,15 @@ export function ApiFeedback({
   const unknown = problem?.code === 'result-unknown'
   return (
     <ErrorState
-      title={t(unknown ? 'unknown' : stale ? 'conflict' : 'error')}
+      title={t(
+        unknown
+          ? 'unknown'
+          : stale
+            ? preference
+              ? 'preferenceConflict'
+              : 'conflict'
+            : 'error',
+      )}
       description={
         <>
           {t('saveFailed')}
