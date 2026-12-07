@@ -1,5 +1,6 @@
 import type { Master, Process, Resource, Version } from './types'
 import { problem } from './errors'
+import { collidesWithStandardField } from './attributes'
 
 export function assertAcyclic(edges: [string, string][], code: string) {
   const successors = new Map<string, string[]>()
@@ -154,6 +155,11 @@ export function validateMasterCollections(
   userIds: string[],
   projectIds: string[],
 ) {
+  if (
+    master.kind === 'attribute' &&
+    (master.definitions ?? master.schema ?? []).some(collidesWithStandardField)
+  )
+    throw problem(422, 'attribute-standard-field')
   const children = new Set<string>()
   const fields = (value: Master) =>
     value.inputDefinitions ?? value.definitions ?? value.schema ?? []

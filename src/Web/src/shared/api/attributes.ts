@@ -3,42 +3,98 @@ import type {
   AttributeValue,
   FieldDefinition,
   Master,
+  Process,
+  Project,
 } from './types'
 
 export function attributeTarget(definition: FieldDefinition): AttributeTarget {
   return definition.target ?? 'process'
 }
 
-/**
- * Process fields the application already edits and shows. An attribute with
- * the same id would appear twice in the editor and pickers (#94), so such
- * definitions are not offered as process attributes.
- */
-const standardProcessFields = new Set([
-  'name',
-  'status',
-  'progress',
-  'effort',
-  'startDate',
-  'endDate',
-  'dueDate',
-  'actualStartDate',
-  'actualEndDate',
-  'assignees',
-  'resource',
-  'type',
-  'barColor',
-  'plannedApportionedEffort',
-  'keyPlans',
-])
+// Keep the reserved IDs exhaustive as the API models evolve.
+const projectFields: Record<keyof Project, true> = {
+  id: true,
+  version: true,
+  updatedAt: true,
+  deletedAt: true,
+  name: true,
+  names: true,
+  description: true,
+  code: true,
+  status: true,
+  customer: true,
+  startDate: true,
+  endDate: true,
+  ownerId: true,
+  memberIds: true,
+  progress: true,
+  calendarId: true,
+  tags: true,
+  attributes: true,
+  department: true,
+  orderNumbers: true,
+  productionNumbers: true,
+}
+const processFields: Record<keyof Process, true> = {
+  id: true,
+  version: true,
+  updatedAt: true,
+  deletedAt: true,
+  name: true,
+  names: true,
+  description: true,
+  projectId: true,
+  code: true,
+  parentId: true,
+  wbsId: true,
+  order: true,
+  status: true,
+  startDate: true,
+  endDate: true,
+  actualStartDate: true,
+  actualEndDate: true,
+  fixed: true,
+  progress: true,
+  effort: true,
+  unit: true,
+  resourceIds: true,
+  assigneeIds: true,
+  dependencies: true,
+  milestone: true,
+  calendarId: true,
+  attributes: true,
+  source: true,
+  generationKey: true,
+  permissions: true,
+  dependencyLinks: true,
+  typeCode: true,
+  defaultBarColor: true,
+  typeId: true,
+  barColor: true,
+  responsibleId: true,
+  dueDate: true,
+  relationships: true,
+  resourceAllocations: true,
+  plannedApportionedEffort: true,
+  aggregated: true,
+  manualProgress: true,
+  progressUnset: true,
+  keyPlans: true,
+}
+const standardFields: Record<AttributeTarget, ReadonlySet<string>> = {
+  project: new Set(Object.keys(projectFields)),
+  process: new Set([
+    ...Object.keys(processFields),
+    'assignees',
+    'resource',
+    'type',
+  ]),
+}
 
 export function collidesWithStandardField(
   definition: FieldDefinition,
 ): boolean {
-  return (
-    attributeTarget(definition) === 'process' &&
-    standardProcessFields.has(definition.id)
-  )
+  return standardFields[attributeTarget(definition)].has(definition.id)
 }
 
 export function publishedAttributes(

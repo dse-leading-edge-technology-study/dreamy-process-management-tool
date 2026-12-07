@@ -126,6 +126,7 @@ export const ja = {
     'configure-system': 'システム設定',
   },
   errorCodes: {
+    'attribute-standard-field': '標準項目と同じ属性 ID は使用できません',
     'master-cycle': '循環する関係は保存できません',
     'master-reference-cycle': '循環する参照は保存できません',
     'master-permission-denied': 'この設定を操作する権限がありません',
@@ -417,6 +418,8 @@ export const en = {
     'configure-system': 'Configure system',
   },
   errorCodes: {
+    'attribute-standard-field':
+      'An ID used by a standard field cannot be used for an attribute',
     'master-cycle': 'Cyclic relationships cannot be saved',
     'master-reference-cycle': 'Cyclic references cannot be saved',
     'master-permission-denied':
