@@ -176,52 +176,63 @@ describe('shared query contracts', () => {
       density: 'compact',
     })
   })
-  it('discards queued saves and ignores old responses after sign out', async () => {
-    const { api, client, wrapper } = setup()
-    const original = await api.getPreferences()
-    let release!: () => void
-    const gate = new Promise<void>((resolve) => (release = resolve))
-    vi.spyOn(api, 'savePreferences').mockImplementation(async (input) => {
-      await gate
-      return { ...input, version: input.version + 1 }
-    })
-    vi.spyOn(api, 'signOut').mockResolvedValue()
-    const hook = renderHook(
-      () => ({
-        preferences: usePreferences(),
-        columns: usePreferenceSaveQueue('old-columns'),
-        save: useSavePreferences(),
-        signOut: useSignOut(),
-      }),
-      { wrapper },
-    )
-    await waitFor(() => expect(hook.result.current.preferences.data).toBeDefined())
-    let saving!: Promise<unknown>
-    act(() => {
-      saving = hook.result.current.save.mutateAsync((latest) => ({
-        ...latest,
-        theme: 'dark',
-      }))
-    })
-    const settled = Promise.allSettled([saving])
-    await waitFor(() => expect(api.savePreferences).toHaveBeenCalledTimes(1))
-    act(() => {
-      hook.result.current.columns.run({
-        build: (latest) => ({ ...latest, columns: { private: ['old'] } }),
+  it.each(['success', 'conflict'])(
+    'discards queued saves after sign out when the old request returns %s',
+    async (outcome) => {
+      const { api, client, wrapper } = setup()
+      const original = await api.getPreferences()
+      let release!: () => void
+      const gate = new Promise<void>((resolve) => (release = resolve))
+      vi.spyOn(api, 'savePreferences').mockImplementation(async (input) => {
+        await gate
+        if (outcome === 'conflict') throw problem(412, 'version-conflict')
+        return { ...input, version: input.version + 1 }
       })
-    })
-    const nextUser = { ...original, theme: 'light' as const }
-    vi.spyOn(api, 'getPreferences').mockResolvedValue(nextUser)
-    await act(() => hook.result.current.signOut.mutateAsync())
-    act(() => client.setQueryData(['preferences'], nextUser))
-    await act(async () => {
-      release()
-      await settled
-    })
-    await new Promise((resolve) => setTimeout(resolve, 50))
-    expect(api.savePreferences).toHaveBeenCalledTimes(1)
-    expect(client.getQueryData(['preferences'])).toEqual(nextUser)
-  })
+      vi.spyOn(api, 'signOut').mockResolvedValue()
+      const hook = renderHook(
+        () => ({
+          preferences: usePreferences(),
+          columns: usePreferenceSaveQueue('old-columns'),
+          save: useSavePreferences(),
+          signOut: useSignOut(),
+        }),
+        { wrapper },
+      )
+      await waitFor(() =>
+        expect(hook.result.current.preferences.data).toBeDefined(),
+      )
+      let saving!: Promise<unknown>
+      act(() => {
+        saving = hook.result.current.save.mutateAsync((latest) => ({
+          ...latest,
+          theme: 'dark',
+        }))
+      })
+      await waitFor(() => expect(api.savePreferences).toHaveBeenCalledTimes(1))
+      let another!: Promise<unknown>
+      act(() => {
+        another = hook.result.current.save.mutateAsync((latest) => ({
+          ...latest,
+          locale: 'en',
+        }))
+        hook.result.current.columns.run({
+          build: (latest) => ({ ...latest, columns: { private: ['old'] } }),
+        })
+      })
+      const settled = Promise.allSettled([saving, another])
+      const nextUser = { ...original, theme: 'light' as const }
+      vi.spyOn(api, 'getPreferences').mockResolvedValue(nextUser)
+      await act(() => hook.result.current.signOut.mutateAsync())
+      act(() => client.setQueryData(['preferences'], nextUser))
+      await act(async () => {
+        release()
+        await settled
+      })
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      expect(api.savePreferences).toHaveBeenCalledTimes(1)
+      expect(client.getQueryData(['preferences'])).toEqual(nextUser)
+    },
+  )
   it('keeps polling the company term and refreshes other labels when it changes elsewhere', async () => {
     const { api, client, wrapper } = setup()
     let terms = defaultTerminology

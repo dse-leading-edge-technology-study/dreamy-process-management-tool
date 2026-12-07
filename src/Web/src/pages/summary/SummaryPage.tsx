@@ -59,7 +59,8 @@ export default function SummaryPage() {
   const wbs = useCollection('wbs', { projectId: id, limit: 10000 })
   const alerts = useCollection('alerts', { projectId: id, limit: 10000 })
   const [configuration, setConfiguration] = useState<Preferences | null>(null)
-  const [configurationBase, setConfigurationBase] = useState<Preferences | null>(null)
+  const [configurationBase, setConfigurationBase] =
+    useState<Preferences | null>(null)
   const [collapsed, setCollapsed] = useState(false)
   const [warningsCollapsed, setWarningsCollapsed] = useState(false)
   const exportController = useRef<AbortController | null>(null)
@@ -239,7 +240,8 @@ export default function SummaryPage() {
     (item) => item.kind === 'milestone',
   )
   const configurationDirty =
-    configuration !== null && configurationBase !== null &&
+    configuration !== null &&
+    configurationBase !== null &&
     (JSON.stringify(configuration.summaryMetrics) !==
       JSON.stringify(configurationBase.summaryMetrics) ||
       JSON.stringify(configuration.summaryAlerts) !==
