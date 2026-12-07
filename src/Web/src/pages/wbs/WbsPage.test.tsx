@@ -152,6 +152,8 @@ describe('WbsPage', () => {
       ...preferences,
       dateFormat: 'dd/MM/yyyy',
       timeZone: 'America/New_York',
+      progressFractionDigits: 2,
+      progressRounding: 'truncate',
     })
     const metadata = await api.getWbsMetadata('project-1')
     const task = await api.create('wbs', {
@@ -169,6 +171,7 @@ describe('WbsPage', () => {
       processIds: [],
       comments: [],
       progressBasis: '',
+      progress: 70,
     })
     try {
       render(
@@ -183,7 +186,9 @@ describe('WbsPage', () => {
         </MemoryRouter>,
       )
       expect(await screen.findByText('03/11/2026')).toBeInTheDocument()
+      expect(screen.getByText('70.00')).toBeInTheDocument()
       expect((await api.get('wbs', task.id)).startDate).toBe('2026-11-03')
+      expect((await api.get('wbs', task.id)).progress).toBe(70)
     } finally {
       client.clear()
       await api.dispose()

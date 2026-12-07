@@ -36,6 +36,29 @@ afterEach(async () => {
   for (const api of clients.splice(0)) await api.dispose()
 })
 describe('summary preferences and export', () => {
+  it('uses the saved progress display settings for the overview', async () => {
+    const api = createStubApi({ databaseName: crypto.randomUUID() })
+    clients.push(api)
+    const preferences = await api.getPreferences()
+    await api.savePreferences({
+      ...preferences,
+      progressFractionDigits: 2,
+      progressRounding: 'truncate',
+    })
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ApiProvider api={api}>
+          <MemoryRouter initialEntries={['/projects/project-1']}>
+            <Routes>
+              <Route path="/projects/:id" element={<SummaryPage />} />
+            </Routes>
+          </MemoryRouter>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    expect(await screen.findByText('42.00')).toBeVisible()
+    expect((await api.get('projects', 'project-1')).progress).toBe(42)
+  })
   it('does not reveal a revoked project and can retry after access is restored', async () => {
     const api = createStubApi({
       databaseName: crypto.randomUUID(),
