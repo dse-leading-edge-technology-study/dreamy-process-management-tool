@@ -15,7 +15,9 @@ describe('seed data', () => {
     expect(Math.max(...processes.map((p) => depth(p.id)))).toBe(3)
     const assignedIds = new Set(processes.flatMap((p) => p.resourceIds))
     expect(
-      data.resources.filter((r) => assignedIds.has(r.id) && r.kind === 'person'),
+      data.resources.filter(
+        (r) => assignedIds.has(r.id) && r.kind === 'person',
+      ),
     ).toHaveLength(10)
     expect(
       processes.some((p) => p.endDate! < '2026-11-26' && p.progress < 100),
