@@ -15,6 +15,7 @@ import {
   ApiError,
   type Master,
   type MasterDefinition,
+  type Resource,
   type WorkspaceApi,
   type FieldDefinition,
 } from '../../shared/api'
@@ -27,6 +28,7 @@ interface SetupBehavior {
   trialConflict?: boolean
   publicationConflict?: boolean
   latestGet?: () => Promise<Master>
+  resourceReferences?: { masters: Master[]; resources: Resource[] }
 }
 const field = (
   id: string,
@@ -52,6 +54,7 @@ function setup(
     trialConflict = false,
     publicationConflict = false,
     latestGet,
+    resourceReferences,
   } = behavior
   const master: Master = {
     id: 'master1',
@@ -116,10 +119,11 @@ function setup(
     throw new Error('publication request failed')
   })
   const get = vi.fn(async () => latestGet?.() ?? master)
-  const list = vi.fn(async (resource: string) => ({
-    items:
+  const list = vi.fn(async (resource: string) => {
+    return {
+      items:
       resource === 'resources'
-        ? [
+        ? resourceReferences?.resources ?? [
             {
               id: 'resource1',
               name: 'Assembly',
@@ -128,11 +132,14 @@ function setup(
           ]
         : resource === 'projects'
           ? [{ id: 'project1', names: { ja: '案件', en: 'Project' } }]
-          : [target],
+          : kind === 'resource'
+            ? (resourceReferences?.masters ?? [])
+            : [target],
     nextCursor: null,
     total: 1,
-    calculatedAt: '',
-  }))
+        calculatedAt: '',
+    }
+  })
   const api = {
     update,
     list,
@@ -198,6 +205,83 @@ it.each([
     expect(api.update).not.toHaveBeenCalled()
   },
 )
+it('limits resource parent options to shared and same-project resources', async () => {
+  await i18n.changeLanguage('en')
+  const runtimeResource = (id: string, projectId: string | null): Resource => ({
+    id,
+    name: id,
+    names: { ja: id, en: id },
+    description: '',
+    code: id,
+    version: 1,
+    updatedAt: '2026-11-26T01:00:00Z',
+    projectId,
+    parentId: null,
+    kind: 'team',
+    unit: 'h',
+    capacity: 8,
+    calendarId: 'calendar-standard',
+  })
+  const parentMaster = (id: string, name: string): Master => ({
+    id,
+    name,
+    names: { ja: name, en: name },
+    description: '',
+    code: id,
+    version: 1,
+    updatedAt: '2026-11-26T01:00:00Z',
+    kind: 'resource',
+    status: 'published',
+    values: { parentId: null, resourceType: 'group' },
+    holidays: [],
+    workingWeekdays: [],
+    unit: 'h',
+  })
+  setup(
+    'resource',
+    {
+      fields: [
+        {
+          ...field('parentId'),
+          names: { ja: '親資源', en: 'Parent resource' },
+        },
+      ],
+    },
+    {
+      id: 'child',
+      values: { parentId: null, resourceType: 'group' },
+    },
+    {
+      resourceReferences: {
+        resources: [
+          runtimeResource('child', 'project1'),
+          runtimeResource('shared-parent', null),
+          runtimeResource('same-project-parent', 'project1'),
+          runtimeResource('other-project-parent', 'project2'),
+        ],
+        masters: [
+          parentMaster('child', 'Child'),
+          parentMaster('shared-parent', 'Shared parent'),
+          parentMaster('same-project-parent', 'Same project parent'),
+          parentMaster('other-project-parent', 'Other project parent'),
+        ],
+      },
+    },
+  )
+  const parentOption = await screen.findByRole('option', {
+    name: 'Shared parent',
+  })
+  const parentSelect = parentOption.closest('select')!
+  expect(parentSelect).toBeInTheDocument()
+  expect(
+    within(parentSelect).getByRole('option', { name: 'Same project parent' }),
+  ).toBeInTheDocument()
+  expect(
+    within(parentSelect).queryByRole('option', {
+      name: 'Other project parent',
+    }),
+  ).not.toBeInTheDocument()
+})
 it.each([
   {
     name: 'required attribute fields',
