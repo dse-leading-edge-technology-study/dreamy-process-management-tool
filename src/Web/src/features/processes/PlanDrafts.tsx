@@ -113,6 +113,7 @@ export function PlanDrafts({
             {
               key: 'version',
               label: t('baseVersion', { ns: 'processDetail' }),
+              kind: 'number',
               render: (draft) => display.formatNumber(draft.baseVersion),
             },
             {

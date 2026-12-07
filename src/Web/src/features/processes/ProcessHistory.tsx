@@ -220,6 +220,7 @@ export function ProcessHistory({
               {
                 key: 'version',
                 label: t('version'),
+                kind: 'number',
                 render: (row) => display.formatNumber(row.version),
               },
               {

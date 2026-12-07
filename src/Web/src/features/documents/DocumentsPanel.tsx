@@ -355,7 +355,7 @@ export function DocumentsPanel({
               label: t('documentVersion'),
               render: (job) => job.documentVersion ?? '—',
             },
-            { key: 'version', label: t('version') },
+            { key: 'version', label: t('version'), kind: 'number' },
             {
               key: 'issuedAt',
               label: t('issuedAt'),

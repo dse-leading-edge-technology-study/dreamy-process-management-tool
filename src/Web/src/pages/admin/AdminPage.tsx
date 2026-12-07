@@ -183,7 +183,7 @@ export default function AdminPage() {
                 )
               },
             },
-            { key: 'version', label: t('version'), kind: 'code' },
+            { key: 'version', label: t('version'), kind: 'number' },
             {
               key: 'actions',
               label: t('actions'),

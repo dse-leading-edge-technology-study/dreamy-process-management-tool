@@ -742,6 +742,7 @@ export function MasterEditor({
                   {
                     key: 'expected',
                     label: t('expected'),
+                    kind: 'number',
                     render: (row) =>
                       row.expected === null
                         ? '—'
@@ -750,6 +751,7 @@ export function MasterEditor({
                   {
                     key: 'difference',
                     label: t('difference'),
+                    kind: 'number',
                     render: (row) =>
                       row.difference === null
                         ? '—'

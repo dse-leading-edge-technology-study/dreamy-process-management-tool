@@ -263,6 +263,7 @@ export default function WbsPage() {
               {
                 key: 'progress',
                 label: t('progress'),
+                kind: 'number',
                 render: (task) =>
                   task.progress === null
                     ? t('missing')
@@ -271,6 +272,7 @@ export default function WbsPage() {
               {
                 key: 'remainingEffort',
                 label: t('remaining'),
+                kind: 'number',
                 render: (task) =>
                   task.remainingEffort == null
                     ? t('missing')

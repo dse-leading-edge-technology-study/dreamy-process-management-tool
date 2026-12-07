@@ -151,10 +151,9 @@ describe('Admin publication and version handling', () => {
     expect(
       await screen.findByRole('columnheader', { name: 'Version' }),
     ).toHaveAttribute('data-kind', 'number')
-    expect(screen.getByText('1', { selector: 'td' }).closest('td')).toHaveAttribute(
-      'data-kind',
-      'number',
-    )
+    expect(
+      screen.getByText('1', { selector: 'td' }).closest('td'),
+    ).toHaveAttribute('data-kind', 'number')
   })
 
   it.each([false, true])(
