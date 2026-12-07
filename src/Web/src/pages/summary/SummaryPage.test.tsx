@@ -36,6 +36,45 @@ afterEach(async () => {
   for (const api of clients.splice(0)) await api.dispose()
 })
 describe('summary preferences and export', () => {
+  it('configures overview sections, fields and process depth and restores them after reopening', async () => {
+    const api = createStubApi({ databaseName: crypto.randomUUID() })
+    clients.push(api)
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ApiProvider api={api}>
+          <MemoryRouter initialEntries={['/projects/project-1']}>
+            <Routes>
+              <Route path="/projects/:id" element={<SummaryPage />} />
+            </Routes>
+          </MemoryRouter>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    expect(await screen.findByRole('heading', { name: '受注情報' })).toBeVisible()
+    expect(screen.getByRole('heading', { name: '引合情報' })).toBeVisible()
+    expect(screen.getByRole('heading', { name: '工程一覧' })).toBeVisible()
+    const processes = (await api.list('processes', { projectId: 'project-1', limit: 10000 })).items
+    const root = processes.find((process) => !process.parentId)!
+    const child = processes.find((process) => process.parentId === root.id)!
+    expect(screen.getByRole('link', { name: root.names.ja })).toHaveAttribute(
+      'href',
+      `/projects/project-1/processes/${root.id}`,
+    )
+    expect(screen.queryByRole('link', { name: child.names.ja })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '表示項目・警告' }))
+    await userEvent.click(screen.getByRole('checkbox', { name: '引合情報を表示' }))
+    await userEvent.click(screen.getByRole('checkbox', { name: '受注情報: 顧客' }))
+    await userEvent.selectOptions(screen.getByLabelText('工程の表示階層'), '2')
+    await userEvent.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(screen.queryByRole('heading', { name: '引合情報' })).not.toBeInTheDocument()
+    expect(screen.queryByText('顧客')).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: child.names.ja })).toBeVisible()
+    await userEvent.click(screen.getByRole('button', { name: '表示項目・警告' }))
+    await userEvent.click(screen.getByRole('checkbox', { name: '引合情報を表示' }))
+    await userEvent.click(screen.getByRole('button', { name: '保存' }))
+    expect(await screen.findByRole('heading', { name: '引合情報' })).toBeVisible()
+  })
   it('uses the saved progress display settings for the overview', async () => {
     const api = createStubApi({ databaseName: crypto.randomUUID() })
     clients.push(api)
