@@ -20,6 +20,12 @@ import {
 import { i18n } from '../../shared/i18n'
 import { MasterEditor } from './MasterEditor'
 afterEach(cleanup)
+interface SetupBehavior {
+  failUpdate?: boolean
+  trialInvalid?: boolean
+  trialConflict?: boolean
+  publicationConflict?: boolean
+}
 const field = (
   id: string,
   type: FieldDefinition['type'] = 'text',
@@ -36,10 +42,14 @@ function setup(
   kind: Master['kind'],
   options: Partial<MasterDefinition> = {},
   initial: Partial<Master> = {},
-  fail = false,
-  trialInvalid = false,
-  publicationConflict = false,
+  behavior: SetupBehavior = {},
 ) {
+  const {
+    failUpdate = false,
+    trialInvalid = false,
+    trialConflict = false,
+    publicationConflict = false,
+  } = behavior
   const master: Master = {
     id: 'master1',
     name: 'Configuration',
@@ -65,7 +75,7 @@ function setup(
   }
   const update = vi.fn(
     async (_kind: string, _id: string, input: Partial<Master>) => {
-      if (fail)
+      if (failUpdate)
         throw new ApiError({
           status: 422,
           code: 'master-cycle',
@@ -76,11 +86,21 @@ function setup(
       return { ...master, ...input, version: 2 }
     },
   )
-  const trialMaster = vi.fn(async () => ({
-    id: 'trial1',
-    errors: trialInvalid ? { field: ['Fix this value'] } : {},
-    results: {},
-  }))
+  const trialMaster = vi.fn(async () => {
+    if (trialConflict)
+      throw new ApiError({
+        status: 409,
+        code: 'master-conflict',
+        title: 'Version conflict',
+        type: 'validation',
+        correlationId: 'trial-conflict',
+      })
+    return {
+      id: 'trial1',
+      errors: trialInvalid ? { field: ['Fix this value'] } : {},
+      results: {},
+    }
+  })
   const requestMasterPublication = vi.fn(async () => {
     if (publicationConflict)
       throw new ApiError({
@@ -203,7 +223,7 @@ it.each([
     const dialog = screen.getByRole('dialog')
     const footer = dialog.querySelector('footer')
     expect(footer).not.toBeNull()
-    const errorRegion = within(footer!).getByRole('region', { name: 'Error' })
+    const errorRegion = await within(footer!).findByRole('region')
     expect(await within(errorRegion).findByRole('alert')).toBeVisible()
     expect(errorRegion).not.toContainElement(
       within(footer!).getByRole('button', { name: 'Save draft' }),
@@ -252,7 +272,7 @@ it('shows publication request failures in the fixed request dialog footer', asyn
 })
 it('shows trial validation errors in the fixed footer', async () => {
   await i18n.changeLanguage('en')
-  const api = setup('attribute', {}, {}, false, true)
+  const api = setup('attribute', {}, {}, { trialInvalid: true })
   await waitFor(() =>
     expect(screen.getByRole('button', { name: 'Trial' })).toBeEnabled(),
   )
@@ -272,7 +292,7 @@ it('shows trial validation errors in the fixed footer', async () => {
 })
 it('reveals parent conflict resolution after loading the latest version from the request dialog', async () => {
   await i18n.changeLanguage('en')
-  const api = setup('attribute', {}, {}, false, false, true)
+  const api = setup('attribute', {}, {}, { publicationConflict: true })
   await waitFor(() =>
     expect(screen.getByRole('button', { name: 'Trial' })).toBeEnabled(),
   )
@@ -312,7 +332,39 @@ it('reveals parent conflict resolution after loading the latest version from the
       screen.queryByRole('dialog', { name: 'Request publication' }),
     ).not.toBeInTheDocument(),
   )
-  expect(screen.getByRole('button', { name: 'Rebase' })).toBeVisible()
+  expect(
+    screen.getByRole('button', { name: 'Edit against latest version' }),
+  ).toBeVisible()
+})
+it('reveals parent conflict resolution after loading the latest version from the trial dialog', async () => {
+  await i18n.changeLanguage('en')
+  const api = setup('attribute', {}, {}, { trialConflict: true })
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'Trial' })).toBeEnabled(),
+  )
+
+  fireEvent.click(screen.getByRole('button', { name: 'Trial' }))
+  const trialDialog = screen.getByRole('dialog', { name: 'Trial' })
+  fireEvent.click(
+    within(trialDialog).getByRole('button', { name: 'Run trial' }),
+  )
+  await waitFor(() => expect(api.trialMaster).toHaveBeenCalled())
+
+  const footer = trialDialog.querySelector('footer')
+  expect(footer).not.toBeNull()
+  await within(footer!).findByRole('alert')
+  fireEvent.click(
+    within(trialDialog).getByRole('button', { name: 'Check latest version' }),
+  )
+  await waitFor(() => expect(api.get).toHaveBeenCalled())
+  await waitFor(() =>
+    expect(
+      screen.queryByRole('dialog', { name: 'Trial' }),
+    ).not.toBeInTheDocument(),
+  )
+  expect(
+    screen.getByRole('button', { name: 'Edit against latest version' }),
+  ).toBeVisible()
 })
 it('saves typed child mappings and preserves the complete relationship draft when server validation rejects a cycle', async () => {
   await i18n.changeLanguage('en')
@@ -320,7 +372,7 @@ it('saves typed child mappings and preserves the complete relationship draft whe
     'template',
     {},
     { inputDefinitions: [field('input')] },
-    true,
+    { failUpdate: true },
   )
   await waitFor(() =>
     expect(

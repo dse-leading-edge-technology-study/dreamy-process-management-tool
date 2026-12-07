@@ -382,26 +382,46 @@ export function MasterEditor({
       : error instanceof Error
         ? [error.message, ...standardFieldErrorDetails].join(' · ')
         : undefined
+  const trialValidationDetails = trial
+    ? Object.entries(trial.errors).map(
+        ([key, messages]) => `${key}: ${messages.join(', ')}`,
+      )
+    : []
+  const trialValidationAlert =
+    trialValidationDetails.length > 0 ? (
+      <ErrorState
+        title={t('trialInvalid')}
+        description={trialValidationDetails.join(' · ')}
+      />
+    ) : null
+  const reloadLatest = () => {
+    if (!base) return
+    void api
+      .get('masters', base.id)
+      .then((value) => {
+        setLatest(value)
+        setTrialOpen(false)
+        setRequestOpen(false)
+      })
+      .catch(setError)
+  }
   const errorAlert = () =>
     error !== null ? (
       <ErrorState
         title={conflict ? t('conflict') : t('error')}
         description={errorDescription}
-        action={
-          conflict && (
-            <Button
-              onClick={() =>
-                void api
-                  .get('masters', base!.id)
-                  .then(setLatest)
-                  .catch(setError)
-              }
-            >
-              {t('reload')}
-            </Button>
-          )
-        }
       />
+    ) : null
+  const renderFooterErrors = () =>
+    error !== null || trialValidationAlert ? (
+      <div
+        className={styles.footerErrorArea}
+        role="region"
+        aria-label={t('error')}
+      >
+        {errorAlert()}
+        {trialValidationAlert}
+      </div>
     ) : null
   const currentValues = () => ({
     code,
@@ -423,7 +443,7 @@ export function MasterEditor({
       dirty={dirty || form.formState.isDirty}
       footer={
         <div className={styles.footerContent}>
-          {errorAlert()}
+          {renderFooterErrors()}
           <Toolbar>
             <Button
               disabled={busy}
@@ -434,6 +454,9 @@ export function MasterEditor({
             >
               {t('close')}
             </Button>
+            {conflict && base && (
+              <Button onClick={reloadLatest}>{t('reload')}</Button>
+            )}
             <Button
               disabled={locked || !base || dirty || form.formState.isDirty}
               disabledReason={
@@ -694,7 +717,7 @@ export function MasterEditor({
         onClose={() => setTrialOpen(false)}
         footer={
           <div className={styles.footerContent}>
-            {errorAlert()}
+            {renderFooterErrors()}
             <Toolbar>
               <Button
                 disabled={runTrial.isPending}
@@ -703,6 +726,9 @@ export function MasterEditor({
               >
                 {t('close')}
               </Button>
+              {conflict && base && (
+                <Button onClick={reloadLatest}>{t('reload')}</Button>
+              )}
               <Button
                 pending={runTrial.isPending}
                 variant="primary"
@@ -797,18 +823,7 @@ export function MasterEditor({
                 ]}
               />
             )}
-            {Object.keys(trial.errors).length ? (
-              <ErrorState
-                title={t('trialInvalid')}
-                description={Object.entries(trial.errors).map(
-                  ([key, errors]) => (
-                    <p key={key}>
-                      {key}: {errors.join(', ')}
-                    </p>
-                  ),
-                )}
-              />
-            ) : (
+            {Object.keys(trial.errors).length === 0 && (
               <p role="status">{t('noErrors')}</p>
             )}
           </>
@@ -820,7 +835,7 @@ export function MasterEditor({
         onClose={() => setRequestOpen(false)}
         footer={
           <div className={styles.footerContent}>
-            {errorAlert()}
+            {renderFooterErrors()}
             <Toolbar>
               <Button
                 disabled={publish.isPending}
@@ -829,6 +844,9 @@ export function MasterEditor({
               >
                 {t('cancel')}
               </Button>
+              {conflict && base && (
+                <Button onClick={reloadLatest}>{t('reload')}</Button>
+              )}
               <Button
                 pending={publish.isPending}
                 disabled={!reason.trim()}

@@ -155,11 +155,14 @@ export function AttributeDefinitions({
             required
             error={
               standardFieldErrorIndexes.includes(index)
-                ? t('attributeStandardFieldDetail', {
-                    attribute:
-                      definition.names.ja || `${t('fieldKey')} ${index + 1}`,
-                    id: definition.id,
-                  })
+                ? `${t('errorCodes.attribute-standard-field')}: ${t(
+                    'attributeStandardFieldDetail',
+                    {
+                      attribute:
+                        definition.names.ja || `${t('fieldKey')} ${index + 1}`,
+                      id: definition.id,
+                    },
+                  )}`
                 : undefined
             }
           />
