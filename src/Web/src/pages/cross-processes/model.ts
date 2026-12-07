@@ -17,7 +17,7 @@ export function filterCrossProcesses(
   return processes.filter(
     (process) =>
       projectIds.has(process.projectId) &&
-      (process.typeId ?? process.typeCode) === typeId &&
+      (process.typeCode ?? process.typeId) === typeId &&
       (!from || process.endDate >= from) &&
       (!to || process.startDate <= to),
   )

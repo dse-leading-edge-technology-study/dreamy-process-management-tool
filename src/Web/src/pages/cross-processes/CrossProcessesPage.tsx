@@ -349,7 +349,13 @@ export default function CrossProcessesPage() {
                 start: row.startDate,
                 end: row.endDate,
                 progress: row.progressUnset ? undefined : row.progress,
-                color: row.barColor || row.defaultBarColor,
+                color:
+                  row.barColor ||
+                  String(row.attributes.barColor ?? '') ||
+                  metadata.data?.processTypes.find(
+                    (item) => item.id === (row.typeCode ?? row.typeId),
+                  )?.color ||
+                  row.defaultBarColor,
               }))}
               start={start}
               end={end}
