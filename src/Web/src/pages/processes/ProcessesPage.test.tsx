@@ -246,6 +246,7 @@ describe('integrated process workspace', () => {
 
   it('keeps week labels in the toolbar in Gantt-only mode', async () => {
     setup('/projects/project-1/gantt?from=2026-11-01&to=2026-11-30')
+    const user = userEvent.setup()
     const gantt = await screen.findByRole('region', { name: 'Gantt only' })
     const weekLabels = await screen.findByLabelText('Week labels', {
       selector: 'button',
@@ -256,6 +257,11 @@ describe('integrated process workspace', () => {
     expect(within(gantt).getByText('Process code')).toBeVisible()
     expect(within(gantt).getByText('Process name')).toBeVisible()
     expect(within(gantt).getByText('Progress')).toBeVisible()
+    await user.click(weekLabels)
+    await user.click(
+      await screen.findByRole('option', { name: 'ISO week number' }),
+    )
+    expect(within(gantt).getByTitle('2026-11-02')).toHaveTextContent('Week 45')
   })
 
   it('sizes the side-by-side divider from the pointer and the reachable range', async () => {
