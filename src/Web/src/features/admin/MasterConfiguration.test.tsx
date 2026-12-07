@@ -37,6 +37,8 @@ function setup(
   options: Partial<MasterDefinition> = {},
   initial: Partial<Master> = {},
   fail = false,
+  trialInvalid = false,
+  publicationConflict = false,
 ) {
   const master: Master = {
     id: 'master1',
@@ -76,12 +78,21 @@ function setup(
   )
   const trialMaster = vi.fn(async () => ({
     id: 'trial1',
-    errors: {},
+    errors: trialInvalid ? { field: ['Fix this value'] } : {},
     results: {},
   }))
   const requestMasterPublication = vi.fn(async () => {
+    if (publicationConflict)
+      throw new ApiError({
+        status: 409,
+        code: 'master-conflict',
+        title: 'Version conflict',
+        type: 'validation',
+        correlationId: 'publish-conflict',
+      })
     throw new Error('publication request failed')
   })
+  const get = vi.fn(async () => master)
   const list = vi.fn(async (resource: string) => ({
     items:
       resource === 'resources'
@@ -104,6 +115,7 @@ function setup(
     list,
     trialMaster,
     requestMasterPublication,
+    get,
     getPreferences: vi.fn(async () => ({ locale: 'en', numberFormat: 'en' })),
   } as unknown as WorkspaceApi
   render(
@@ -129,7 +141,7 @@ function setup(
       </ApiProvider>
     </QueryClientProvider>,
   )
-  return { update, list, trialMaster, requestMasterPublication }
+  return { update, list, trialMaster, requestMasterPublication, get }
 }
 it.each([
   ['project', 'status'],
@@ -157,6 +169,9 @@ it.each([
     expect(
       document.getElementById(attributeId.getAttribute('aria-describedby')!),
     ).toHaveTextContent(new RegExp(`ID: ${id}`, 'i'))
+    expect(
+      document.getElementById(attributeId.getAttribute('aria-describedby')!),
+    ).toHaveTextContent(/standard field.*cannot be used/i)
     expect(api.update).not.toHaveBeenCalled()
   },
 )
@@ -188,12 +203,76 @@ it.each([
     const dialog = screen.getByRole('dialog')
     const footer = dialog.querySelector('footer')
     expect(footer).not.toBeNull()
-    expect(await within(footer!).findByRole('alert')).toBeVisible()
+    const errorRegion = within(footer!).getByRole('region', { name: 'Error' })
+    expect(await within(errorRegion).findByRole('alert')).toBeVisible()
+    expect(errorRegion).not.toContainElement(
+      within(footer!).getByRole('button', { name: 'Save draft' }),
+    )
   },
 )
 it('shows publication request failures in the fixed request dialog footer', async () => {
   await i18n.changeLanguage('en')
   const api = setup('attribute')
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'Trial' })).toBeEnabled(),
+  )
+
+  fireEvent.click(screen.getByRole('button', { name: 'Trial' }))
+  const trialDialog = screen.getByRole('dialog', { name: 'Trial' })
+  fireEvent.click(
+    within(trialDialog).getByRole('button', { name: 'Run trial' }),
+  )
+  await waitFor(() => expect(api.trialMaster).toHaveBeenCalled())
+  expect(within(trialDialog).getByRole('status')).toHaveTextContent('No errors')
+  fireEvent.click(
+    within(trialDialog).getAllByRole('button', { name: 'Close' }).at(-1)!,
+  )
+
+  const requestButton = screen.getByRole('button', {
+    name: 'Request publication',
+  })
+  await waitFor(() => expect(requestButton).toBeEnabled())
+  fireEvent.click(requestButton)
+  const requestDialog = screen.getByRole('dialog', {
+    name: 'Request publication',
+  })
+  fireEvent.change(within(requestDialog).getByLabelText(/Request reason/), {
+    target: { value: 'Reviewed' },
+  })
+  fireEvent.click(
+    within(requestDialog).getByRole('button', { name: 'Submit request' }),
+  )
+
+  await waitFor(() => expect(api.requestMasterPublication).toHaveBeenCalled())
+  const footer = requestDialog.querySelector('footer')
+  expect(footer).not.toBeNull()
+  expect(await within(footer!).findByRole('alert')).toHaveTextContent(
+    'publication request failed',
+  )
+})
+it('shows trial validation errors in the fixed footer', async () => {
+  await i18n.changeLanguage('en')
+  const api = setup('attribute', {}, {}, false, true)
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'Trial' })).toBeEnabled(),
+  )
+
+  fireEvent.click(screen.getByRole('button', { name: 'Trial' }))
+  const trialDialog = screen.getByRole('dialog', { name: 'Trial' })
+  fireEvent.click(
+    within(trialDialog).getByRole('button', { name: 'Run trial' }),
+  )
+  await waitFor(() => expect(api.trialMaster).toHaveBeenCalled())
+
+  const footer = trialDialog.querySelector('footer')
+  expect(footer).not.toBeNull()
+  expect(await within(footer!).findByRole('alert')).toHaveTextContent(
+    'Fix this value',
+  )
+})
+it('reveals parent conflict resolution after loading the latest version from the request dialog', async () => {
+  await i18n.changeLanguage('en')
+  const api = setup('attribute', {}, {}, false, false, true)
   await waitFor(() =>
     expect(screen.getByRole('button', { name: 'Trial' })).toBeEnabled(),
   )
@@ -222,13 +301,18 @@ it('shows publication request failures in the fixed request dialog footer', asyn
   fireEvent.click(
     within(requestDialog).getByRole('button', { name: 'Submit request' }),
   )
-
   await waitFor(() => expect(api.requestMasterPublication).toHaveBeenCalled())
-  const footer = requestDialog.querySelector('footer')
-  expect(footer).not.toBeNull()
-  expect(await within(footer!).findByRole('alert')).toHaveTextContent(
-    'publication request failed',
+
+  fireEvent.click(
+    within(requestDialog).getByRole('button', { name: 'Check latest version' }),
   )
+  await waitFor(() => expect(api.get).toHaveBeenCalled())
+  await waitFor(() =>
+    expect(
+      screen.queryByRole('dialog', { name: 'Request publication' }),
+    ).not.toBeInTheDocument(),
+  )
+  expect(screen.getByRole('button', { name: 'Rebase' })).toBeVisible()
 })
 it('saves typed child mappings and preserves the complete relationship draft when server validation rejects a cycle', async () => {
   await i18n.changeLanguage('en')
