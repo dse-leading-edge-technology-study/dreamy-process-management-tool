@@ -108,7 +108,7 @@ export function ProcessAllocations({
             .map((field) => ({
               key: field.id,
               label: field.names[language] || field.names.ja,
-              kind: field.type === 'number' ? 'number' : undefined,
+              kind: field.type === 'number' ? ('number' as const) : undefined,
               render: (row: ProcessResourceAllocation) => {
                 const values = allocationValues(row)
                 const value = values[field.id]

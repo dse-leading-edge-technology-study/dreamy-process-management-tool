@@ -734,6 +734,11 @@ export function MasterEditor({
                   {
                     key: 'value',
                     label: t('result'),
+                    kind: Object.values(trial.results).every(
+                      (value) => typeof value === 'number',
+                    )
+                      ? 'number'
+                      : undefined,
                     render: (row) =>
                       typeof row.value === 'number'
                         ? display.formatNumber(row.value)
