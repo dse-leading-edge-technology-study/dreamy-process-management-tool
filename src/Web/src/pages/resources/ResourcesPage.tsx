@@ -46,6 +46,7 @@ export default function ResourcesPage() {
   const resources =
     collection.data?.filter((item) => item.kind === 'resource') ?? []
   const activeResources = resources.filter((item) => !item.deletedAt)
+  const canCreate = definition?.capabilities?.canCreate ?? false
   const canEdit = definition?.capabilities?.canEdit ?? false
   const tree = buildResourceTree(activeResources)
 
@@ -79,8 +80,6 @@ export default function ResourcesPage() {
         <Button
           variant="ghost"
           onClick={() => setEditing(node.master)}
-          disabled={!canEdit && node.master.deletedAt == null}
-          disabledReason={t('common:disabledReasons.permission')}
           aria-label={`${t('edit')}: ${node.master.names[locale] || node.master.names.ja}`}
         >
           {node.master.names[locale] || node.master.names.ja}
@@ -89,7 +88,7 @@ export default function ResourcesPage() {
           {String(node.master.values.resourceType ?? node.master.code)}
         </span>
         <Button
-          disabled={!canEdit}
+          disabled={!canCreate}
           disabledReason={t('common:disabledReasons.permission')}
           onClick={() => openCreate(node.master.id)}
         >
@@ -123,7 +122,7 @@ export default function ResourcesPage() {
         primaryAction={
           <Button
             variant="primary"
-            disabled={!canEdit}
+            disabled={!canCreate}
             disabledReason={t('common:disabledReasons.permission')}
             onClick={() => openCreate(null)}
           >
@@ -154,6 +153,13 @@ export default function ResourcesPage() {
                 >
                   {t('restore')}
                 </Button>
+                {restore.error && (
+                  <p role="alert">
+                    {restore.error instanceof Error
+                      ? restore.error.message
+                      : t('error')}
+                  </p>
+                )}
               </div>
             ))}
         </section>

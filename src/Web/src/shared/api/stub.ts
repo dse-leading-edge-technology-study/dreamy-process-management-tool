@@ -2224,13 +2224,27 @@ class PersistentWorkspaceApi implements StubApi {
     return this.write(async () => {
       const previous = await this.require(resource, id, true)
       requireVersion(previous, version)
-      if (deleted && resource === 'masters') {
+      if (resource === 'masters') {
         const master = previous as Master
         if (master.kind === 'resource') this.checkMaster('resource', 'canEdit')
       }
       if (deleted && resource === 'masters') {
         const master = previous as Master
         if (master.kind === 'resource') {
+          const childMasters = (await this.db.all('masters')).filter(
+            (row) => row.kind === 'resource' && !row.deletedAt,
+          )
+          if (
+            childMasters.some((child) => {
+              const values = {
+                ...child.values,
+                ...child.draft?.values,
+                ...child.draftValues,
+              }
+              return values.parentId === id
+            })
+          )
+            throw problem(422, 'has-children')
           const resourceRecord = await this.db
             .all('resources')
             .then((rows) => rows.find((row) => row.id === id))
@@ -2279,6 +2293,25 @@ class PersistentWorkspaceApi implements StubApi {
         )
       )
         throw problem(422, 'in-use')
+      if (!deleted && resource === 'masters') {
+        const master = previous as Master
+        if (master.kind === 'resource') {
+          const values = {
+            ...master.values,
+            ...master.draft?.values,
+            ...master.draftValues,
+          }
+          const parentId =
+            typeof values.parentId === 'string' ? values.parentId : null
+          if (parentId) {
+            const parent = (await this.db.all('masters')).find(
+              (row) => row.id === parentId,
+            )
+            if (!parent || parent.deletedAt)
+              throw problem(422, 'invalid-parent')
+          }
+        }
+      }
       const entity = touch({ ...previous, deletedAt: deleted ? now() : null })
       await this.db.put(resource, entity)
       if (resource === 'masters') {

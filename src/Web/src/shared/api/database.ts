@@ -237,6 +237,49 @@ export class WorkspaceDatabase extends Dexie {
           })
         await metadata.put({ key: 'schemaVersion', value: 9 })
       })
+    this.version(10)
+      .stores({ entities: '&key,resource', metadata: '&key' })
+      .upgrade(async (tx) => {
+        const metadata = tx.table<Metadata>('metadata')
+        if (
+          (await metadata.get('initialized')) &&
+          (await metadata.get('schemaVersion'))?.value !== 9
+        )
+          throw problem(503, 'indexeddb-schema-incompatible')
+        const entities = tx.table<StoredEntity>('entities')
+        const seed = seedData()
+        for (const resource of seed.resources) {
+          const key = `masters:${resource.id}`
+          if (await entities.get(key)) continue
+          const kind =
+            resource.kind === 'equipment'
+              ? 'machine'
+              : resource.kind === 'person'
+                ? 'user'
+                : 'group'
+          await entities.put({
+            key,
+            resource: 'masters',
+            entity: {
+              ...resource,
+              kind: 'resource',
+              code: resource.code,
+              status: 'published',
+              values: {
+                resourceType: kind,
+                parentId: resource.parentId,
+                unit: resource.unit,
+                capacity: resource.capacity,
+                calendarId: resource.calendarId,
+              },
+              holidays: [],
+              workingWeekdays: [],
+              unit: resource.unit,
+            },
+          })
+        }
+        await metadata.put({ key: 'schemaVersion', value: 10 })
+      })
     this.entities = this.table<StoredEntity, string>('entities')
     this.metadata = this.table<Metadata, string>('metadata')
   }
@@ -245,8 +288,43 @@ export class WorkspaceDatabase extends Dexie {
       await this.open()
       await this.transaction('rw', this.entities, this.metadata, async () => {
         if (await this.metadata.get('initialized')) {
-          if ((await this.metadata.get('schemaVersion'))?.value !== 9)
+          const schema = (await this.metadata.get('schemaVersion'))?.value
+          if (schema !== 9 && schema !== 10)
             throw problem(503, 'indexeddb-schema-incompatible')
+          if (schema === 9) {
+            const seed = seedData()
+            for (const resource of seed.resources) {
+              const key = `masters:${resource.id}`
+              if (await this.entities.get(key)) continue
+              const kind =
+                resource.kind === 'equipment'
+                  ? 'machine'
+                  : resource.kind === 'person'
+                    ? 'user'
+                    : 'group'
+              await this.entities.put({
+                key,
+                resource: 'masters',
+                entity: {
+                  ...resource,
+                  kind: 'resource',
+                  code: resource.code,
+                  status: 'published',
+                  values: {
+                    resourceType: kind,
+                    parentId: resource.parentId,
+                    unit: resource.unit,
+                    capacity: resource.capacity,
+                    calendarId: resource.calendarId,
+                  },
+                  holidays: [],
+                  workingWeekdays: [],
+                  unit: resource.unit,
+                },
+              })
+            }
+            await this.metadata.put({ key: 'schemaVersion', value: 10 })
+          }
           return
         }
         const seed = seedData()
