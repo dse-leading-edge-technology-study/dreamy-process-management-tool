@@ -255,6 +255,7 @@ describe('integrated process workspace', () => {
 
     expect(nameColumn).toHaveAttribute('aria-valuenow', '120')
     const nameButton = await list.findByRole('button', { name: deepest.name })
+    expect(nameButton).toHaveStyle({ flex: '1 1 52px', minWidth: '52px' })
     const nameCell = nameButton.closest<HTMLElement>('[style*="--tree-depth"]')!
     const indent = nameCell.querySelector('[aria-hidden="true"]')
     expect(nameCell.style.getPropertyValue('--tree-depth')).toBe('3')
