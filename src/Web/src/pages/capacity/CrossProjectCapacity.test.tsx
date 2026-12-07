@@ -1,5 +1,11 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useNavigate } from 'react-router-dom'
 import { expect, it, vi } from 'vitest'
@@ -143,4 +149,102 @@ it('shows combined load, filters by project, and switches the chart', async () =
   await user.click(screen.getByRole('button', { name: /グラフ形式/ }))
   await user.click(await screen.findByRole('option', { name: '負荷率' }))
   expect(screen.getByRole('img', { name: /負荷率/ })).toBeVisible()
+})
+
+it('refreshes the project list before retrying or refreshing the capacity aggregate', async () => {
+  let projectIds = ['a']
+  let failCapacity = true
+  let failProjects = false
+  let demand = 5
+  const api = {
+    getSession: vi.fn().mockResolvedValue({
+      authenticated: true,
+      user: { roles: ['employee'] },
+    }),
+    getPreferences: vi.fn().mockResolvedValue({ timeZone: 'Asia/Tokyo' }),
+    list: vi.fn(async (kind: string) => {
+      if (kind === 'projects') {
+        if (failProjects) throw new Error('projects unavailable')
+        return {
+          items: projectIds.map((id) => ({
+            id,
+            name: id,
+            names: { ja: id, en: id },
+          })),
+        }
+      }
+      return {
+        items:
+          kind === 'resources'
+            ? [
+                {
+                  id: 'r',
+                  parentId: null,
+                  projectId: null,
+                  name: '資源',
+                  names: { ja: '資源', en: 'Resource' },
+                  unit: 'h',
+                },
+              ]
+            : [],
+      }
+    }),
+    getCapacity: vi.fn(async (id: string, period: { startDate: string }) => {
+      if (failCapacity) throw new Error('capacity unavailable')
+      return {
+        policy: { warningThreshold: 90, overloadThreshold: 100 },
+        items: [
+          {
+            resourceId: 'r',
+            date: period.startDate,
+            capacity: 8,
+            demand: id === 'a' ? demand : 6,
+            remaining: 0,
+            unit: 'h',
+            processIds: [],
+          },
+        ],
+      }
+    }),
+  } as unknown as WorkspaceApi
+  const user = userEvent.setup()
+  render(
+    <MemoryRouter>
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <ApiProvider api={api}>
+          <CapacityPage />
+        </ApiProvider>
+      </QueryClientProvider>
+    </MemoryRouter>,
+  )
+
+  await screen.findByRole('button', { name: '再試行' })
+  failCapacity = false
+  projectIds = ['a', 'b']
+  await user.click(screen.getByRole('button', { name: '再試行' }))
+  expect(
+    await screen.findByRole('button', { name: /資源.*137\.5%/ }),
+  ).toBeVisible()
+
+  demand = 2
+  await user.click(screen.getByRole('button', { name: '最新の情報に更新' }))
+  expect(
+    await screen.findByRole('button', { name: /資源.*100%/ }),
+  ).toBeVisible()
+
+  failProjects = true
+  const before = vi.mocked(api.getCapacity).mock.calls.length
+  await user.click(screen.getByRole('button', { name: '最新の情報に更新' }))
+  await screen.findByRole('button', { name: '再試行' })
+  expect(vi.mocked(api.getCapacity)).toHaveBeenCalledTimes(before)
+  failProjects = false
+  projectIds = ['a']
+  await user.click(screen.getByRole('button', { name: '再試行' }))
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: /資源.*25%/ })).toBeVisible(),
+  )
 })
