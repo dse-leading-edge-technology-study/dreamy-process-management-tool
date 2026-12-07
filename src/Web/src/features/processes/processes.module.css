@@ -243,17 +243,10 @@
 .treeName button {
   flex-shrink: 0;
 }
-.treeName > :last-child {
-  flex: 1 1 0;
-  min-width: 52px;
-  overflow: hidden;
-}
 .treeName > :last-child > button {
   max-width: 100%;
-  min-width: 0;
   padding-inline: 2px;
   justify-content: flex-start;
-  flex-shrink: 1;
 }
 .treeName > :last-child > button > span {
   display: block;

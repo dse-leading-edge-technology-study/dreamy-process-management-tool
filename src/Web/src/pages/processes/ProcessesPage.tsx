@@ -842,6 +842,7 @@ export default function ProcessesPage() {
             </span>
             <Button
               variant="ghost"
+              style={{ flex: '1 1 52px', minWidth: 52 }}
               title={row.name}
               data-parent={parentIds.has(row.id)}
               onClick={(event) => openDirectDetail(row.id, undefined, event)}

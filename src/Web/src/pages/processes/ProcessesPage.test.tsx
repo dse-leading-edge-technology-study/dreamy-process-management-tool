@@ -228,7 +228,8 @@ describe('integrated process workspace', () => {
     const root = await api.get('processes', 'process-1-1')
     const child = await api.get('processes', 'process-1-2')
     const grandchild = await api.get('processes', 'process-1-4')
-    const deepest = await api.get('processes', 'process-1-5')
+    const greatGrandchild = await api.get('processes', 'process-1-5')
+    const deepest = await api.get('processes', 'process-1-3')
     await api.update('processes', root.id, {
       version: root.version,
       parentId: null,
@@ -241,9 +242,13 @@ describe('integrated process workspace', () => {
       version: grandchild.version,
       parentId: child.id,
     })
+    await api.update('processes', greatGrandchild.id, {
+      version: greatGrandchild.version,
+      parentId: grandchild.id,
+    })
     await api.update('processes', deepest.id, {
       version: deepest.version,
-      parentId: grandchild.id,
+      parentId: greatGrandchild.id,
     })
 
     setup()
@@ -258,8 +263,8 @@ describe('integrated process workspace', () => {
     expect(nameButton).toHaveStyle({ flex: '1 1 52px', minWidth: '52px' })
     const nameCell = nameButton.closest<HTMLElement>('[style*="--tree-depth"]')!
     const indent = nameCell.querySelector('[aria-hidden="true"]')
-    expect(nameCell.style.getPropertyValue('--tree-depth')).toBe('3')
-    expect(indent).toHaveStyle({ flexShrink: '1', flexBasis: '48px' })
+    expect(nameCell.style.getPropertyValue('--tree-depth')).toBe('4')
+    expect(indent).toHaveStyle({ flexShrink: '1', flexBasis: '64px' })
     expect(nameButton).toHaveAttribute('title', deepest.name)
   })
 
