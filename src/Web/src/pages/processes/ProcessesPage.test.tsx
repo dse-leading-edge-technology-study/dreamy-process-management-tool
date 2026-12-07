@@ -283,6 +283,31 @@ describe('integrated process workspace', () => {
     expect(within(gantt).getByTitle('2026-11-02')).toHaveTextContent('Week 45')
   })
 
+  it('uses the same toolbar field layout for scale and week labels', async () => {
+    setup('/projects/project-1/gantt?from=2026-11-01&to=2026-11-30')
+    const user = userEvent.setup()
+    const scale = await screen.findByRole('button', { name: /Scale/ })
+    const weekLabels = await screen.findByRole('button', {
+      name: /Week labels/,
+    })
+    expect(weekLabels.parentElement?.className).toBe(
+      scale.parentElement?.className,
+    )
+
+    await user.click(scale)
+    await user.click(await screen.findByRole('option', { name: 'Day' }))
+    expect(screen.queryByRole('button', { name: /Week labels/ })).toBeNull()
+    await user.click(scale)
+    await user.click(await screen.findByRole('option', { name: 'Month' }))
+    expect(screen.queryByRole('button', { name: /Week labels/ })).toBeNull()
+    await user.click(scale)
+    await user.click(await screen.findByRole('option', { name: 'Week' }))
+    expect(
+      screen.getByRole('button', { name: /Week labels/ }).parentElement
+        ?.className,
+    ).toBe(scale.parentElement?.className)
+  })
+
   it('sizes the side-by-side divider from the pointer and the reachable range', async () => {
     setup('/projects/project-1/processes?from=2026-11-01&to=2026-11-30')
     const user = userEvent.setup()
