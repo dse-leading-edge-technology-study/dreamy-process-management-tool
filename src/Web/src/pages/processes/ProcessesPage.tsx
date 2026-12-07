@@ -805,6 +805,11 @@ export default function ProcessesPage() {
             className={styles.treeName}
             style={{ '--tree-depth': depth } as CSSProperties}
           >
+            <span
+              aria-hidden="true"
+              className={styles.treeIndent}
+              style={{ flex: `0 1 ${depth * 16}px` }}
+            />
             <span className={styles.treeToggle}>
               {hasChildren && (
                 <Button
@@ -837,6 +842,7 @@ export default function ProcessesPage() {
             </span>
             <Button
               variant="ghost"
+              style={{ flex: '1 1 52px', minWidth: 52 }}
               title={row.name}
               data-parent={parentIds.has(row.id)}
               onClick={(event) => openDirectDetail(row.id, undefined, event)}

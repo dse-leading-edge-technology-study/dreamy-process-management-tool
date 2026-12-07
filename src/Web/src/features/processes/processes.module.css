@@ -233,21 +233,20 @@
   display: flex;
   align-items: center;
   gap: 4px;
-  padding-inline-start: calc(var(--tree-depth, 0) * 16px);
+  min-width: 0;
   white-space: nowrap;
+}
+.treeIndent {
+  min-width: 0;
+  margin-inline-end: -4px;
 }
 .treeName button {
   flex-shrink: 0;
 }
-.treeName > :last-child {
-  min-width: 0;
-  overflow: hidden;
-}
 .treeName > :last-child > button {
   max-width: 100%;
-  min-width: 0;
+  padding-inline: 2px;
   justify-content: flex-start;
-  flex-shrink: 1;
 }
 .treeName > :last-child > button > span {
   display: block;
