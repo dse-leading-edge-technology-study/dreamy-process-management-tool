@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
-import { afterEach, beforeEach, expect, it } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { ApiProvider } from '../../shared/api'
 import { createStubApi } from '../../shared/api/stub'
 import { i18n } from '../../shared/i18n'
@@ -52,4 +52,33 @@ it('shows only the chosen type across projects, filters by project status and op
   await waitFor(() => expect(findLink()).toBeDefined())
   await userEvent.click(findLink()!)
   expect(await screen.findByText(`/projects/${project.id}/processes/${process.id}`)).toBeVisible()
+})
+
+it('clears invalid date text as well as the applied filter', async () => {
+  setup()
+  await screen.findByRole('option', { name: '作業' })
+  await userEvent.selectOptions(screen.getByLabelText('工程種別'), 'WORK')
+  fireEvent.change(screen.getByLabelText('期間開始'), { target: { value: 'bad' } })
+  expect(screen.getByLabelText('期間開始')).toHaveAttribute('aria-invalid', 'true')
+  await userEvent.click(screen.getByRole('button', { name: '条件を解除' }))
+  expect(screen.getByLabelText('期間開始')).toHaveValue('')
+  expect(screen.getByLabelText('期間開始')).toHaveAttribute('aria-invalid', 'false')
+})
+
+it('reports retrieval failures and allows retry', async () => {
+  const original = api.list.bind(api)
+  const list = vi.spyOn(api, 'list')
+  let fail = true
+  list.mockImplementation((resource, filters, signal) => {
+    if (resource === 'processes' && fail) {
+      fail = false
+      return Promise.reject(new Error('unavailable'))
+    }
+    return original(resource, filters, signal)
+  })
+  setup()
+  await screen.findByRole('option', { name: '作業' })
+  await userEvent.selectOptions(screen.getByLabelText('工程種別'), 'WORK')
+  await userEvent.click(await screen.findByRole('button', { name: '再試行' }))
+  expect(await screen.findByRole('region', { name: '工程一覧' })).toBeVisible()
 })
