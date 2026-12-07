@@ -27,6 +27,7 @@ function PreferencesForm({ preferences }: { preferences: Preferences }) {
   const { setTheme } = useTheme()
   const save = useSavePreferences()
   const [draft, setDraft] = useState(preferences)
+  const [base, setBase] = useState(preferences)
   const [saved, setSaved] = useState(false)
   const [zoneError, setZoneError] = useState(false)
   const [confirmCancel, setConfirmCancel] = useState(false)
@@ -41,7 +42,7 @@ function PreferencesForm({ preferences }: { preferences: Preferences }) {
     'weekStartsOn',
   ].some(
     (key) =>
-      draft[key as keyof Preferences] !== preferences[key as keyof Preferences],
+      draft[key as keyof Preferences] !== base[key as keyof Preferences],
   )
   const change = <K extends keyof Preferences>(
     key: K,
@@ -69,16 +70,31 @@ function PreferencesForm({ preferences }: { preferences: Preferences }) {
     try {
       const next = await save.mutateAsync((latest) => ({
         ...latest,
-        locale: draft.locale,
-        timeZone: draft.timeZone,
-        theme: draft.theme,
-        dateFormat: draft.dateFormat,
-        timeFormat: draft.timeFormat,
-        numberFormat: draft.numberFormat,
-        density: draft.density,
-        weekStartsOn: draft.weekStartsOn,
+        locale: draft.locale !== base.locale ? draft.locale : latest.locale,
+        timeZone:
+          draft.timeZone !== base.timeZone ? draft.timeZone : latest.timeZone,
+        theme: draft.theme !== base.theme ? draft.theme : latest.theme,
+        dateFormat:
+          draft.dateFormat !== base.dateFormat
+            ? draft.dateFormat
+            : latest.dateFormat,
+        timeFormat:
+          draft.timeFormat !== base.timeFormat
+            ? draft.timeFormat
+            : latest.timeFormat,
+        numberFormat:
+          draft.numberFormat !== base.numberFormat
+            ? draft.numberFormat
+            : latest.numberFormat,
+        density:
+          draft.density !== base.density ? draft.density : latest.density,
+        weekStartsOn:
+          draft.weekStartsOn !== base.weekStartsOn
+            ? draft.weekStartsOn
+            : latest.weekStartsOn,
       }))
       setDraft(next)
+      setBase(next)
       setTheme(next.theme)
       await i18n.changeLanguage(next.locale)
       setSaved(true)
