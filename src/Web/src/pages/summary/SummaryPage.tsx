@@ -59,6 +59,7 @@ export default function SummaryPage() {
   const wbs = useCollection('wbs', { projectId: id, limit: 10000 })
   const alerts = useCollection('alerts', { projectId: id, limit: 10000 })
   const [configuration, setConfiguration] = useState<Preferences | null>(null)
+  const [configurationBase, setConfigurationBase] = useState<Preferences | null>(null)
   const [collapsed, setCollapsed] = useState(false)
   const [warningsCollapsed, setWarningsCollapsed] = useState(false)
   const exportController = useRef<AbortController | null>(null)
@@ -238,11 +239,11 @@ export default function SummaryPage() {
     (item) => item.kind === 'milestone',
   )
   const configurationDirty =
-    configuration !== null &&
+    configuration !== null && configurationBase !== null &&
     (JSON.stringify(configuration.summaryMetrics) !==
-      JSON.stringify(preferences.data.summaryMetrics) ||
+      JSON.stringify(configurationBase.summaryMetrics) ||
       JSON.stringify(configuration.summaryAlerts) !==
-        JSON.stringify(preferences.data.summaryAlerts))
+        JSON.stringify(configurationBase.summaryAlerts))
   return (
     <>
       <PageHeader
@@ -254,6 +255,7 @@ export default function SummaryPage() {
               onClick={() => {
                 savePreferences.reset()
                 setConfiguration(preferences.data!)
+                setConfigurationBase(preferences.data!)
               }}
             >
               {t('configure')}
@@ -575,12 +577,20 @@ export default function SummaryPage() {
               disabled={!configurationDirty}
               disabledReason={t('common:disabledReasons.unchanged')}
               onClick={async () => {
-                if (!configuration) return
+                if (!configuration || !configurationBase) return
                 try {
                   await savePreferences.mutateAsync((latest) => ({
                     ...latest,
-                    summaryMetrics: configuration.summaryMetrics,
-                    summaryAlerts: configuration.summaryAlerts,
+                    summaryMetrics:
+                      JSON.stringify(configuration.summaryMetrics) !==
+                      JSON.stringify(configurationBase.summaryMetrics)
+                        ? configuration.summaryMetrics
+                        : latest.summaryMetrics,
+                    summaryAlerts:
+                      JSON.stringify(configuration.summaryAlerts) !==
+                      JSON.stringify(configurationBase.summaryAlerts)
+                        ? configuration.summaryAlerts
+                        : latest.summaryAlerts,
                   }))
                   setConfiguration(null)
                 } catch {

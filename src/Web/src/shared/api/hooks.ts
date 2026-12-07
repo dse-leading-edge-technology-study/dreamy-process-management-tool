@@ -150,32 +150,52 @@ const savePreferencesKey = ['save-preferences']
 export function useSavePreferences() {
   const api = useApi(),
     client = useQueryClient()
-  return useMutation({
+  const mutation = useMutation({
     mutationKey: savePreferencesKey,
-    mutationFn: (build: (latest: Preferences) => Preferences) =>
-      serializePreferenceSave(client, api, build),
+    mutationFn: ({
+      build,
+      generation,
+    }: {
+      build: (latest: Preferences) => Preferences
+      generation: number
+    }) => serializePreferenceSave(client, api, build, generation),
     retry: false,
   })
+  return {
+    ...mutation,
+    mutate: (build: (latest: Preferences) => Preferences) =>
+      mutation.mutate({ build, generation: preferenceGeneration(client) }),
+    mutateAsync: (build: (latest: Preferences) => Preferences) =>
+      mutation.mutateAsync({ build, generation: preferenceGeneration(client) }),
+  }
 }
 
 const preferenceLocks = new WeakMap<QueryClient, Promise<void>>()
+const preferenceGenerations = new WeakMap<QueryClient, number>()
+const preferenceGeneration = (client: QueryClient) =>
+  preferenceGenerations.get(client) ?? 0
+function assertPreferenceOwner(client: QueryClient, generation: number) {
+  if (preferenceGeneration(client) !== generation)
+    throw new Error('Preference session changed')
+}
 function serializePreferenceSave(
   client: QueryClient,
   api: WorkspaceApi,
   build: (latest: Preferences) => Preferences,
+  generation: number,
   onSaved?: (saved: Preferences) => void,
 ) {
   const previous = preferenceLocks.get(client) ?? Promise.resolve()
   const result = previous.then(async () => {
+    assertPreferenceOwner(client, generation)
     let latest: Preferences =
       client.getQueryData<Preferences>(['preferences']) ??
-      (await client.fetchQuery({
-        queryKey: ['preferences'],
-        queryFn: ({ signal }) => api.getPreferences(signal),
-      }))
+      (await api.getPreferences())
+    assertPreferenceOwner(client, generation)
     for (let attempt = 0; ; attempt++) {
       try {
         const saved = await api.savePreferences(build(latest))
+        assertPreferenceOwner(client, generation)
         if (onSaved) onSaved(saved)
         else client.setQueryData(['preferences'], saved)
         return saved
@@ -186,12 +206,12 @@ function serializePreferenceSave(
           error.problem.status !== 412
         )
           throw error
+        assertPreferenceOwner(client, generation)
         await client.cancelQueries({ queryKey: ['preferences'] })
-        latest = await client.fetchQuery({
-          queryKey: ['preferences'],
-          queryFn: ({ signal }) => api.getPreferences(signal),
-          staleTime: 0,
-        })
+        assertPreferenceOwner(client, generation)
+        latest = await api.getPreferences()
+        assertPreferenceOwner(client, generation)
+        client.setQueryData(['preferences'], latest)
       }
     }
   })
@@ -209,9 +229,11 @@ export function savePreferencesInQueue(
   build: (latest: Preferences) => Preferences,
   onSaved?: (saved: Preferences) => void,
 ) {
+  const generation = preferenceGeneration(client)
   return new MutationObserver<Preferences, unknown, void>(client, {
     mutationKey: savePreferencesKey,
-    mutationFn: () => serializePreferenceSave(client, api, build, onSaved),
+    mutationFn: () =>
+      serializePreferenceSave(client, api, build, generation, onSaved),
     retry: false,
   }).mutate()
 }
@@ -239,6 +261,15 @@ const idleSlot: PreferenceSaveSlot = {}
 // One queue per QueryClient (not per screen), so a choice waiting for an
 // earlier save is still saved after the screen that made it has closed.
 const preferenceSaveQueues = new WeakMap<QueryClient, PreferenceSaveQueue>()
+function clearPreferenceSaves(client: QueryClient) {
+  preferenceGenerations.set(client, preferenceGeneration(client) + 1)
+  preferenceLocks.delete(client)
+  const queue = preferenceSaveQueues.get(client)
+  if (queue) {
+    queue.slots.clear()
+    queue.listeners.forEach((listener) => listener())
+  }
+}
 function preferenceSaveQueue(client: QueryClient) {
   const existing = preferenceSaveQueues.get(client)
   if (existing) return existing
@@ -287,20 +318,24 @@ function flushPreferenceSaves(client: QueryClient) {
       failed: undefined,
     })
     const api = queue.api
+    const generation = preferenceGeneration(client)
     new MutationObserver<Preferences, unknown, void>(client, {
       mutationKey: savePreferencesKey,
-      mutationFn: () => serializePreferenceSave(client, api, request.build),
+      mutationFn: () =>
+        serializePreferenceSave(client, api, request.build, generation),
       retry: false,
     })
       .mutate()
       .then(
         () => {
+          if (preferenceGeneration(client) !== generation) return
           if (queue.slots.get(id)?.running === request)
             updateSlot(queue, id, { running: undefined })
           request.onSuccess?.()
           flushPreferenceSaves(client)
         },
         (error: unknown) => {
+          if (preferenceGeneration(client) !== generation) return
           // A newer choice is waiting or already being saved; it replaces this
           // one, so this failure is not shown or retried.
           const current = queue.slots.get(id)
@@ -433,6 +468,7 @@ export function useSignIn() {
   return useMutation({
     mutationFn: () => api.signIn(),
     onSuccess: async (session) => {
+      clearPreferenceSaves(client)
       client.clear()
       client.setQueryData(['session'], session)
     },
@@ -445,6 +481,7 @@ export function useSignOut() {
   return useMutation({
     mutationFn: () => api.signOut(),
     onSuccess: () => {
+      clearPreferenceSaves(client)
       client.clear()
       client.setQueryData(['session'], { authenticated: false, user: null })
     },

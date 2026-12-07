@@ -210,8 +210,9 @@ describe('shared query contracts', () => {
         build: (latest) => ({ ...latest, columns: { private: ['old'] } }),
       })
     })
-    await act(() => hook.result.current.signOut.mutateAsync())
     const nextUser = { ...original, theme: 'light' as const }
+    vi.spyOn(api, 'getPreferences').mockResolvedValue(nextUser)
+    await act(() => hook.result.current.signOut.mutateAsync())
     act(() => client.setQueryData(['preferences'], nextUser))
     await act(async () => {
       release()
