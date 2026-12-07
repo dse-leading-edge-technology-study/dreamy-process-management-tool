@@ -42,13 +42,69 @@ type SummaryIssueRow = {
 }
 
 const defaultLayout: NonNullable<Preferences['summaryLayout']> = {
-  sections: ['orderInfo', 'inquiryInfo', 'processes', 'indicators', 'warnings', 'attributes', 'milestones', 'issues'],
+  sections: [
+    'orderInfo',
+    'inquiryInfo',
+    'processes',
+    'indicators',
+    'warnings',
+    'attributes',
+    'milestones',
+    'issues',
+  ],
   orderFields: ['customer', 'orderNumbers', 'status'],
   inquiryFields: [],
   processDepth: 1,
 }
-const standardFields = ['code', 'name', 'description', 'ownerId', 'department', 'customer', 'startDate', 'endDate', 'status', 'progress', 'calendarId', 'orderNumbers', 'productionNumbers'] as const
+const standardFields = [
+  'code',
+  'name',
+  'description',
+  'ownerId',
+  'department',
+  'customer',
+  'startDate',
+  'endDate',
+  'status',
+  'progress',
+  'calendarId',
+  'orderNumbers',
+  'productionNumbers',
+] as const
 type StandardField = (typeof standardFields)[number]
+
+function mergeSelection(base: string[], draft: string[], latest: string[]) {
+  const removed = new Set(base.filter((value) => !draft.includes(value)))
+  const added = draft.filter((value) => !base.includes(value))
+  return [
+    ...latest.filter((value) => !removed.has(value)),
+    ...added.filter((value) => !latest.includes(value)),
+  ]
+}
+
+function mergeLayout(
+  base: NonNullable<Preferences['summaryLayout']>,
+  draft: NonNullable<Preferences['summaryLayout']>,
+  latest: NonNullable<Preferences['summaryLayout']>,
+): NonNullable<Preferences['summaryLayout']> {
+  return {
+    sections: mergeSelection(base.sections, draft.sections, latest.sections),
+    orderFields: mergeSelection(
+      base.orderFields,
+      draft.orderFields,
+      latest.orderFields,
+    ),
+    inquiryFields: mergeSelection(
+      base.inquiryFields,
+      draft.inquiryFields,
+      latest.inquiryFields,
+    ),
+    processDepth:
+      draft.processDepth === base.processDepth
+        ? latest.processDepth
+        : draft.processDepth,
+  }
+}
 
 export default function SummaryPage() {
   const { id } = useParams()
@@ -69,7 +125,10 @@ export default function SummaryPage() {
     queryFn: () => api.getProjectMetadata(id),
     enabled: Boolean(id),
   })
-  const processes = useCollectionPages('processes', { projectId: id, limit: 1000 })
+  const processes = useCollectionPages('processes', {
+    projectId: id,
+    limit: 1000,
+  })
   const wbs = useCollection('wbs', { projectId: id, limit: 10000 })
   const alerts = useCollection('alerts', { projectId: id, limit: 10000 })
   const [configuration, setConfiguration] = useState<Preferences | null>(null)
@@ -194,11 +253,18 @@ export default function SummaryPage() {
   const layout = preferences.data.summaryLayout ?? defaultLayout
   const visible = (section: string) => layout.sections.includes(section)
   const fieldOptions = [
-    ...metadata.fields.filter((field) => standardFields.some((id) => id === field.id)),
-    ...(metadata.attributes ?? []).map((field) => ({ ...field, id: `attribute:${field.id}` })),
+    ...metadata.fields.filter((field) =>
+      standardFields.some((id) => id === field.id),
+    ),
+    ...(metadata.attributes ?? []).map((field) => ({
+      ...field,
+      id: `attribute:${field.id}`,
+    })),
   ]
   const formatField = (field: FieldDefinition) => {
-    const attributeId = field.id.startsWith('attribute:') ? field.id.slice(10) : null
+    const attributeId = field.id.startsWith('attribute:')
+      ? field.id.slice(10)
+      : null
     const value = attributeId
       ? project.attributes?.[attributeId]
       : field.id === 'name'
@@ -206,17 +272,27 @@ export default function SummaryPage() {
         : project[field.id as StandardField]
     if (Array.isArray(value)) return value.join(', ') || '—'
     if (value == null || value === '') return '—'
-    if (field.id === 'progress') return `${formatProgressNumber(Number(value), display)}%`
+    if (field.id === 'progress')
+      return `${formatProgressNumber(Number(value), display)}%`
     return formatAttributeValue(value, field, {
       locale,
       formatNumber: (number) => display.formatNumber(number),
       formatDate: (date) => display.formatDate(date),
-      booleanLabel: (boolean) => t(boolean ? 'booleanTrue' : 'booleanFalse', { ns: 'processes' }),
+      booleanLabel: (boolean) =>
+        t(boolean ? 'booleanTrue' : 'booleanFalse', { ns: 'processes' }),
     })
   }
   const processRows = processes.data ?? []
   const depths = getProcessDepths(processRows)
-  const overviewProcesses = processRows.filter((process) => (depths.get(process.id) ?? 0) < layout.processDepth)
+  const maxDepth = Math.max(
+    1,
+    [...depths.values()].reduce((max, depth) => Math.max(max, depth + 1), 0),
+  )
+  const overviewProcesses = processRows.filter(
+    (process) =>
+      layout.processDepth === 0 ||
+      (depths.get(process.id) ?? 0) < layout.processDepth,
+  )
   const base = `/projects/${encodeURIComponent(project.id)}`
   const visibleWarnings = (alerts.data?.items ?? []).filter(
     (alert) =>
@@ -352,80 +428,146 @@ export default function SummaryPage() {
         />
       )}
       <div className={styles.sections}>
-        {(['orderInfo', 'inquiryInfo'] as const).filter(visible).map((section) => (
-          <Card key={section} title={t(section)}>
-            <dl className={styles.attributes}>
-              {fieldOptions.filter((field) => layout[section === 'orderInfo' ? 'orderFields' : 'inquiryFields'].includes(field.id)).map((field) => (
-                <div key={field.id}>
-                  <dt>{field.names[locale] || field.names.ja}</dt>
-                  <dd>{formatField(field)}{field.unit && <small> {field.unit}</small>}</dd>
-                </div>
-              ))}
-            </dl>
-          </Card>
-        ))}
+        {(['orderInfo', 'inquiryInfo'] as const)
+          .filter(visible)
+          .map((section) => (
+            <Card key={section} title={t(section)}>
+              <dl className={styles.attributes}>
+                {fieldOptions
+                  .filter((field) =>
+                    layout[
+                      section === 'orderInfo' ? 'orderFields' : 'inquiryFields'
+                    ].includes(field.id),
+                  )
+                  .map((field) => (
+                    <div key={field.id}>
+                      <dt>{field.names[locale] || field.names.ja}</dt>
+                      <dd>
+                        {formatField(field)}
+                        {field.unit && formatField(field) !== '—' && (
+                          <small> {field.unit}</small>
+                        )}
+                      </dd>
+                    </div>
+                  ))}
+              </dl>
+            </Card>
+          ))}
       </div>
       {visible('processes') && (
         <Card title={t('processes')}>
           {overviewProcesses.length ? (
             <DataTable
               tableId="summary-processes"
+              caption={t('processes')}
               rows={overviewProcesses}
               rowKey={(process) => process.id}
               columns={[
-                { key: 'name', label: t('process'), render: (process) => <Link to={`${base}/processes/${encodeURIComponent(process.id)}`}>{process.names[locale] || process.names.ja}</Link> },
-                { key: 'start', label: t('plannedStart'), render: (process) => display.formatDate(process.startDate) },
-                { key: 'end', label: t('plannedEnd'), render: (process) => display.formatDate(process.endDate) },
-                { key: 'actualStart', label: t('actualStart'), render: (process) => process.actualStartDate ? display.formatDate(process.actualStartDate) : '—' },
-                { key: 'actualEnd', label: t('actualEnd'), render: (process) => process.actualEndDate ? display.formatDate(process.actualEndDate) : '—' },
-                { key: 'progress', label: t('progress'), render: (process) => process.progressUnset ? '—' : `${formatProgressNumber(process.progress, display)}%` },
-                { key: 'delay', label: t('delayDays'), render: (process) => { const days = processDelayDays(process, today); return days === null ? '—' : t('days', { count: days }) } },
+                {
+                  key: 'name',
+                  label: t('process'),
+                  render: (process) => (
+                    <Link
+                      to={`${base}/processes/${encodeURIComponent(process.id)}`}
+                    >
+                      {process.names[locale] || process.names.ja}
+                    </Link>
+                  ),
+                },
+                {
+                  key: 'start',
+                  label: t('plannedStart'),
+                  render: (process) => display.formatDate(process.startDate),
+                },
+                {
+                  key: 'end',
+                  label: t('plannedEnd'),
+                  render: (process) => display.formatDate(process.endDate),
+                },
+                {
+                  key: 'actualStart',
+                  label: t('actualStart'),
+                  render: (process) =>
+                    process.actualStartDate
+                      ? display.formatDate(process.actualStartDate)
+                      : '—',
+                },
+                {
+                  key: 'actualEnd',
+                  label: t('actualEnd'),
+                  render: (process) =>
+                    process.actualEndDate
+                      ? display.formatDate(process.actualEndDate)
+                      : '—',
+                },
+                {
+                  key: 'progress',
+                  label: t('progress'),
+                  render: (process) =>
+                    process.progressUnset
+                      ? '—'
+                      : `${formatProgressNumber(process.progress, display)}%`,
+                },
+                {
+                  key: 'delay',
+                  label: t('delayDays'),
+                  render: (process) => {
+                    const days = processDelayDays(process, today)
+                    return days === null ? '—' : t('days', { count: days })
+                  },
+                },
               ]}
             />
-          ) : <EmptyLine>{t('noProcesses')}</EmptyLine>}
+          ) : (
+            <EmptyLine>{t('noProcesses')}</EmptyLine>
+          )}
         </Card>
       )}
       <div className={styles.overview}>
         <div className={styles.overviewGrid}>
           <div className={styles.overviewSide}>
-            {visible('indicators') && <Card
-              title={t('indicators')}
-              actions={
-                <Button
-                  variant="ghost"
-                  className={styles.headerToggle}
-                  aria-expanded={!collapsed}
-                  onClick={() => setCollapsed(!collapsed)}
-                >
-                  {t(collapsed ? 'indicators' : 'close')}
-                </Button>
-              }
-            >
-              {!collapsed && (
-                <dl className={styles.metrics}>
-                  {metricVisible.map((metric) => (
-                    <div key={metric.id}>
-                      <dt>{metric.names[locale] || metric.names.ja}</dt>
-                      <dd>
-                        {metric.value === null
-                          ? '—'
-                          : metric.id === 'progress'
-                            ? formatProgressNumber(metric.value, display)
-                            : display.formatNumber(metric.value)}
-                        {metric.value !== null && metric.unit && (
-                          <small> {metric.unit}</small>
-                        )}
-                        {Boolean(metric.missingCount) && (
-                          <small className={styles.note}>
-                            {t('missingEffort', { count: metric.missingCount })}
-                          </small>
-                        )}
-                      </dd>
-                    </div>
-                  ))}
-                </dl>
-              )}
-            </Card>}
+            {visible('indicators') && (
+              <Card
+                title={t('indicators')}
+                actions={
+                  <Button
+                    variant="ghost"
+                    className={styles.headerToggle}
+                    aria-expanded={!collapsed}
+                    onClick={() => setCollapsed(!collapsed)}
+                  >
+                    {t(collapsed ? 'indicators' : 'close')}
+                  </Button>
+                }
+              >
+                {!collapsed && (
+                  <dl className={styles.metrics}>
+                    {metricVisible.map((metric) => (
+                      <div key={metric.id}>
+                        <dt>{metric.names[locale] || metric.names.ja}</dt>
+                        <dd>
+                          {metric.value === null
+                            ? '—'
+                            : metric.id === 'progress'
+                              ? formatProgressNumber(metric.value, display)
+                              : display.formatNumber(metric.value)}
+                          {metric.value !== null && metric.unit && (
+                            <small> {metric.unit}</small>
+                          )}
+                          {Boolean(metric.missingCount) && (
+                            <small className={styles.note}>
+                              {t('missingEffort', {
+                                count: metric.missingCount,
+                              })}
+                            </small>
+                          )}
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                )}
+              </Card>
+            )}
             {visible('attributes') && projectAttributes.length > 0 && (
               <Card title={t('attributes')}>
                 <dl className={styles.attributes}>
@@ -458,188 +600,196 @@ export default function SummaryPage() {
               </Card>
             )}
           </div>
-          {visible('warnings') && <Card
-            className={styles.warnings}
-            title={t('warnings')}
-            actions={
-              <Button
-                variant="ghost"
-                className={styles.headerToggle}
-                aria-expanded={!warningsCollapsed}
-                onClick={() => setWarningsCollapsed(!warningsCollapsed)}
-              >
-                {t(warningsCollapsed ? 'warnings' : 'close')}
-              </Button>
-            }
-          >
-            {!warningsCollapsed &&
-              (visibleWarnings.length ? (
-                <DataTable
-                  tableId="summary-1"
-                  rows={visibleWarnings}
-                  rowKey={(alert) => alert.id}
-                  caption={t('warnings')}
-                  columns={[
-                    {
-                      key: 'type',
-                      label: t('alertType'),
-                      kind: 'status',
-                      render: (alert) => (
-                        <StatusBadge
-                          status={alert.severity}
-                          label={t(`alertTypes.${alert.type}`)}
-                        />
-                      ),
-                    },
-                    {
-                      key: 'process',
-                      label: t('process'),
-                      kind: 'name',
-                      render: (alert) => {
-                        const process = alert.processId
-                          ? processById.get(alert.processId)
-                          : undefined
-                        if (!alert.processId) {
-                          const name =
-                            alert.names[locale] ||
-                            alert.names.ja ||
-                            alert.message
+          {visible('warnings') && (
+            <Card
+              className={styles.warnings}
+              title={t('warnings')}
+              actions={
+                <Button
+                  variant="ghost"
+                  className={styles.headerToggle}
+                  aria-expanded={!warningsCollapsed}
+                  onClick={() => setWarningsCollapsed(!warningsCollapsed)}
+                >
+                  {t(warningsCollapsed ? 'warnings' : 'close')}
+                </Button>
+              }
+            >
+              {!warningsCollapsed &&
+                (visibleWarnings.length ? (
+                  <DataTable
+                    tableId="summary-1"
+                    rows={visibleWarnings}
+                    rowKey={(alert) => alert.id}
+                    caption={t('warnings')}
+                    columns={[
+                      {
+                        key: 'type',
+                        label: t('alertType'),
+                        kind: 'status',
+                        render: (alert) => (
+                          <StatusBadge
+                            status={alert.severity}
+                            label={t(`alertTypes.${alert.type}`)}
+                          />
+                        ),
+                      },
+                      {
+                        key: 'process',
+                        label: t('process'),
+                        kind: 'name',
+                        render: (alert) => {
+                          const process = alert.processId
+                            ? processById.get(alert.processId)
+                            : undefined
+                          if (!alert.processId) {
+                            const name =
+                              alert.names[locale] ||
+                              alert.names.ja ||
+                              alert.message
+                            return (
+                              <Link
+                                to={alertLink(alert)}
+                                aria-label={`${t('projectLevel')} ${name}`}
+                              >
+                                {t('projectLevel')}
+                              </Link>
+                            )
+                          }
                           return (
-                            <Link
-                              to={alertLink(alert)}
-                              aria-label={`${t('projectLevel')} ${name}`}
-                            >
-                              {t('projectLevel')}
+                            <Link to={alertLink(alert)}>
+                              {process
+                                ? `${process.code} ${process.names[locale] || process.names.ja}`
+                                : alert.processId}
                             </Link>
                           )
-                        }
-                        return (
-                          <Link to={alertLink(alert)}>
-                            {process
-                              ? `${process.code} ${process.names[locale] || process.names.ja}`
-                              : alert.processId}
-                          </Link>
-                        )
+                        },
                       },
-                    },
-                    {
-                      key: 'endDate',
-                      label: t('plannedEnd'),
-                      kind: 'date',
-                      render: (alert) => {
-                        const process = alert.processId
-                          ? processById.get(alert.processId)
-                          : undefined
-                        return process
-                          ? display.formatDate(process.endDate)
-                          : '—'
+                      {
+                        key: 'endDate',
+                        label: t('plannedEnd'),
+                        kind: 'date',
+                        render: (alert) => {
+                          const process = alert.processId
+                            ? processById.get(alert.processId)
+                            : undefined
+                          return process
+                            ? display.formatDate(process.endDate)
+                            : '—'
+                        },
                       },
-                    },
-                    {
-                      key: 'delay',
-                      label: t('delayDays'),
-                      kind: 'number',
-                      render: (alert) => {
-                        const process = alert.processId
-                          ? processById.get(alert.processId)
-                          : undefined
-                        const days = process
-                          ? processDelayDays(process, today)
-                          : null
-                        return days === null ? '—' : t('days', { count: days })
+                      {
+                        key: 'delay',
+                        label: t('delayDays'),
+                        kind: 'number',
+                        render: (alert) => {
+                          const process = alert.processId
+                            ? processById.get(alert.processId)
+                            : undefined
+                          const days = process
+                            ? processDelayDays(process, today)
+                            : null
+                          return days === null
+                            ? '—'
+                            : t('days', { count: days })
+                        },
                       },
-                    },
-                  ]}
-                />
-              ) : (
-                <EmptyLine>{t('none')}</EmptyLine>
-              ))}
-          </Card>}
+                    ]}
+                  />
+                ) : (
+                  <EmptyLine>{t('none')}</EmptyLine>
+                ))}
+            </Card>
+          )}
         </div>
       </div>
       <div className={styles.sections}>
-        {(['milestone', 'issue'] as const).filter((kind) => visible(kind === 'milestone' ? 'milestones' : 'issues')).map((kind) => (
-          <Card
-            key={kind}
-            title={t(kind === 'milestone' ? 'milestones' : 'issues')}
-            actions={
-              kind === 'issue' &&
-              session.data?.user &&
-              !session.data.user.roles.includes('guest') ? (
-                <Link to={`${base}/wbs?action=issue`}>{t('addIssue')}</Link>
-              ) : undefined
-            }
-          >
-            {kind === 'milestone' ? (
-              milestoneRows.length ? (
-                <DataTable
-                  tableId="summary-2"
-                  columns={columns}
-                  rows={milestoneRows}
-                  rowKey={(item) => item.id}
-                />
+        {(['milestone', 'issue'] as const)
+          .filter((kind) =>
+            visible(kind === 'milestone' ? 'milestones' : 'issues'),
+          )
+          .map((kind) => (
+            <Card
+              key={kind}
+              title={t(kind === 'milestone' ? 'milestones' : 'issues')}
+              actions={
+                kind === 'issue' &&
+                session.data?.user &&
+                !session.data.user.roles.includes('guest') ? (
+                  <Link to={`${base}/wbs?action=issue`}>{t('addIssue')}</Link>
+                ) : undefined
+              }
+            >
+              {kind === 'milestone' ? (
+                milestoneRows.length ? (
+                  <DataTable
+                    tableId="summary-2"
+                    columns={columns}
+                    rows={milestoneRows}
+                    rowKey={(item) => item.id}
+                  />
+                ) : (
+                  <EmptyLine>{t('noMilestones')}</EmptyLine>
+                )
+              ) : !issueRows.length ? (
+                <EmptyLine>{t('noIssues')}</EmptyLine>
               ) : (
-                <EmptyLine>{t('noMilestones')}</EmptyLine>
-              )
-            ) : !issueRows.length ? (
-              <EmptyLine>{t('noIssues')}</EmptyLine>
-            ) : (
-              <DataTable
-                tableId="summary-3"
-                rows={issueRows}
-                rowKey={(item) => item.id}
-                columns={[
-                  {
-                    key: 'name',
-                    label: t('name'),
-                    render: (item) => (
-                      <Link
-                        to={`${base}/wbs?selected=${encodeURIComponent(item.task.id)}&action=edit`}
-                      >
-                        {item.record?.title ||
-                          item.task.names[locale] ||
-                          item.task.names.ja}
-                      </Link>
-                    ),
-                  },
-                  {
-                    key: 'kind',
-                    label: t('category'),
-                    render: (item) =>
-                      item.record?.kind
-                        ? t(`issueKind.${item.record.kind}`)
-                        : t('issueKind.issue'),
-                  },
-                  {
-                    key: 'dueDate',
-                    label: t('dueDate'),
-                    render: (item) => {
-                      const date = item.record
-                        ? item.record.dueDate
-                        : item.task.endDate
-                      return date ? display.formatDate(date) : '—'
-                    },
-                  },
-                  {
-                    key: 'status',
-                    label: t('status'),
-                    render: (item) =>
-                      item.record ? (
-                        t(`issueStatus.${item.record.status}`)
-                      ) : (
-                        <StatusBadge status={item.task.status} />
+                <DataTable
+                  tableId="summary-3"
+                  rows={issueRows}
+                  rowKey={(item) => item.id}
+                  columns={[
+                    {
+                      key: 'name',
+                      label: t('name'),
+                      render: (item) => (
+                        <Link
+                          to={`${base}/wbs?selected=${encodeURIComponent(item.task.id)}&action=edit`}
+                        >
+                          {item.record?.title ||
+                            item.task.names[locale] ||
+                            item.task.names.ja}
+                        </Link>
                       ),
-                  },
-                  {
-                    key: 'response',
-                    label: t('response'),
-                    render: (item) => item.record?.response || '—',
-                  },
-                ]}
-              />
-            )}
-          </Card>
-        ))}
+                    },
+                    {
+                      key: 'kind',
+                      label: t('category'),
+                      render: (item) =>
+                        item.record?.kind
+                          ? t(`issueKind.${item.record.kind}`)
+                          : t('issueKind.issue'),
+                    },
+                    {
+                      key: 'dueDate',
+                      label: t('dueDate'),
+                      render: (item) => {
+                        const date = item.record
+                          ? item.record.dueDate
+                          : item.task.endDate
+                        return date ? display.formatDate(date) : '—'
+                      },
+                    },
+                    {
+                      key: 'status',
+                      label: t('status'),
+                      render: (item) =>
+                        item.record ? (
+                          t(`issueStatus.${item.record.status}`)
+                        ) : (
+                          <StatusBadge status={item.task.status} />
+                        ),
+                    },
+                    {
+                      key: 'response',
+                      label: t('response'),
+                      render: (item) => item.record?.response || '—',
+                    },
+                  ]}
+                />
+              )}
+            </Card>
+          ))}
       </div>
       <Dialog
         title={t('configure')}
@@ -675,14 +825,11 @@ export default function SummaryPage() {
                       JSON.stringify(configurationBase.summaryAlerts)
                         ? configuration.summaryAlerts
                         : latest.summaryAlerts,
-                    summaryLayout: Object.fromEntries(
-                      (['sections', 'orderFields', 'inquiryFields', 'processDepth'] as const).map((key) => [
-                        key,
-                        JSON.stringify((configuration.summaryLayout ?? defaultLayout)[key]) !== JSON.stringify((configurationBase.summaryLayout ?? defaultLayout)[key])
-                          ? (configuration.summaryLayout ?? defaultLayout)[key]
-                          : (latest.summaryLayout ?? defaultLayout)[key],
-                      ]),
-                    ) as NonNullable<Preferences['summaryLayout']>,
+                    summaryLayout: mergeLayout(
+                      configurationBase.summaryLayout ?? defaultLayout,
+                      configuration.summaryLayout ?? defaultLayout,
+                      latest.summaryLayout ?? defaultLayout,
+                    ),
                   }))
                   setConfiguration(null)
                 } catch {
@@ -702,26 +849,89 @@ export default function SummaryPage() {
                 <CheckboxField
                   key={section}
                   label={t('sectionVisible', { section: t(section) })}
-                  checked={(configuration.summaryLayout ?? defaultLayout).sections.includes(section)}
-                  onChange={(checked) => setConfiguration({
+                  checked={(
+                    configuration.summaryLayout ?? defaultLayout
+                  ).sections.includes(section)}
+                  onChange={(checked) =>
+                    setConfiguration({
+                      ...configuration,
+                      summaryLayout: {
+                        ...(configuration.summaryLayout ?? defaultLayout),
+                        sections: checked
+                          ? [
+                              ...(configuration.summaryLayout ?? defaultLayout)
+                                .sections,
+                              section,
+                            ]
+                          : (
+                              configuration.summaryLayout ?? defaultLayout
+                            ).sections.filter((value) => value !== section),
+                      },
+                    })
+                  }
+                />
+              ))}
+              <SelectField
+                native
+                label={t('processDepth')}
+                value={String(
+                  (configuration.summaryLayout ?? defaultLayout).processDepth,
+                )}
+                onChange={(value) =>
+                  setConfiguration({
                     ...configuration,
                     summaryLayout: {
                       ...(configuration.summaryLayout ?? defaultLayout),
-                      sections: checked
-                        ? [...(configuration.summaryLayout ?? defaultLayout).sections, section]
-                        : (configuration.summaryLayout ?? defaultLayout).sections.filter((value) => value !== section),
+                      processDepth: Number(value),
                     },
-                  })}
-                />
-              ))}
-              <SelectField native label={t('processDepth')} value={String((configuration.summaryLayout ?? defaultLayout).processDepth)} onChange={(value) => setConfiguration({ ...configuration, summaryLayout: { ...(configuration.summaryLayout ?? defaultLayout), processDepth: Number(value) } })} options={[1, 2, 3, 4, 5].map((value) => ({ value: String(value), label: t('depthLevel', { count: value }) })).concat([{ value: '10000', label: t('allLevels') }])} />
+                  })
+                }
+                options={Array.from(
+                  {
+                    length: Math.max(
+                      maxDepth,
+                      (configuration.summaryLayout ?? defaultLayout)
+                        .processDepth,
+                    ),
+                  },
+                  (_, index) => ({
+                    value: String(index + 1),
+                    label: t('depthLevel', { count: index + 1 }),
+                  }),
+                ).concat([{ value: '0', label: t('allLevels') }])}
+              />
             </Card>
             {(['orderInfo', 'inquiryInfo'] as const).map((section) => {
-              const key = section === 'orderInfo' ? 'orderFields' : 'inquiryFields'
-              const selected = (configuration.summaryLayout ?? defaultLayout)[key]
-              return <Card key={section} title={t(section)}>
-                {fieldOptions.map((field) => <CheckboxField key={field.id} label={t('fieldChoice', { section: t(section), field: field.names[locale] || field.names.ja })} checked={selected.includes(field.id)} onChange={(checked) => setConfiguration({ ...configuration, summaryLayout: { ...(configuration.summaryLayout ?? defaultLayout), [key]: checked ? [...selected, field.id] : selected.filter((value) => value !== field.id) } })} />)}
-              </Card>
+              const key =
+                section === 'orderInfo' ? 'orderFields' : 'inquiryFields'
+              const selected = (configuration.summaryLayout ?? defaultLayout)[
+                key
+              ]
+              return (
+                <Card key={section} title={t(section)}>
+                  {fieldOptions.map((field) => (
+                    <CheckboxField
+                      key={field.id}
+                      label={t('fieldChoice', {
+                        section: t(section),
+                        field: field.names[locale] || field.names.ja,
+                      })}
+                      checked={selected.includes(field.id)}
+                      onChange={(checked) =>
+                        setConfiguration({
+                          ...configuration,
+                          summaryLayout: {
+                            ...(configuration.summaryLayout ?? defaultLayout),
+                            [key]: checked
+                              ? [...selected, field.id]
+                              : selected.filter((value) => value !== field.id),
+                          },
+                        })
+                      }
+                    />
+                  ))}
+                </Card>
+              )
             })}
             <Card title={t('indicators')}>
               {metricOptions.map((metric) => (
