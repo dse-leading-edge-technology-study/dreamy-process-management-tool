@@ -38,6 +38,16 @@ const processes = [
 ] as Process[]
 
 describe('cross-project process filtering', () => {
+  it('uses the edited typeCode rather than a stale typeId', () => {
+    const changed = { ...processes[0], typeId: 'OTHER', typeCode: 'WORK' }
+    expect(filterCrossProcesses([changed], projects, 'WORK', '', '', '')).toEqual(
+      [changed],
+    )
+    expect(filterCrossProcesses([changed], projects, 'OTHER', '', '', '')).toEqual(
+      [],
+    )
+  })
+
   it('requires a type and excludes other types and inaccessible projects', () => {
     expect(filterCrossProcesses(processes, projects, '', '', '', '')).toEqual(
       [],

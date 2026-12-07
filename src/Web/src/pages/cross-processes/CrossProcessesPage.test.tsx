@@ -166,3 +166,38 @@ it('does not show a progress fill when aggregate progress is unset', async () =>
   })
   expect(bar.parentElement?.querySelector('[aria-hidden="true"]')).toBeNull()
 })
+
+it('uses the current type color unless a process has its own color', async () => {
+  const project = await api.get('projects', 'project-1')
+  const first = await api.get('processes', 'process-1-1')
+  const second = await api.get('processes', 'process-1-2')
+  await api.update('processes', first.id, {
+    version: first.version,
+    barColor: null,
+    defaultBarColor: '#111111',
+  })
+  await api.update('processes', second.id, {
+    version: second.version,
+    barColor: '#123456',
+  })
+  const metadata = await api.getProcessMetadata(project.id)
+  vi.spyOn(api, 'getProcessMetadata').mockResolvedValue({
+    ...metadata,
+    processTypes: metadata.processTypes.map((type) =>
+      type.id === 'WORK' ? { ...type, color: '#abcdef' } : type,
+    ),
+  })
+  setup()
+  await screen.findByRole('option', { name: '作業' })
+  await userEvent.selectOptions(screen.getByLabelText('工程種別'), 'WORK')
+  const gantt = await screen.findByRole('region', { name: 'ガント' })
+  for (const [process, color] of [
+    [first, '#abcdef'],
+    [second, '#123456'],
+  ] as const) {
+    const bar = await within(gantt).findByRole('button', {
+      name: `${project.names.ja} / ${process.names.ja}: ${process.startDate} – ${process.endDate}`,
+    })
+    expect(bar.parentElement?.style.getPropertyValue('--bar-color')).toBe(color)
+  }
+})
