@@ -415,9 +415,7 @@ it('does not close a trial dialog opened while an older latest-version request i
     within(requestDialog).getByRole('button', { name: 'Check latest version' }),
   )
   await waitFor(() => expect(api.get).toHaveBeenCalled())
-  fireEvent.click(
-    within(requestDialog).getByRole('button', { name: 'Cancel' }),
-  )
+  fireEvent.click(within(requestDialog).getByRole('button', { name: 'Cancel' }))
   fireEvent.click(screen.getByRole('button', { name: 'Trial' }))
   expect(screen.getByRole('dialog', { name: 'Trial' })).toBeVisible()
 
