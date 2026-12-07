@@ -14,7 +14,9 @@ export function ApiFeedback({
   const { t } = useTranslation('processDetail')
   if (!error) return null
   const problem = error instanceof ApiError ? error.problem : undefined
-  const stale = problem?.status === 412 || problem?.status === 409
+  const stale =
+    problem?.status === 412 ||
+    (problem?.status === 409 && problem.code === 'stale-change-set')
   const unknown = problem?.code === 'result-unknown'
   return (
     <ErrorState
@@ -33,17 +35,22 @@ export function ApiFeedback({
           {problem && !stale && (
             <>
               <br />
-              <code>
-                {problem.code} · {problem.correlationId}
-              </code>
+              {problem.status === 409 ? (
+                t(`errorCodes.${problem.code}`, { defaultValue: t('error') })
+              ) : (
+                <code>
+                  {problem.code} · {problem.correlationId}
+                </code>
+              )}
               {problem.errors && (
-                <ul>
+                <>
                   {Object.entries(problem.errors).map(([field, errors]) => (
-                    <li key={field}>
+                    <span key={field}>
+                      <br />
                       {field}: {errors.join(', ')}
-                    </li>
+                    </span>
                   ))}
-                </ul>
+                </>
               )}
             </>
           )}

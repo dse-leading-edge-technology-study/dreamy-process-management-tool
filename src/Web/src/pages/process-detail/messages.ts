@@ -88,6 +88,18 @@ export const processDetail = {
     edited: '編集中の値',
     deleted: '削除済み',
     saveFailed: '入力値を保持しています。',
+    errorCodes: {
+      'duplicate-id':
+        '同じ ID の項目がすでにあります。別の ID を指定してください。',
+      'invalid-transition':
+        '現在の状態では操作できません。最新の状態を確認してください。',
+      'expired-preview':
+        'プレビューの期限が切れました。もう一度プレビューしてください。',
+      'draft-approval-pending':
+        '承認待ちの計画案があります。承認状況を確認してください。',
+      'draft-already-promoted':
+        'この計画案はすでに反映されています。最新の状態を確認してください。',
+    },
     deleteTitle: '工程を削除しますか？',
     dangerZone: '危険な操作',
     recoveryNote:
@@ -245,6 +257,17 @@ export const processDetail = {
     edited: 'Edited',
     deleted: 'Deleted',
     saveFailed: 'Your inputs have been retained.',
+    errorCodes: {
+      'duplicate-id':
+        'An item with this ID already exists. Enter a different ID.',
+      'invalid-transition':
+        'This operation is not available in the current state. Check the latest state.',
+      'expired-preview': 'The preview has expired. Run the preview again.',
+      'draft-approval-pending':
+        'A plan is awaiting approval. Check its approval status.',
+      'draft-already-promoted':
+        'This plan has already been applied. Check the latest state.',
+    },
     deleteTitle: 'Delete this process?',
     dangerZone: 'Danger zone',
     recoveryNote:
