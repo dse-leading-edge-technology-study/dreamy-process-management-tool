@@ -11,7 +11,7 @@ const namespaces = [
   ['signIn', 'サインイン', 'Sign in'],
   ['wbs', 'WBS・簡易計画', 'WBS & simple planning'],
   ['generation', '工程生成', 'Process generation'],
-  ['capacity', '資源負荷', 'Resource capacity'],
+  ['capacity', '負荷', 'Capacity'],
   ['processes', '工程一覧・ガント', 'Processes & Gantt'],
   ['processDetail', '工程詳細', 'Process details'],
   ['admin', 'マスタ・権限管理', 'Master data and permissions'],

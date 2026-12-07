@@ -29,12 +29,39 @@ describe('capacity projection', () => {
     expect(
       combineProjectCapacity([[row], [{ ...row, demand: null }]])[0].demand,
     ).toBeNull()
+    expect(() =>
+      combineProjectCapacity([[row], [{ ...row, capacity: 7 }]]),
+    ).toThrow('Inconsistent capacity for shared resource')
   })
   it('rolls up a hierarchy without combining units or losing direct assignments', () => {
     const rows = [
-      { resourceId: 'group', date: '2026-11-23', capacity: 2, demand: 1, remaining: 1, unit: 'h', processIds: ['a'] },
-      { resourceId: 'person', date: '2026-11-23', capacity: 8, demand: 10, remaining: -2, unit: 'h', processIds: ['b'] },
-      { resourceId: 'machine', date: '2026-11-23', capacity: 1, demand: 2, remaining: -1, unit: 'machine', processIds: ['c'] },
+      {
+        resourceId: 'group',
+        date: '2026-11-23',
+        capacity: 2,
+        demand: 1,
+        remaining: 1,
+        unit: 'h',
+        processIds: ['a'],
+      },
+      {
+        resourceId: 'person',
+        date: '2026-11-23',
+        capacity: 8,
+        demand: 10,
+        remaining: -2,
+        unit: 'h',
+        processIds: ['b'],
+      },
+      {
+        resourceId: 'machine',
+        date: '2026-11-23',
+        capacity: 1,
+        demand: 2,
+        remaining: -1,
+        unit: 'machine',
+        processIds: ['c'],
+      },
     ]
     const resources = [
       { id: 'group', parentId: null },
@@ -42,12 +69,22 @@ describe('capacity projection', () => {
       { id: 'machine', parentId: 'group' },
     ]
     expect(rollupResourceCapacity(rows, resources)).toContainEqual({
-      resourceId: 'group', date: '2026-11-23', capacity: 10, demand: 11,
-      remaining: -1, unit: 'h', processIds: ['a', 'b'],
+      resourceId: 'group',
+      date: '2026-11-23',
+      capacity: 10,
+      demand: 11,
+      remaining: -1,
+      unit: 'h',
+      processIds: ['a', 'b'],
     })
     expect(rollupResourceCapacity(rows, resources)).toContainEqual({
-      resourceId: 'group', date: '2026-11-23', capacity: 1, demand: 2,
-      remaining: -1, unit: 'machine', processIds: ['c'],
+      resourceId: 'group',
+      date: '2026-11-23',
+      capacity: 1,
+      demand: 2,
+      remaining: -1,
+      unit: 'machine',
+      processIds: ['c'],
     })
   })
   it.each([

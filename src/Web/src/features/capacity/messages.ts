@@ -1,8 +1,8 @@
 export const namespace = 'capacity'
 export const ja = {
   title: '負荷',
-  project: '案件',
-  allProjects: '全案件',
+  project: '{{project}}',
+  allProjects: '全{{project}}',
   chartType: 'グラフ形式',
   effortChart: '計画工数と有効工数',
   ratioChart: '負荷率',
@@ -53,8 +53,8 @@ export const ja = {
 }
 export const en = {
   title: 'Capacity',
-  project: 'Project',
-  allProjects: 'All projects',
+  project: '{{Project}}',
+  allProjects: 'All {{projects}}',
   chartType: 'Chart type',
   effortChart: 'Planned effort and capacity',
   ratioChart: 'Load ratio',

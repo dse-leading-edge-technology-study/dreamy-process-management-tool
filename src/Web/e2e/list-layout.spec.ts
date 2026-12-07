@@ -582,8 +582,8 @@ test.describe('capacity at 1440x749', () => {
   test('keeps the page fixed with the legend beside the conditions', async ({
     page,
   }) => {
-    await page.goto('/projects/project-1/capacity')
-    const timeline = page.getByRole('region', { name: '資源負荷' })
+    await page.goto('/capacity?projectId=project-1')
+    const timeline = page.getByRole('region', { name: '負荷' })
     await expect(timeline.getByText('作業班 1', { exact: true })).toBeVisible()
     const metrics = await page.evaluate(() => {
       const main = document.querySelector('main')!
@@ -707,7 +707,7 @@ const filterRoutes = [
   '/admin/integrations',
   '/projects/project-1/processes',
   '/projects/project-1/wbs',
-  '/projects/project-1/capacity',
+  '/capacity',
 ]
 for (const [width, height, maxRows] of [
   [1440, 749, 1],
@@ -849,10 +849,7 @@ test.describe('tablet 1024x768', () => {
     })
   }
 
-  for (const route of [
-    '/projects/project-1/capacity',
-    '/projects/project-1/wbs',
-  ]) {
+  for (const route of ['/projects/project-1/wbs']) {
     test(`${route} keeps the page fixed and the project header on one row`, async ({
       page,
     }) => {

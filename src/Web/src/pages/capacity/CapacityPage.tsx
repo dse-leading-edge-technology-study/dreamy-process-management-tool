@@ -2,12 +2,8 @@ import { useEffect, useId, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import { RefreshCw } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
-import { useNavigate } from 'react-router-dom'
-import {
-  useApi,
-  useCollectionPages,
-  type Resource,
-} from '../../shared/api'
+import { useNavigate, useSearchParams } from 'react-router-dom'
+import { useApi, useCollectionPages, type Resource } from '../../shared/api'
 import { useTranslation } from '../../shared/i18n'
 import { useDisplayPreferences } from '../../shared/hooks'
 import { addDays, toDateOnly } from '../../shared/lib/dateOnly'
@@ -80,8 +76,16 @@ export default function CapacityPage() {
   const { t, i18n } = useTranslation('capacity')
   const [scale, setScale] = useState<'day' | 'week' | 'month'>('day')
   const [editedPeriod, setEditedPeriod] = useState<Period | null>(null)
-  const [resourceId, setResourceId] = useState('')
-  const [projectId, setProjectId] = useState('')
+  const [searchParams, setSearchParams] = useSearchParams()
+  const resourceId = searchParams.get('selected') ?? ''
+  const projectId = searchParams.get('projectId') ?? ''
+  const setFilter = (key: string, value: string) => {
+    const next = new URLSearchParams(searchParams)
+    if (value) next.set(key, value)
+    else next.delete(key)
+    setContribution(null)
+    setSearchParams(next)
+  }
   const [chartType, setChartType] = useState<'effort' | 'ratio'>('effort')
   const [expanded, setExpanded] = useState<string[]>([])
   const [contribution, setContribution] = useState<Contribution | null>(null)
@@ -147,7 +151,10 @@ export default function CapacityPage() {
   const processes = useCollectionPages('processes')
   const display = useDisplayPreferences()
   const today = toDateOnly(new Date(), display.timeZone)
-  const period = editedPeriod ?? { startDate: today, endDate: addDays(today, 27) }
+  const period = editedPeriod ?? {
+    startDate: today,
+    endDate: addDays(today, 27),
+  }
   const { startDate, endDate } = period
   const completePeriod = Boolean(startDate && endDate)
   const invalidDates = completePeriod && endDate < startDate
@@ -156,11 +163,21 @@ export default function CapacityPage() {
     (project) => !projectId || project.id === projectId,
   )
   const query = useQuery({
-    queryKey: ['workspace', 'capacity', 'cross-project', selectedProjects.map((project) => project.id), period],
+    queryKey: [
+      'workspace',
+      'capacity',
+      'cross-project',
+      selectedProjects.map((project) => project.id),
+      period,
+    ],
     queryFn: async ({ signal }) => {
-      const results = await Promise.all(selectedProjects.map((project) => api.getCapacity(project.id, period, signal)))
+      const results = await Promise.all(
+        selectedProjects.map((project) =>
+          api.getCapacity(project.id, period, signal),
+        ),
+      )
       return {
-        items: rollupResourceCapacity(combineProjectCapacity(results.map((result) => result.items)), resources.data ?? []),
+        items: combineProjectCapacity(results.map((result) => result.items)),
         policy: results[0]?.policy,
         calculatedAt: results.map((result) => result.calculatedAt).sort()[0],
       }
@@ -171,7 +188,7 @@ export default function CapacityPage() {
   const scope = resourceId ? resourceScope(activeResources, resourceId) : null
   const weekStartsOn = query.data?.policy?.weekStartsOn ?? display.weekStartsOn
   const rows = groupCapacity(
-    (query.data?.items ?? []).filter(
+    rollupResourceCapacity(query.data?.items ?? [], activeResources).filter(
       (row) => !scope || scope.has(row.resourceId),
     ),
     scale,
@@ -195,7 +212,7 @@ export default function CapacityPage() {
   const visibleIds = new Set(cellsByResource.keys())
   for (const id of cellsByResource.keys()) {
     let parent = resourcesById.get(id)?.parentId
-    while (parent && !visibleIds.has(parent)) {
+    while (parent && (!scope || scope.has(parent)) && !visibleIds.has(parent)) {
       visibleIds.add(parent)
       parent = resourcesById.get(parent)?.parentId
     }
@@ -204,7 +221,7 @@ export default function CapacityPage() {
   for (const resource of activeResources) {
     if (!visibleIds.has(resource.id)) continue
     const parent =
-      resource.parentId && resourcesById.has(resource.parentId)
+      resource.parentId && visibleIds.has(resource.parentId)
         ? resource.parentId
         : null
     const children = childrenByParent.get(parent)
@@ -264,8 +281,7 @@ export default function CapacityPage() {
               label={t('project')}
               value={projectId || 'all'}
               onChange={(value) => {
-                setContribution(null)
-                setProjectId(value === 'all' ? '' : value)
+                setFilter('projectId', value === 'all' ? '' : value)
               }}
               options={[
                 { value: 'all', label: t('allProjects') },
@@ -278,7 +294,9 @@ export default function CapacityPage() {
             <SelectField
               label={t('resource')}
               value={resourceId || 'all'}
-              onChange={(value) => setResourceId(value === 'all' ? '' : value)}
+              onChange={(value) =>
+                setFilter('selected', value === 'all' ? '' : value)
+              }
               options={[
                 { value: 'all', label: t('all') },
                 ...activeResources.map((resource) => ({
@@ -364,7 +382,9 @@ export default function CapacityPage() {
         (projects.isPending ||
           resources.isPending ||
           (canLoad && query.isPending)) && <p role="status">{t('loading')}</p>}
-      {(projects.isError || resources.isError || (canLoad && query.isError)) && (
+      {(projects.isError ||
+        resources.isError ||
+        (canLoad && query.isError)) && (
         <ErrorState
           onRetry={() => {
             if (projects.isError) void projects.refetch()
@@ -376,9 +396,17 @@ export default function CapacityPage() {
       {canLoad && query.data && resources.isSuccess && (
         <Card className={styles.timelineCard}>
           <CapacityChart
-            rows={rows.filter((row) => row.resourceId === (resourceId || timelineRows[0]?.id))}
+            rows={rows.filter(
+              (row) => row.resourceId === (resourceId || timelineRows[0]?.id),
+            )}
             type={chartType}
             label={t(chartType === 'ratio' ? 'ratioChart' : 'effortChart')}
+            resourceLabel={(() => {
+              const resource = resourcesById.get(
+                resourceId || timelineRows[0]?.id || '',
+              )
+              return resource ? localeName(resource) : ''
+            })()}
             demandLabel={t('demand')}
             capacityLabel={t('capacity')}
           />
@@ -640,14 +668,18 @@ export default function CapacityPage() {
               )}
               rowKey={(process) => process.id}
               onRowClick={(process) =>
-                navigate(`/projects/${encodeURIComponent(process.projectId)}/processes/${encodeURIComponent(process.id)}`)
+                navigate(
+                  `/projects/${encodeURIComponent(process.projectId)}/processes/${encodeURIComponent(process.id)}`,
+                )
               }
               columns={[
                 {
                   key: 'projectId',
                   label: t('project'),
                   render: (process) => {
-                    const project = projects.data?.find((item) => item.id === process.projectId)
+                    const project = projects.data?.find(
+                      (item) => item.id === process.projectId,
+                    )
                     return project ? localeName(project) : process.projectId
                   },
                 },

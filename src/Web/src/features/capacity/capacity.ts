@@ -73,7 +73,9 @@ export function rollupResourceCapacity(
   rows: readonly CapacityRow[],
   resources: readonly { id: string; parentId: string | null }[],
 ): CapacityRow[] {
-  const parents = new Map(resources.map((resource) => [resource.id, resource.parentId]))
+  const parents = new Map(
+    resources.map((resource) => [resource.id, resource.parentId]),
+  )
   const result = new Map<string, CapacityRow>()
   for (const row of rows) {
     const visited = new Set<string>()
@@ -83,7 +85,11 @@ export function rollupResourceCapacity(
       const key = JSON.stringify([id, row.date, row.unit])
       const prior = result.get(key)
       if (!prior) {
-        result.set(key, { ...row, resourceId: id, processIds: [...row.processIds] })
+        result.set(key, {
+          ...row,
+          resourceId: id,
+          processIds: [...row.processIds],
+        })
       } else {
         const capacity = addNullable(prior.capacity, row.capacity)
         const demand = addNullable(prior.demand, row.demand)
@@ -91,7 +97,8 @@ export function rollupResourceCapacity(
           ...prior,
           capacity,
           demand,
-          remaining: capacity === null || demand === null ? null : capacity - demand,
+          remaining:
+            capacity === null || demand === null ? null : capacity - demand,
           processIds: [...new Set([...prior.processIds, ...row.processIds])],
         })
       }

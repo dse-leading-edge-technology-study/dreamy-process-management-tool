@@ -1,11 +1,19 @@
 import { expect, test } from '@playwright/test'
 
+async function openCapacity(
+  page: import('@playwright/test').Page,
+  project: string,
+) {
+  await page.goto(`/capacity?projectId=${project}`)
+  await page.getByLabel('開始日').fill('2026-10-05')
+  await page.getByLabel('完了日').fill('2026-12-01')
+}
+
 test('opens the contributing processes from the capacity timeline', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 700 })
-  await page.goto('/projects/project-2/capacity')
-  await expect(page.getByLabel('開始日')).toHaveValue('2026-11-16')
+  await openCapacity(page, 'project-2')
   const cell = page.getByRole('button', {
     name: /作業班 2.*2026-11-16.*能力なし/,
   })
@@ -23,8 +31,8 @@ test('scrolls to dates outside the initial viewport with the resource label visi
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 700 })
-  await page.goto('/projects/project-1/capacity')
-  const timeline = page.getByRole('region', { name: '資源負荷' })
+  await openCapacity(page, 'project-1')
+  const timeline = page.getByRole('region', { name: '負荷' })
   await expect(timeline.getByText('作業班 1', { exact: true })).toBeVisible()
   const result = timeline.getByRole('button', {
     name: /作業班 1.*2026-11-16.*100%.*高負荷/,
@@ -41,8 +49,8 @@ test('shows whole load ratios in day cells with details on hover', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 700 })
-  await page.goto('/projects/project-1/capacity')
-  const timeline = page.getByRole('region', { name: '資源負荷' })
+  await openCapacity(page, 'project-1')
+  const timeline = page.getByRole('region', { name: '負荷' })
   await expect(page.getByText('マスの数値は負荷率（%）')).toBeVisible()
   const cell = timeline.getByRole('button', {
     name: /作業班 1.*2026-11-16.*100%.*高負荷/,
@@ -86,8 +94,8 @@ test('keeps the tooltip while keyboard focus scrolls the timeline', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 700 })
-  await page.goto('/projects/project-1/capacity')
-  const timeline = page.getByRole('region', { name: '資源負荷' })
+  await openCapacity(page, 'project-1')
+  const timeline = page.getByRole('region', { name: '負荷' })
   const cells = timeline.locator('button[data-load]')
   await expect(cells.first()).toBeVisible()
   const name = await cells.evaluateAll((elements) => {

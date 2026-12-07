@@ -86,7 +86,7 @@ export function activityDestination(activity: Activity): string {
     case 'versions':
       return `${project}/versions?selected=${entity}`
     case 'resources':
-      return `${project}/capacity?selected=${entity}`
+      return `/capacity?projectId=${encodeURIComponent(activity.projectId)}&selected=${entity}`
     case 'alerts':
       return `/alerts?projectId=${encodeURIComponent(activity.projectId)}&selected=${entity}`
     case 'changes':
