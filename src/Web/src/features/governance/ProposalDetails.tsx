@@ -18,7 +18,16 @@ export function ProposalDetails({ proposal }: { proposal: Change }) {
   const rows = flattenDiffs(proposal.diffs, locale)
   const processes = useProcessOptions(
     'processes',
-    { projectId: proposal.projectId, includeDeleted: true },
+    {
+      projectId: proposal.projectId,
+      includeDeleted: true,
+      conjunction: 'or',
+      conditions: proposal.exclusions.map(({ entityId }) => ({
+        field: 'id',
+        operator: 'eq',
+        value: entityId,
+      })),
+    },
     proposal.exclusions.length > 0,
   )
   const names = new Map([
