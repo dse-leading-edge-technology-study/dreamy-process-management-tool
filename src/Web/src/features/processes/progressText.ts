@@ -10,13 +10,13 @@ export function formatProgressNumber(
   display: ProgressDisplay,
 ): string {
   const digits = display.preferences?.progressFractionDigits ?? 1
-  return display.formatNumber(value, {
+  const truncate = display.preferences?.progressRounding === 'truncate'
+  // Keep eight guard digits beyond the displayed precision to absorb calculation noise.
+  const displayValue = truncate ? Number(value.toFixed(digits + 8)) : value
+  return display.formatNumber(displayValue, {
     minimumFractionDigits: digits,
     maximumFractionDigits: digits,
-    roundingMode:
-      display.preferences?.progressRounding === 'truncate'
-        ? 'trunc'
-        : 'halfExpand',
+    roundingMode: truncate ? 'trunc' : 'halfExpand',
   })
 }
 
