@@ -41,8 +41,7 @@ function PreferencesForm({ preferences }: { preferences: Preferences }) {
     'density',
     'weekStartsOn',
   ].some(
-    (key) =>
-      draft[key as keyof Preferences] !== base[key as keyof Preferences],
+    (key) => draft[key as keyof Preferences] !== base[key as keyof Preferences],
   )
   const change = <K extends keyof Preferences>(
     key: K,

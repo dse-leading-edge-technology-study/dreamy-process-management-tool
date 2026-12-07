@@ -100,7 +100,9 @@ it('shows a readable conflict without internal details when saving a view fails'
   await i18n.changeLanguage('en')
   const conflict = problem(412, 'version-conflict')
   vi.spyOn(api, 'savePreferences').mockRejectedValue(conflict)
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
   render(
     <QueryClientProvider client={client}>
       <ApiProvider api={api}>
@@ -122,11 +124,17 @@ it('shows a readable conflict without internal details when saving a view fails'
       </ApiProvider>
     </QueryClientProvider>,
   )
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Save view' })).toBeEnabled())
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'Save view' })).toBeEnabled(),
+  )
   await userEvent.type(screen.getByLabelText('View name'), 'My view')
   await userEvent.click(screen.getByRole('button', { name: 'Save view' }))
-  expect(await screen.findByText(/preferences were changed elsewhere/i)).toBeVisible()
+  expect(
+    await screen.findByText(/preferences were changed elsewhere/i),
+  ).toBeVisible()
   expect(screen.queryByText(/version-conflict/)).not.toBeInTheDocument()
-  expect(screen.queryByText(conflict.problem.correlationId)).not.toBeInTheDocument()
+  expect(
+    screen.queryByText(conflict.problem.correlationId),
+  ).not.toBeInTheDocument()
   expect(screen.getByLabelText('View name')).toHaveValue('My view')
 })

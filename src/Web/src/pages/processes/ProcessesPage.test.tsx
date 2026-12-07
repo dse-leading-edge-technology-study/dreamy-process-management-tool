@@ -881,7 +881,9 @@ describe('integrated process workspace', () => {
   })
 
   it('restores saved columns after a failed save and applies the selection on retry', async () => {
-    vi.spyOn(api, 'savePreferences').mockRejectedValueOnce(problem(500, 'error'))
+    vi.spyOn(api, 'savePreferences').mockRejectedValueOnce(
+      problem(500, 'error'),
+    )
     setup()
     const user = userEvent.setup()
     await screen.findByRole('columnheader', { name: 'Progress' })
@@ -891,7 +893,9 @@ describe('integrated process workspace', () => {
     await user.click(progress)
     await screen.findByText('Unable to save')
     await waitFor(() =>
-      expect(screen.getByRole('columnheader', { name: 'Progress' })).toBeVisible(),
+      expect(
+        screen.getByRole('columnheader', { name: 'Progress' }),
+      ).toBeVisible(),
     )
     await user.click(screen.getByRole('button', { name: 'Retry' }))
     await waitFor(() =>

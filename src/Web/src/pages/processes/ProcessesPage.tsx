@@ -1876,8 +1876,16 @@ export default function ProcessesPage() {
           )}
         </div>
       )}
-      <ApiFeedback preference error={timelineQueue.error} onRetry={timelineQueue.retry} />
-      <ApiFeedback preference error={columnQueue.error} onRetry={columnQueue.retry} />
+      <ApiFeedback
+        preference
+        error={timelineQueue.error}
+        onRetry={timelineQueue.retry}
+      />
+      <ApiFeedback
+        preference
+        error={columnQueue.error}
+        onRetry={columnQueue.retry}
+      />
       {state.drawerOpen && (
         <SearchDrawer
           filters={{ ...state.filters, baselineId: baselineId || undefined }}
@@ -1965,7 +1973,11 @@ export default function ProcessesPage() {
               )}
             </div>
           ))}
-          <ApiFeedback preference error={columnQueue.error} onRetry={columnQueue.retry} />
+          <ApiFeedback
+            preference
+            error={columnQueue.error}
+            onRetry={columnQueue.retry}
+          />
         </Dialog>
       )}
       {contextProcess && (

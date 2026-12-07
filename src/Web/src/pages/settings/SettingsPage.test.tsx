@@ -39,7 +39,10 @@ describe('settings persistence', () => {
         </ApiProvider>
       </QueryClientProvider>,
     )
-    await userEvent.selectOptions(await screen.findByLabelText('表示密度'), 'standard')
+    await userEvent.selectOptions(
+      await screen.findByLabelText('表示密度'),
+      'standard',
+    )
     const latest = await api.getPreferences()
     await api.savePreferences({ ...latest, theme: 'dark' })
     await userEvent.click(screen.getByRole('button', { name: '保存' }))
