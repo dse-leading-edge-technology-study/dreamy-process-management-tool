@@ -2,12 +2,54 @@ import { describe, expect, it } from 'vitest'
 import {
   capacityCellLabel,
   capacityStatus,
+  combineProjectCapacity,
   groupCapacity,
   initialCapacityPeriod,
+  rollupResourceCapacity,
   resourceScope,
 } from './capacity'
 
 describe('capacity projection', () => {
+  it('combines demand from projects without counting shared capacity twice', () => {
+    const row = {
+      resourceId: 'person',
+      date: '2026-11-23',
+      capacity: 8,
+      demand: 5,
+      remaining: 3,
+      unit: 'h',
+      processIds: ['p1'],
+    }
+    expect(
+      combineProjectCapacity([
+        [row],
+        [{ ...row, demand: 6, remaining: 2, processIds: ['p2'] }],
+      ]),
+    ).toEqual([{ ...row, demand: 11, remaining: -3, processIds: ['p1', 'p2'] }])
+    expect(
+      combineProjectCapacity([[row], [{ ...row, demand: null }]])[0].demand,
+    ).toBeNull()
+  })
+  it('rolls up a hierarchy without combining units or losing direct assignments', () => {
+    const rows = [
+      { resourceId: 'group', date: '2026-11-23', capacity: 2, demand: 1, remaining: 1, unit: 'h', processIds: ['a'] },
+      { resourceId: 'person', date: '2026-11-23', capacity: 8, demand: 10, remaining: -2, unit: 'h', processIds: ['b'] },
+      { resourceId: 'machine', date: '2026-11-23', capacity: 1, demand: 2, remaining: -1, unit: 'machine', processIds: ['c'] },
+    ]
+    const resources = [
+      { id: 'group', parentId: null },
+      { id: 'person', parentId: 'group' },
+      { id: 'machine', parentId: 'group' },
+    ]
+    expect(rollupResourceCapacity(rows, resources)).toContainEqual({
+      resourceId: 'group', date: '2026-11-23', capacity: 10, demand: 11,
+      remaining: -1, unit: 'h', processIds: ['a', 'b'],
+    })
+    expect(rollupResourceCapacity(rows, resources)).toContainEqual({
+      resourceId: 'group', date: '2026-11-23', capacity: 1, demand: 2,
+      remaining: -1, unit: 'machine', processIds: ['c'],
+    })
+  })
   it.each([
     [0, '0'],
     [-0.4, '0'],
