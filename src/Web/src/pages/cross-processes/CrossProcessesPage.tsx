@@ -363,6 +363,14 @@ export default function CrossProcessesPage() {
               locale={display.locale}
               dateFormat={display.dateFormat}
               weekStartsOn={display.weekStartsOn}
+              milestones={rows
+                .filter((row) => row.milestone && row.endDate)
+                .map((row) => ({
+                  id: row.id,
+                  rowId: row.id,
+                  date: row.endDate,
+                  label: row.names[locale] || row.names.ja,
+                }))}
               onRowClick={(row) => {
                 const process = rows.find((item) => item.id === row.id)
                 if (process) navigate(detailPath(process))
