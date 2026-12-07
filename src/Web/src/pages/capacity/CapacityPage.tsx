@@ -230,7 +230,7 @@ export default function CapacityPage() {
   })
   const refreshCapacity = async () => {
     const updatedProjects = await projects.refetch()
-    if (updatedProjects.isError || !completePeriod || invalidDates) return
+    if (!updatedProjects.isSuccess || !completePeriod || invalidDates) return
     const projectIds = updatedProjects.data
       .filter((project) => !projectId || project.id === projectId)
       .map((project) => project.id)

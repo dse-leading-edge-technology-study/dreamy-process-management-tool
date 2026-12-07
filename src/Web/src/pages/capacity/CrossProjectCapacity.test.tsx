@@ -156,6 +156,7 @@ it('refreshes the project list before retrying or refreshing the capacity aggreg
   let failCapacity = true
   let failProjects = false
   let demand = 5
+  let projectGate: Promise<void> | undefined
   const api = {
     getSession: vi.fn().mockResolvedValue({
       authenticated: true,
@@ -165,6 +166,7 @@ it('refreshes the project list before retrying or refreshing the capacity aggreg
     list: vi.fn(async (kind: string) => {
       if (kind === 'projects') {
         if (failProjects) throw new Error('projects unavailable')
+        await projectGate
         return {
           items: projectIds.map((id) => ({
             id,
@@ -247,4 +249,43 @@ it('refreshes the project list before retrying or refreshing the capacity aggreg
   await waitFor(() =>
     expect(screen.getByRole('button', { name: /資源.*25%/ })).toBeVisible(),
   )
+
+  projectIds = ['a', 'b']
+  let releaseProjects!: () => void
+  projectGate = new Promise((resolve) => {
+    releaseProjects = resolve
+  })
+  const projectCalls = vi
+    .mocked(api.list)
+    .mock.calls.filter(([kind]) => kind === 'projects').length
+  const capacityCalls = vi.mocked(api.getCapacity).mock.calls.length
+  await user.click(screen.getByRole('button', { name: '最新の情報に更新' }))
+  await waitFor(() =>
+    expect(
+      vi.mocked(api.list).mock.calls.filter(([kind]) => kind === 'projects'),
+    ).toHaveLength(projectCalls + 1),
+  )
+  expect(vi.mocked(api.getCapacity)).toHaveBeenCalledTimes(capacityCalls)
+  projectGate = undefined
+  releaseProjects()
+  expect(
+    await screen.findByRole('button', { name: /資源.*100%/ }),
+  ).toBeVisible()
+
+  await user.click(screen.getByRole('button', { name: /案件/ }))
+  await user.click(await screen.findByRole('option', { name: 'a' }))
+  await screen.findByRole('button', { name: /資源.*25%/ })
+  const filteredCalls = vi.mocked(api.getCapacity).mock.calls.length
+  await user.click(screen.getByRole('button', { name: '最新の情報に更新' }))
+  await waitFor(() =>
+    expect(vi.mocked(api.getCapacity).mock.calls.length).toBeGreaterThan(
+      filteredCalls,
+    ),
+  )
+  expect(
+    vi
+      .mocked(api.getCapacity)
+      .mock.calls.slice(filteredCalls)
+      .map(([id]) => id),
+  ).toEqual(['a'])
 })
