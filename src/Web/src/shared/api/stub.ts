@@ -161,6 +161,7 @@ class PersistentWorkspaceApi implements StubApi {
   private scenario: StubScenario
   private discoveredProjectIds = syntheticUser.projectIds
   private masterPermissionRules: ResourceMap['masters'][] = []
+  private runtimeResources = new Map<string, Resource>()
   constructor(options: StubOptions) {
     this.db = new WorkspaceDatabase(
       options.databaseName ?? 'process-workspace-v1',
@@ -191,6 +192,12 @@ class PersistentWorkspaceApi implements StubApi {
   }
   private async gate(signal?: AbortSignal, mutation = false) {
     await this.ready
+    this.runtimeResources = new Map(
+      (await this.db.all('resources')).map((resource) => [
+        resource.id,
+        resource,
+      ]),
+    )
     this.masterPermissionRules = (await this.db.all('masters')).filter(
       (master) =>
         master.kind === 'master-permissions' &&
@@ -234,9 +241,22 @@ class PersistentWorkspaceApi implements StubApi {
   private visible(resource: ResourceName, entity: ResourceMap[ResourceName]) {
     const user = this.user()
     if (!user.roles.length) return false
-    if (resource === 'masters')
-      return this.masterCapabilities((entity as ResourceMap['masters']).kind)
-        .canRead
+    if (resource === 'masters') {
+      const master = entity as ResourceMap['masters']
+      if (!this.masterCapabilities(master.kind).canRead) return false
+      if (master.kind === 'resource') {
+        const runtimeResource = this.runtimeResources.get(master.id)
+        if (
+          runtimeResource &&
+          !this.visible(
+            'resources',
+            runtimeResource as ResourceMap['resources'],
+          )
+        )
+          return false
+      }
+      return true
+    }
     if (resource === 'integrations') return !user.roles.includes('guest')
     if (resource === 'changes' && (entity as Change).kind === 'master')
       return (
@@ -1261,7 +1281,14 @@ class PersistentWorkspaceApi implements StubApi {
         )
           throw problem(422, 'invalid-hierarchy')
         seen.add(parent.id)
-        if (field(parent, 'projectId') !== projectId)
+        if (
+          field(parent, 'projectId') !== projectId &&
+          !(
+            resource === 'resources' &&
+            field(parent, 'projectId') == null &&
+            projectId != null
+          )
+        )
           throw problem(422, 'cross-project-reference')
         const next = field(parent, 'parentId')
         if (!next) break

@@ -1930,10 +1930,10 @@ describe('persistent workspace adapter', () => {
   })
   it('allows a project-scoped resource to move under a shared parent', async () => {
     const api = client()
-    const updated = await publishValues(api, 'resource-1', {
+    await publishValues(api, 'resource-1', {
       parentId: 'resource-person-1',
     })
-    expect(await api.get('resources', updated.id)).toMatchObject({
+    expect(await api.get('resources', 'resource-1')).toMatchObject({
       projectId: 'project-1',
       parentId: 'resource-person-1',
     })
