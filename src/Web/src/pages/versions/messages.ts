@@ -69,7 +69,7 @@ export const en: Record<keyof typeof ja, string> = {
   compare: 'Compare',
   excel: 'Export Excel',
   version: 'Version',
-  name: 'Baseline name',
+  name: 'Version name',
   tags: 'Tags',
   initialTag: 'Initial version',
   initialTagHint:
@@ -106,7 +106,7 @@ export const en: Record<keyof typeof ja, string> = {
   refresh: 'Reload',
   error: 'Unable to complete operation',
   selection: 'Target version',
-  actions: 'Target version',
+  actions: 'Actions',
   count: 'Target count',
   conflicts: 'Conflicts',
   external: 'External integration impact',
