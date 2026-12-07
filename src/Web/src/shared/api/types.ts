@@ -724,6 +724,12 @@ export interface Preferences {
   columns: Record<string, string[]>
   summaryMetrics: string[]
   summaryAlerts: string[]
+  summaryLayout?: {
+    sections: string[]
+    orderFields: string[]
+    inquiryFields: string[]
+    processDepth: number
+  }
   views: SavedView[]
   timeline?: TimelineDisplaySettings
   // Column widths (px) the user changed by dragging, keyed by table and column.

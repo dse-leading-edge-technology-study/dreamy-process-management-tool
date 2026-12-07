@@ -73,6 +73,7 @@ describe('summary preferences and export', () => {
     await userEvent.click(screen.getByRole('button', { name: '表示項目・警告' }))
     await userEvent.click(screen.getByRole('checkbox', { name: '引合情報を表示' }))
     await userEvent.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     expect(await screen.findByRole('heading', { name: '引合情報' })).toBeVisible()
   })
   it('uses the saved progress display settings for the overview', async () => {
