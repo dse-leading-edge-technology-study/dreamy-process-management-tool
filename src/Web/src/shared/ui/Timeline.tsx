@@ -127,6 +127,7 @@ export interface TimelineProps {
   showLabels?: boolean
   weekLabelMode?: WeekLabelMode
   onWeekLabelModeChange?: (mode: WeekLabelMode) => void
+  showWeekLabelModeSelector?: boolean
   regionLabel?: string
   allowIsoWeekLabels?: boolean
   renderRowLabel?: (row: TimelineRow) => ReactNode
@@ -204,6 +205,7 @@ export function Timeline({
   showLabels = true,
   weekLabelMode: requestedWeekLabelMode,
   onWeekLabelModeChange,
+  showWeekLabelModeSelector = true,
   regionLabel,
   allowIsoWeekLabels = true,
   renderRowLabel,
@@ -814,7 +816,7 @@ export function Timeline({
                     {t('timeline')}
                   </>
                 )}
-                {scale === 'week' && (
+                {showWeekLabelModeSelector && scale === 'week' && (
                   <SelectField
                     native
                     label={t('weekDisplay')}
