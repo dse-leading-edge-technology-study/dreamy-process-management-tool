@@ -12,6 +12,7 @@ import {
   PanelLeftClose,
   Menu,
   UserRound,
+  Network,
 } from 'lucide-react'
 import { i18n, useTranslation } from '../shared/i18n'
 import { useSession, usePreferences, useEntity } from '../shared/api'
@@ -35,6 +36,7 @@ const navigation = [
   { to: '/alerts', key: 'alerts', icon: Bell },
   { to: '/jobs', key: 'jobs', icon: Files },
   { to: '/approvals', key: 'approvals', icon: CheckCheck },
+  { to: '/resources', key: 'resources', icon: Network },
   { to: '/admin', key: 'admin', icon: Settings2 },
   { to: '/admin/integrations', key: 'integrations', icon: Plug },
   { to: '/settings', key: 'settings', icon: Settings },

@@ -50,10 +50,12 @@ export function MasterEditor({
   master,
   definition,
   onClose,
+  initialValues,
 }: {
   master: Master | null
   definition: MasterDefinition
   onClose: () => void
+  initialValues?: Record<string, AttributeValue>
 }) {
   const { t } = useTranslation('admin')
   const display = useDisplayPreferences()
@@ -141,6 +143,19 @@ export function MasterEditor({
             names: role.names,
           })),
         }
+      : field.id === 'parentId' && definition.kind === 'resource'
+        ? {
+            ...field,
+            type: 'select' as const,
+            options: [
+              { code: '', names: { ja: 'なし（最上位）', en: 'None (root)' } },
+              ...references.resources.map((resource) => ({
+                code: resource.id,
+                names: resource.names,
+              })),
+            ],
+            defaultValue: null,
+          }
       : field,
   )
   const hidden =
@@ -160,6 +175,7 @@ export function MasterEditor({
         ...definition.defaults,
         ...initial?.values,
         ...master?.draftValues,
+        ...initialValues,
       }),
     },
   })

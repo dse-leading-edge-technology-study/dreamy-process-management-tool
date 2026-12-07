@@ -43,7 +43,9 @@ export default function AdminPage() {
   const adminFallback = session.data?.user?.roles.includes('admin') === true
   const readable =
     definitions.data?.filter(
-      (definition) => definition.capabilities?.canRead ?? adminFallback,
+      (definition) =>
+        definition.kind !== 'resource' &&
+        (definition.capabilities?.canRead ?? adminFallback),
     ) ?? []
   const selected =
     readable.find((definition) => definition.kind === category) ?? readable[0]
