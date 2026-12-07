@@ -31,13 +31,15 @@
   align-items: var(--density-scale-selector-align, stretch);
   gap: var(--density-field-gap, 4px);
 }
-.weekLabelField {
-  width: 180px;
-  flex: 0 0 180px;
+/* The field sizes to label + control so the control never overlaps its neighbours; only the control has a fixed width. */
+.scaleField.weekLabelField {
+  width: auto;
+  min-width: max-content;
+  flex: 0 0 auto;
 }
 .weekLabelField button {
-  width: 180px;
-  min-width: 180px;
+  width: 11rem;
+  flex: 0 0 11rem;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
