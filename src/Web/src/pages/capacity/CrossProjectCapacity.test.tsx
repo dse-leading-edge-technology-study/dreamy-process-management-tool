@@ -292,6 +292,7 @@ it('refreshes the project list before retrying or refreshing the capacity aggreg
 
 it('refreshes the resource hierarchy before recalculating and retries a failed resource reload', async () => {
   let parentId = 'a'
+  let projectIds = ['p']
   let failResources = false
   let releaseResources: (() => void) | undefined
   let resourceGate: Promise<void> | undefined
@@ -302,7 +303,8 @@ it('refreshes the resource hierarchy before recalculating and retries a failed r
     }),
     getPreferences: vi.fn().mockResolvedValue({ timeZone: 'Asia/Tokyo' }),
     list: vi.fn(async (kind: string) => {
-      if (kind === 'projects') return { items: [{ id: 'p', name: '案件' }] }
+      if (kind === 'projects')
+        return { items: projectIds.map((id) => ({ id, name: id })) }
       if (kind !== 'resources') return { items: [] }
       if (failResources) throw new Error('resource unavailable')
       await resourceGate
@@ -347,6 +349,7 @@ it('refreshes the resource hierarchy before recalculating and retries a failed r
     await screen.findByRole('button', { name: /部署A.*150%/ }),
   ).toBeVisible()
   parentId = 'b'
+  projectIds = ['p', 'q']
   resourceGate = new Promise((resolve) => {
     releaseResources = resolve
   })
@@ -361,7 +364,7 @@ it('refreshes the resource hierarchy before recalculating and retries a failed r
   resourceGate = undefined
   releaseResources?.()
   expect(
-    await screen.findByRole('button', { name: /部署B.*150%/ }),
+    await screen.findByRole('button', { name: /部署B.*300%/ }),
   ).toBeVisible()
   await waitFor(() =>
     expect(vi.mocked(api.getCapacity).mock.calls.length).toBeGreaterThan(
@@ -376,6 +379,7 @@ it('refreshes the resource hierarchy before recalculating and retries a failed r
   expect(vi.mocked(api.getCapacity)).toHaveBeenCalledTimes(beforeFailure)
   failResources = false
   parentId = 'a'
+  projectIds = ['p']
   await user.click(screen.getByRole('button', { name: '再試行' }))
   expect(
     await screen.findByRole('button', { name: /部署A.*150%/ }),
