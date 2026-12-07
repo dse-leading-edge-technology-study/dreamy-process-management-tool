@@ -726,6 +726,10 @@ export function DataTable<T>({
                       {onRowClick && index === 0 ? (
                         <button
                           className={styles.rowLink}
+                          style={{
+                            textAlign:
+                              item.kind === 'number' ? 'right' : undefined,
+                          }}
                           onClick={() => onRowClick(row)}
                         >
                           {item.render
