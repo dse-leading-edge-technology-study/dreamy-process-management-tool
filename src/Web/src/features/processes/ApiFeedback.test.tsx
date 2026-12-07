@@ -22,7 +22,10 @@ function error(status: number, code: string) {
 
 describe('process API feedback', () => {
   it.each([
-    ['duplicate-id', '同じ ID の項目がすでにあります。別の ID を指定してください。'],
+    [
+      'duplicate-id',
+      '同じ ID の項目がすでにあります。別の ID を指定してください。',
+    ],
     [
       'invalid-transition',
       '現在の状態では操作できません。最新の状態を確認してください。',
@@ -39,18 +42,27 @@ describe('process API feedback', () => {
       'draft-already-promoted',
       'この計画案はすでに反映されています。最新の状態を確認してください。',
     ],
-  ])('explains the %s conflict without exposing internal identifiers', async (code, message) => {
-    await i18n.changeLanguage('ja')
-    render(<ApiFeedback error={error(409, code)} />)
+  ])(
+    'explains the %s conflict without exposing internal identifiers',
+    async (code, message) => {
+      await i18n.changeLanguage('ja')
+      render(<ApiFeedback error={error(409, code)} />)
 
-    expect(screen.getByText(message)).toBeVisible()
-    expect(screen.queryByText(code)).not.toBeInTheDocument()
-    expect(screen.queryByText(/private-correlation-id/)).not.toBeInTheDocument()
-    expect(screen.getByText(/名前はすでに使われています/)).toBeVisible()
-    expect(
-      screen.queryByText('他の変更があります。入力を確認し、再取得してください。'),
-    ).not.toBeInTheDocument()
-  })
+      expect(screen.getByRole('alert')).toHaveTextContent(message)
+      expect(screen.queryByText(code)).not.toBeInTheDocument()
+      expect(
+        screen.queryByText(/private-correlation-id/),
+      ).not.toBeInTheDocument()
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'name: 名前はすでに使われています',
+      )
+      expect(
+        screen.queryByText(
+          '他の変更があります。入力を確認し、再取得してください。',
+        ),
+      ).not.toBeInTheDocument()
+    },
+  )
 
   it.each([
     [409, 'stale-change-set'],
@@ -60,10 +72,21 @@ describe('process API feedback', () => {
     render(<ApiFeedback error={error(status, code)} />)
 
     expect(
-      screen.getByText('他の変更があります。入力を確認し、再取得してください。'),
+      screen.getByText(
+        '他の変更があります。入力を確認し、再取得してください。',
+      ),
     ).toBeVisible()
     expect(screen.queryByText(code)).not.toBeInTheDocument()
     expect(screen.queryByText(/private-correlation-id/)).not.toBeInTheDocument()
+  })
+
+  it('uses preference-specific guidance for stale preference changes', async () => {
+    await i18n.changeLanguage('ja')
+    render(<ApiFeedback preference error={error(409, 'stale-change-set')} />)
+
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      '個人設定が別の場所で更新されたため、保存できませんでした。もう一度保存してください。',
+    )
   })
 
   it('does not expose an unknown 409 code', async () => {
