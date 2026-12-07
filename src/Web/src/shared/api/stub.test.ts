@@ -2332,6 +2332,24 @@ describe('project custom attributes', () => {
     target,
     ...extra,
   })
+  it('rejects standard IDs in schema-backed attribute masters on creation', async () => {
+    const api = client()
+    const master = await api.get('masters', 'master-attribute')
+    await expect(
+      api.create('masters', {
+        ...master,
+        id: 'legacy-attribute',
+        status: 'draft',
+        definitions: undefined,
+        schema: [attribute('name', 'process')],
+      }),
+    ).rejects.toMatchObject({
+      problem: { status: 422, code: 'attribute-standard-field' },
+    })
+    await expect(api.get('masters', 'legacy-attribute')).rejects.toMatchObject({
+      problem: { status: 404 },
+    })
+  })
   it.each([
     ['project', 'status'],
     ['process', 'name'],
