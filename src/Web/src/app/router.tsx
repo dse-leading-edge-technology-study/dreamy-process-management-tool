@@ -158,7 +158,7 @@ export const router = createBrowserRouter([
         }),
       },
       {
-        path: 'projects/:id/capacity',
+        path: 'capacity',
         lazy: async () => ({
           Component: (await import('../pages/capacity/CapacityPage')).default,
         }),
