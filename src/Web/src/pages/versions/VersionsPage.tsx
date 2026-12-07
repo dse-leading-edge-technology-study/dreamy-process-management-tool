@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { ApiError, useApi, useCollection, useEntity } from '../../shared/api'
-import type { ChangeDiff } from '../../shared/api'
+import type { ChangeDiff, Version } from '../../shared/api'
 import { useTranslation } from '../../shared/i18n'
 import {
   Button,
@@ -128,9 +128,11 @@ function VersionsWorkspace({ projectId }: { projectId: string }) {
   )
   for (const version of [leftVersion.data, rightVersion.data])
     if (version) optionVersions.set(version.id, version)
+  const versionName = (version: Version) =>
+    i18n.language === 'en' ? version.name : version.names.ja || version.name
   const options = [...optionVersions.values()].map((version) => ({
     value: version.id,
-    label: `${version.number} — ${version.name}`,
+    label: `${version.number} — ${versionName(version)}`,
   }))
   const choose = (key: string, value: string) => {
     const next = new URLSearchParams(params)
@@ -245,7 +247,13 @@ function VersionsWorkspace({ projectId }: { projectId: string }) {
             onRowClick={(row) => setDetailId(row.id)}
             columns={[
               { key: 'number', label: t('version'), sortable: true },
-              { key: 'name', label: t('name'), sortable: true },
+              {
+                key: 'name',
+                label: t('name'),
+                sortable: true,
+                render: versionName,
+                sortValue: versionName,
+              },
               {
                 key: 'baseline',
                 label: t('baseline'),
@@ -280,7 +288,7 @@ function VersionsWorkspace({ projectId }: { projectId: string }) {
               },
               {
                 key: 'actions',
-                label: t('selection'),
+                label: t('actions'),
                 render: (row) => (
                   <Toolbar>
                     <Button
@@ -419,7 +427,7 @@ function VersionsWorkspace({ projectId }: { projectId: string }) {
               <dt>{t('version')}</dt>
               <dd>{selectedVersion.data.number}</dd>
               <dt>{t('name')}</dt>
-              <dd>{selectedVersion.data.name}</dd>
+              <dd>{versionName(selectedVersion.data)}</dd>
               <dt>{t('description')}</dt>
               <dd>{selectedVersion.data.description}</dd>
               <dt>{t('tags')}</dt>
