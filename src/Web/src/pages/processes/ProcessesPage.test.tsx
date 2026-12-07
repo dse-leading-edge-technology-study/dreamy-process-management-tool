@@ -1106,8 +1106,8 @@ describe('integrated process workspace', () => {
       await waitFor(async () =>
         expect((await api.getPreferences()).columns.processes).toEqual([
           'status',
-          'endDate',
           'progress',
+          'endDate',
         ]),
       )
     })

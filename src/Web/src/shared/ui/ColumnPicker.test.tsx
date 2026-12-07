@@ -10,8 +10,11 @@ const options = [
   { id: 'start', label: 'Start' },
 ]
 
-function Picker(props: Partial<ColumnPickerProps>) {
-  const [value, setValue] = useState(['status'])
+function Picker({
+  initialValue = ['status'],
+  ...props
+}: Partial<ColumnPickerProps> & { initialValue?: string[] }) {
+  const [value, setValue] = useState(initialValue)
   return (
     <>
       <ColumnPicker
@@ -82,6 +85,31 @@ describe('ColumnPicker', () => {
     expect(screen.getByRole('menu')).toBeVisible()
     await user.click(screen.getByRole('button', { name: 'Outside' }))
     expect(screen.queryByRole('menu')).toBeNull()
+  })
+
+  it('restores a removed column to its original position', async () => {
+    const user = userEvent.setup()
+    render(
+      <Picker
+        initialValue={['status', 'start']}
+        defaultValue={['status', 'start']}
+      />,
+    )
+    await user.click(screen.getByRole('button', { name: '表示列' }))
+    const status = screen.getByRole('menuitemcheckbox', { name: 'Status' })
+    await user.click(status)
+    expect(screen.getByRole('status', { name: 'value' })).toHaveTextContent(
+      'start',
+    )
+
+    await user.click(status)
+
+    expect(screen.getByRole('status', { name: 'value' })).toHaveTextContent(
+      'status,start',
+    )
+    expect(
+      screen.getByRole('menuitem', { name: '初期の表示に戻す' }),
+    ).toHaveAttribute('aria-disabled', 'true')
   })
 
   it('runs extra commands after closing so dialogs return focus to the trigger', async () => {
