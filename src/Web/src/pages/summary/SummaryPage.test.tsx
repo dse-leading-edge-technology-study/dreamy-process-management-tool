@@ -36,6 +36,57 @@ afterEach(async () => {
   for (const api of clients.splice(0)) await api.dispose()
 })
 describe('summary preferences and export', () => {
+  it('locks all settings and dismissal during save and unlocks them after failure', async () => {
+    const api = createStubApi({ databaseName: crypto.randomUUID() })
+    clients.push(api)
+    const originalSave = api.savePreferences.bind(api)
+    let rejectSave!: (error: Error) => void
+    vi.spyOn(api, 'savePreferences').mockImplementationOnce(
+      () =>
+        new Promise((_, reject) => {
+          rejectSave = reject
+        }),
+    )
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ApiProvider api={api}>
+          <MemoryRouter initialEntries={['/projects/project-1']}>
+            <Routes>
+              <Route path="/projects/:id" element={<SummaryPage />} />
+            </Routes>
+          </MemoryRouter>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    await screen.findByRole('heading', { name: '概要' })
+    await userEvent.click(
+      screen.getByRole('button', { name: '表示項目・警告' }),
+    )
+    await userEvent.selectOptions(screen.getByLabelText('工程の表示階層'), '2')
+    await userEvent.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() => expect(rejectSave).toBeDefined())
+    expect(screen.getByLabelText('工程の表示階層')).toBeDisabled()
+    expect(
+      screen.getByRole('checkbox', { name: '受注情報を表示' }),
+    ).toBeDisabled()
+    expect(
+      screen.getByRole('checkbox', { name: '受注情報: 顧客' }),
+    ).toBeDisabled()
+    expect(screen.getByRole('checkbox', { name: '進捗' })).toBeDisabled()
+    await userEvent.keyboard('{Escape}')
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    rejectSave(new Error('offline'))
+    await waitFor(() =>
+      expect(screen.getByLabelText('工程の表示階層')).toBeEnabled(),
+    )
+    expect(screen.getByLabelText('工程の表示階層')).toHaveValue('2')
+    vi.mocked(api.savePreferences).mockImplementation(originalSave)
+    await userEvent.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument(),
+    )
+    expect((await api.getPreferences()).summaryLayout?.processDepth).toBe(2)
+  })
   it('retries metadata loading instead of presenting incomplete fields', async () => {
     const api = createStubApi({ databaseName: crypto.randomUUID() })
     clients.push(api)
