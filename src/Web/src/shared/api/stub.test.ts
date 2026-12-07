@@ -1851,6 +1851,38 @@ describe('persistent workspace adapter', () => {
       }
     },
   )
+  it('rejects restoration when the published parent was deleted despite a different draft parent', async () => {
+    const name = crypto.randomUUID()
+    const database = new WorkspaceDatabase(name)
+    await database.initialize()
+    const seed = seedData()
+    const resource = seed.resources[0]
+    const master = seed.masters.find((item) => item.id === resource.id)!
+    for (const id of ['parent-old', 'parent-new', 'child']) {
+      const isChild = id === 'child'
+      await database.put('resources', {
+        ...resource,
+        id,
+        projectId: null,
+        parentId: isChild ? 'parent-old' : null,
+        deletedAt: isChild ? '2026-12-01T00:00:00.000Z' : null,
+      })
+      await database.put('masters', {
+        ...master,
+        id,
+        deletedAt: isChild ? '2026-12-01T00:00:00.000Z' : null,
+        values: { ...master.values, parentId: isChild ? 'parent-old' : null },
+        ...(isChild ? { draftValues: { parentId: 'parent-new' } } : {}),
+      })
+    }
+    database.close()
+    const api = client(name)
+    const oldParent = await api.get('masters', 'parent-old')
+    await api.delete('masters', oldParent.id, oldParent.version)
+    await expect(
+      api.restore('masters', 'child', master.version),
+    ).rejects.toMatchObject({ problem: { code: 'invalid-parent' } })
+  })
   it('rejects incompatible persisted schemas rather than resetting or opening memory storage', async () => {
     const name = crypto.randomUUID(),
       database = new WorkspaceDatabase(name)
