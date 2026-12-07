@@ -1883,6 +1883,51 @@ describe('persistent workspace adapter', () => {
       api.restore('masters', 'child', master.version),
     ).rejects.toMatchObject({ problem: { code: 'invalid-parent' } })
   })
+  it('publishes a child under an existing project-scoped resource', async () => {
+    const api = client()
+    const parent = await api.get('resources', 'resource-1')
+    const source = await api.get('masters', parent.id)
+    const input = Object.fromEntries(
+      Object.entries(source).filter(
+        ([key]) => !['id', 'version', 'updatedAt', 'deletedAt'].includes(key),
+      ),
+    ) as CreateInput<'masters'>
+    const child = await api.create('masters', {
+      ...input,
+      id: 'resource-child',
+      code: 'CHILD',
+      status: 'draft',
+      values: { ...source.values, parentId: parent.id },
+    })
+    const trial = await api.trialMaster(child.id, child.version, {})
+    expect(trial.errors).toEqual({})
+    const change = await api.requestMasterPublication({
+      masterId: child.id,
+      version: child.version,
+      trialId: trial.id,
+      reason: 'Publish child',
+      idempotencyKey: crypto.randomUUID(),
+    })
+    await api.decideChange({
+      changeId: change.id,
+      version: change.version,
+      decision: 'approve',
+      reason: 'Approved child',
+    })
+    expect(await api.get('resources', child.id)).toMatchObject({
+      parentId: parent.id,
+      projectId: parent.projectId,
+    })
+  })
+  it('preserves the project scope when publishing edits to an existing resource', async () => {
+    const api = client()
+    const parent = await api.get('resources', 'resource-1')
+    await publishValues(api, parent.id, { capacity: 6 })
+    expect(await api.get('resources', parent.id)).toMatchObject({
+      projectId: parent.projectId,
+      capacity: 6,
+    })
+  })
   it('rejects incompatible persisted schemas rather than resetting or opening memory storage', async () => {
     const name = crypto.randomUUID(),
       database = new WorkspaceDatabase(name)
