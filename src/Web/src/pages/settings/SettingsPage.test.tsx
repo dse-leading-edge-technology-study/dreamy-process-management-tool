@@ -27,6 +27,34 @@ afterEach(async () => {
   for (const client of clients.splice(0)) await client.dispose()
 })
 describe('settings persistence', () => {
+  it('saves progress display settings and restores them on reopening', async () => {
+    const name = crypto.randomUUID()
+    const api = createStubApi({ databaseName: name })
+    clients.push(api)
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ApiProvider api={api}>
+          <ThemeProvider>
+            <SettingsRoute />
+          </ThemeProvider>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    const digits = await screen.findByLabelText('進捗の小数桁数')
+    const rounding = screen.getByLabelText('進捗の丸め方')
+    expect(digits).toHaveValue('1')
+    expect(rounding).toHaveValue('round')
+    await userEvent.selectOptions(digits, '0')
+    await userEvent.selectOptions(rounding, 'truncate')
+    await userEvent.click(screen.getByRole('button', { name: '保存' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('保存しました')
+    const reopened = createStubApi({ databaseName: name })
+    clients.push(reopened)
+    expect(await reopened.getPreferences()).toMatchObject({
+      progressFractionDigits: 0,
+      progressRounding: 'truncate',
+    })
+  })
   it('groups preferences by purpose under visible section headings', async () => {
     const api = createStubApi({ databaseName: crypto.randomUUID() })
     clients.push(api)
