@@ -96,6 +96,12 @@ export function MasterEditor({
     [requestOpen, setRequestOpen] = useState(false)
   const [trial, setTrial] = useState<MasterTrial | null>(null),
     [reason, setReason] = useState('')
+  const trialResultValues = trial ? Object.values(trial.results) : []
+  const numericTrialResults =
+    trialResultValues.some((value) => typeof value === 'number') &&
+    trialResultValues.every(
+      (value) => value === null || typeof value === 'number',
+    )
   const [parameters, setParameters] = useState(''),
     [expected, setExpected] = useState('')
   const savedFields = base?.draft?.schema?.length
@@ -734,11 +740,7 @@ export function MasterEditor({
                   {
                     key: 'value',
                     label: t('result'),
-                    kind: Object.values(trial.results).every(
-                      (value) => typeof value === 'number',
-                    )
-                      ? 'number'
-                      : undefined,
+                    kind: numericTrialResults ? 'number' : undefined,
                     render: (row) =>
                       typeof row.value === 'number'
                         ? display.formatNumber(row.value)

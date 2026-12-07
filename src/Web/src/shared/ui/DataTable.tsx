@@ -543,6 +543,9 @@ export function DataTable<T>({
                     <button
                       id={`${headerId}-${index}`}
                       className={styles.sortButton}
+                      style={{
+                        textAlign: item.kind === 'number' ? 'right' : undefined,
+                      }}
                       onClick={() =>
                         setSort({
                           key: item.key,
