@@ -796,6 +796,7 @@ export default function SummaryPage() {
         open={configuration !== null}
         onClose={() => setConfiguration(null)}
         dirty={configurationDirty}
+        pending={savePreferences.isPending}
         footer={
           <>
             <Button
@@ -808,8 +809,12 @@ export default function SummaryPage() {
             <Button
               variant="primary"
               pending={savePreferences.isPending}
-              disabled={!configurationDirty}
-              disabledReason={t('common:disabledReasons.unchanged')}
+              disabled={!configurationDirty || savePreferences.isPending}
+              disabledReason={t(
+                savePreferences.isPending
+                  ? 'common:disabledReasons.pending'
+                  : 'common:disabledReasons.unchanged',
+              )}
               onClick={async () => {
                 if (!configuration || !configurationBase) return
                 try {
@@ -848,6 +853,7 @@ export default function SummaryPage() {
               {defaultLayout.sections.map((section) => (
                 <CheckboxField
                   key={section}
+                  disabled={savePreferences.isPending}
                   label={t('sectionVisible', { section: t(section) })}
                   checked={(
                     configuration.summaryLayout ?? defaultLayout
@@ -873,6 +879,7 @@ export default function SummaryPage() {
               ))}
               <SelectField
                 native
+                disabled={savePreferences.isPending}
                 label={t('processDepth')}
                 value={String(
                   (configuration.summaryLayout ?? defaultLayout).processDepth,
@@ -912,6 +919,7 @@ export default function SummaryPage() {
                   {fieldOptions.map((field) => (
                     <CheckboxField
                       key={field.id}
+                      disabled={savePreferences.isPending}
                       label={t('fieldChoice', {
                         section: t(section),
                         field: field.names[locale] || field.names.ja,
@@ -937,6 +945,7 @@ export default function SummaryPage() {
               {metricOptions.map((metric) => (
                 <CheckboxField
                   key={metric.id}
+                  disabled={savePreferences.isPending}
                   label={metric.names[locale] || metric.names.ja}
                   checked={configuration.summaryMetrics.includes(metric.id)}
                   onChange={(checked) =>
@@ -958,6 +967,7 @@ export default function SummaryPage() {
               ).map((type) => (
                 <CheckboxField
                   key={type}
+                  disabled={savePreferences.isPending}
                   label={t(`alertTypes.${type}`)}
                   checked={configuration.summaryAlerts.includes(type)}
                   onChange={(checked) =>
