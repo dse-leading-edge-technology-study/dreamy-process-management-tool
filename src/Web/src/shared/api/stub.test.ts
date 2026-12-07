@@ -1928,6 +1928,16 @@ describe('persistent workspace adapter', () => {
       capacity: 6,
     })
   })
+  it('allows a project-scoped resource to move under a shared parent', async () => {
+    const api = client()
+    const updated = await publishValues(api, 'resource-1', {
+      parentId: 'resource-person-1',
+    })
+    expect(await api.get('resources', updated.id)).toMatchObject({
+      projectId: 'project-1',
+      parentId: 'resource-person-1',
+    })
+  })
   it('hides project-scoped resource masters outside the caller project scope', async () => {
     const api = client()
     api.setScenario({ roles: ['employee'], projectIds: ['project-1'] })
