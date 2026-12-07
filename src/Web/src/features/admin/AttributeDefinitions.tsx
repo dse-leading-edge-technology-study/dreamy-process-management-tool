@@ -19,6 +19,7 @@ export function AttributeDefinitions({
   title,
   targetSelectable = false,
   publishedDefinitions = [],
+  standardFieldErrorIndexes = [],
 }: {
   definitions: FieldDefinition[]
   onChange: (value: FieldDefinition[]) => void
@@ -28,6 +29,7 @@ export function AttributeDefinitions({
   // Attribute masters choose whether each attribute belongs to projects or processes.
   targetSelectable?: boolean
   publishedDefinitions?: readonly FieldDefinition[]
+  standardFieldErrorIndexes?: readonly number[]
 }) {
   const { t } = useTranslation('admin')
   const unavailable = disabledReason ?? t('common:disabledReasons.permission')
@@ -151,6 +153,18 @@ export function AttributeDefinitions({
             value={definition.id}
             onChange={(id) => update(index, { id })}
             required
+            error={
+              standardFieldErrorIndexes.includes(index)
+                ? `${t('errorCodes.attribute-standard-field')}: ${t(
+                    'attributeStandardFieldDetail',
+                    {
+                      attribute:
+                        definition.names.ja || `${t('fieldKey')} ${index + 1}`,
+                      id: definition.id,
+                    },
+                  )}`
+                : undefined
+            }
           />
           <Field
             label={t('nameJa')}
