@@ -221,6 +221,46 @@ describe('integrated process workspace', () => {
     )
   })
 
+  it('lets deep process names keep space when the name column is minimized', async () => {
+    const root = await api.get('processes', 'process-1-1')
+    const child = await api.get('processes', 'process-1-2')
+    const grandchild = await api.get('processes', 'process-1-4')
+    const deepest = await api.get('processes', 'process-1-5')
+    await api.update('processes', root.id, {
+      version: root.version,
+      parentId: null,
+    })
+    await api.update('processes', child.id, {
+      version: child.version,
+      parentId: root.id,
+    })
+    await api.update('processes', grandchild.id, {
+      version: grandchild.version,
+      parentId: child.id,
+    })
+    await api.update('processes', deepest.id, {
+      version: deepest.version,
+      parentId: grandchild.id,
+    })
+
+    setup()
+    const list = within(
+      await screen.findByRole('region', { name: 'Process list' }),
+    )
+    const nameColumn = list.getByRole('separator', { name: /name/i })
+    fireEvent.keyDown(nameColumn, { key: 'Home' })
+
+    expect(nameColumn).toHaveAttribute('aria-valuenow', '120')
+    const nameButton = await list.findByRole('button', { name: deepest.name })
+    const nameCell = nameButton.closest<HTMLElement>(
+      '[style*="--tree-depth"]',
+    )!
+    const indent = nameCell.querySelector('[aria-hidden="true"]')
+    expect(nameCell.style.getPropertyValue('--tree-depth')).toBe('3')
+    expect(indent).toHaveStyle({ flexShrink: '1', flexBasis: '48px' })
+    expect(nameButton).toHaveAttribute('title', deepest.name)
+  })
+
   it('shows row details once and lets the side-by-side divider move', async () => {
     const process = await api.get('processes', 'process-1-2')
     setup('/projects/project-1/processes?from=2026-11-01&to=2026-11-30')
