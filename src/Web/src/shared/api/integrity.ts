@@ -157,7 +157,7 @@ export function validateMasterCollections(
 ) {
   if (
     master.kind === 'attribute' &&
-    (master.definitions ?? []).some(collidesWithStandardField)
+    (master.definitions ?? master.schema ?? []).some(collidesWithStandardField)
   )
     throw problem(422, 'attribute-standard-field')
   const children = new Set<string>()
