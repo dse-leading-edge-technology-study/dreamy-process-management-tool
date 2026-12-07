@@ -74,6 +74,14 @@ function setup(
       return { ...master, ...input, version: 2 }
     },
   )
+  const trialMaster = vi.fn(async () => ({
+    id: 'trial1',
+    errors: {},
+    results: {},
+  }))
+  const requestMasterPublication = vi.fn(async () => {
+    throw new Error('publication request failed')
+  })
   const list = vi.fn(async (resource: string) => ({
     items:
       resource === 'resources'
@@ -94,6 +102,8 @@ function setup(
   const api = {
     update,
     list,
+    trialMaster,
+    requestMasterPublication,
     getPreferences: vi.fn(async () => ({ locale: 'en', numberFormat: 'en' })),
   } as unknown as WorkspaceApi
   render(
@@ -119,7 +129,7 @@ function setup(
       </ApiProvider>
     </QueryClientProvider>,
   )
-  return { update, list }
+  return { update, list, trialMaster, requestMasterPublication }
 }
 it.each([
   ['project', 'status'],
@@ -172,6 +182,45 @@ it.each([
   const footer = dialog.querySelector('footer')
   expect(footer).not.toBeNull()
   expect(await within(footer!).findByRole('alert')).toBeVisible()
+})
+it('shows publication request failures in the fixed request dialog footer', async () => {
+  await i18n.changeLanguage('en')
+  const api = setup('attribute')
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'Trial' })).toBeEnabled(),
+  )
+
+  fireEvent.click(screen.getByRole('button', { name: 'Trial' }))
+  const trialDialog = screen.getByRole('dialog', { name: 'Trial' })
+  fireEvent.click(
+    within(trialDialog).getByRole('button', { name: 'Run trial' }),
+  )
+  await waitFor(() => expect(api.trialMaster).toHaveBeenCalled())
+  fireEvent.click(
+    within(trialDialog).getAllByRole('button', { name: 'Close' }).at(-1)!,
+  )
+
+  const requestButton = screen.getByRole('button', {
+    name: 'Request publication',
+  })
+  await waitFor(() => expect(requestButton).toBeEnabled())
+  fireEvent.click(requestButton)
+  const requestDialog = screen.getByRole('dialog', {
+    name: 'Request publication',
+  })
+  fireEvent.change(within(requestDialog).getByLabelText(/Request reason/), {
+    target: { value: 'Reviewed' },
+  })
+  fireEvent.click(
+    within(requestDialog).getByRole('button', { name: 'Submit request' }),
+  )
+
+  await waitFor(() => expect(api.requestMasterPublication).toHaveBeenCalled())
+  const footer = requestDialog.querySelector('footer')
+  expect(footer).not.toBeNull()
+  expect(await within(footer!).findByRole('alert')).toHaveTextContent(
+    'publication request failed',
+  )
 })
 it('saves typed child mappings and preserves the complete relationship draft when server validation rejects a cycle', async () => {
   await i18n.changeLanguage('en')
