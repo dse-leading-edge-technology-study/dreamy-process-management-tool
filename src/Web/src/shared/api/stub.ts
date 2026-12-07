@@ -2301,12 +2301,16 @@ class PersistentWorkspaceApi implements StubApi {
             ...master.draft?.values,
             ...master.draftValues,
           }
-          const parentId =
-            typeof values.parentId === 'string' ? values.parentId : null
-          if (parentId) {
-            const parent = (await this.db.all('masters')).find(
-              (row) => row.id === parentId,
-            )
+          const resourceRecord = await this.db.read('resources', id)
+          const parentIds = new Set([
+            master.values.parentId,
+            values.parentId,
+            resourceRecord?.parentId,
+          ])
+          const masters = await this.db.all('masters')
+          for (const parentId of parentIds) {
+            if (typeof parentId !== 'string' || !parentId) continue
+            const parent = masters.find((row) => row.id === parentId)
             if (!parent || parent.deletedAt)
               throw problem(422, 'invalid-parent')
           }
