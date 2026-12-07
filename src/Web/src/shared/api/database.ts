@@ -222,7 +222,11 @@ export class WorkspaceDatabase extends Dexie {
         )
           throw problem(503, 'indexeddb-schema-incompatible')
         const preferences = await metadata.get('preferences')
-        if (preferences && preferences.value && typeof preferences.value === 'object')
+        if (
+          preferences &&
+          preferences.value &&
+          typeof preferences.value === 'object'
+        )
           await metadata.put({
             ...preferences,
             value: {

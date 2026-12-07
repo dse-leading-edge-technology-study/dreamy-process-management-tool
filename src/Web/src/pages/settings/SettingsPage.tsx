@@ -216,7 +216,10 @@ function PreferencesForm({ preferences }: { preferences: Preferences }) {
             name="progressRounding"
             value={draft.progressRounding ?? 'round'}
             onChange={(value) =>
-              change('progressRounding', value as Preferences['progressRounding'])
+              change(
+                'progressRounding',
+                value as Preferences['progressRounding'],
+              )
             }
             options={[
               { value: 'round', label: t('round') },

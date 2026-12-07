@@ -1782,7 +1782,10 @@ describe('persistent workspace adapter', () => {
     })
     const legacyPreferences = Object.fromEntries(
       Object.entries(defaultPreferences).filter(
-        ([key]) => !['density', 'progressFractionDigits', 'progressRounding'].includes(key),
+        ([key]) =>
+          !['density', 'progressFractionDigits', 'progressRounding'].includes(
+            key,
+          ),
       ),
     )
     await old.table('metadata').bulkPut([

@@ -41,6 +41,23 @@ function LiveDetail({ initial }: { initial: Process }) {
 }
 
 describe('detail lifecycle and duplication', () => {
+  it('uses the saved progress display settings in the detail', async () => {
+    const preferences = await api.getPreferences()
+    await api.savePreferences({
+      ...preferences,
+      locale: 'en',
+      progressFractionDigits: 2,
+      progressRounding: 'truncate',
+    })
+    const record = await api.get('processes', 'process-1-2')
+    renderProcessTest(api, <ProcessDetail process={record} onClose={vi.fn()} />)
+    const progress = await screen.findByText('Progress (%)', { selector: 'dt' })
+    await waitFor(() =>
+      expect(progress.nextElementSibling).toHaveTextContent(
+        `${record.progress.toFixed(2)}%`,
+      ),
+    )
+  })
   it('displays typed published values, saved date formatting and unassigned fields without exposing storage codes', async () => {
     await publishTestAttributes(api)
     const preferences = await api.getPreferences()

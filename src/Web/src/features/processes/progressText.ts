@@ -5,12 +5,18 @@ type ProgressDisplay = {
   preferences?: Pick<Preferences, 'progressFractionDigits' | 'progressRounding'>
 }
 
-export function formatProgressNumber(value: number, display: ProgressDisplay): string {
+export function formatProgressNumber(
+  value: number,
+  display: ProgressDisplay,
+): string {
   const digits = display.preferences?.progressFractionDigits ?? 1
   return display.formatNumber(value, {
     minimumFractionDigits: digits,
     maximumFractionDigits: digits,
-    roundingMode: display.preferences?.progressRounding === 'truncate' ? 'trunc' : 'halfExpand',
+    roundingMode:
+      display.preferences?.progressRounding === 'truncate'
+        ? 'trunc'
+        : 'halfExpand',
   })
 }
 

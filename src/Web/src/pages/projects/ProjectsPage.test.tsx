@@ -69,7 +69,9 @@ describe('project list controls', () => {
     })
     const project = await api.get('projects', 'project-1')
     setup('/projects', api)
-    const row = (await screen.findByRole('link', { name: project.names.ja })).closest('tr')!
+    const row = (
+      await screen.findByRole('link', { name: project.names.ja })
+    ).closest('tr')!
     expect(row).toHaveTextContent('42.00%')
     expect((await api.get('projects', project.id)).progress).toBe(42)
   })

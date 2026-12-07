@@ -24,7 +24,10 @@ describe('processProgressText', () => {
     expect(
       processProgressText(process, {
         ...display,
-        preferences: { progressFractionDigits: 1, progressRounding: 'truncate' },
+        preferences: {
+          progressFractionDigits: 1,
+          progressRounding: 'truncate',
+        },
       }),
     ).toBe('99.9%')
     expect(
@@ -38,7 +41,10 @@ describe('processProgressText', () => {
         { progress: 46.667, progressUnset: false },
         {
           ...display,
-          preferences: { progressFractionDigits: 2, progressRounding: 'truncate' },
+          preferences: {
+            progressFractionDigits: 2,
+            progressRounding: 'truncate',
+          },
         },
       ),
     ).toBe('46.66%')
