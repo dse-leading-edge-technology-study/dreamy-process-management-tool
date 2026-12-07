@@ -1928,6 +1928,20 @@ describe('persistent workspace adapter', () => {
       capacity: 6,
     })
   })
+  it('hides project-scoped resource masters outside the caller project scope', async () => {
+    const api = client()
+    api.setScenario({ roles: ['employee'], projectIds: ['project-1'] })
+    const resources = await api.list('masters', {
+      conditions: [{ field: 'kind', operator: 'eq', value: 'resource' }],
+    })
+    expect(resources.items.map((master) => master.id)).toContain('resource-1')
+    expect(resources.items.map((master) => master.id)).not.toContain(
+      'resource-2',
+    )
+    await expect(api.get('masters', 'resource-2')).rejects.toMatchObject({
+      problem: { status: 404 },
+    })
+  })
   it('rejects incompatible persisted schemas rather than resetting or opening memory storage', async () => {
     const name = crypto.randomUUID(),
       database = new WorkspaceDatabase(name)
