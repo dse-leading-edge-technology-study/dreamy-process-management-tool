@@ -543,6 +543,9 @@ export function DataTable<T>({
                     <button
                       id={`${headerId}-${index}`}
                       className={styles.sortButton}
+                      style={{
+                        textAlign: item.kind === 'number' ? 'right' : undefined,
+                      }}
                       onClick={() =>
                         setSort({
                           key: item.key,
@@ -723,6 +726,10 @@ export function DataTable<T>({
                       {onRowClick && index === 0 ? (
                         <button
                           className={styles.rowLink}
+                          style={{
+                            textAlign:
+                              item.kind === 'number' ? 'right' : undefined,
+                          }}
                           onClick={() => onRowClick(row)}
                         >
                           {item.render

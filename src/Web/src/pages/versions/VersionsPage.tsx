@@ -246,7 +246,12 @@ function VersionsWorkspace({ projectId }: { projectId: string }) {
             rowKey={(row) => row.id}
             onRowClick={(row) => setDetailId(row.id)}
             columns={[
-              { key: 'number', label: t('version'), sortable: true },
+              {
+                key: 'number',
+                label: t('version'),
+                kind: 'number',
+                sortable: true,
+              },
               {
                 key: 'name',
                 label: t('name'),

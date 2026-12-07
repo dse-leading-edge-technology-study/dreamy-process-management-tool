@@ -97,6 +97,12 @@ describe('Integration configuration and operations', () => {
         </ApiProvider>
       </QueryClientProvider>,
     )
+    expect(
+      await screen.findByRole('columnheader', { name: 'Mapping version' }),
+    ).toHaveAttribute('data-kind', 'number')
+    expect(
+      screen.getByText('2', { selector: 'td' }).closest('td'),
+    ).toHaveAttribute('data-kind', 'number')
     fireEvent.click(await screen.findByRole('button', { name: 'Orders' }))
     expect(await screen.findByLabelText('Change secret')).toHaveValue('')
     fireEvent.change(screen.getByLabelText('Change secret'), {

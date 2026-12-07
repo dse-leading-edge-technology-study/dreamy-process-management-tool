@@ -70,11 +70,13 @@ export function GenerationDetails({
             {
               key: 'effort',
               label: t('effort'),
+              kind: 'number',
               render: (row) => number(row.effort),
             },
             {
               key: 'residual',
               label: t('residual'),
+              kind: 'number',
               render: (row) => number(row.residual),
             },
           ]}

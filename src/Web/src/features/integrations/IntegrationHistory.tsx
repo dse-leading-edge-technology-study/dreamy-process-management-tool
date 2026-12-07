@@ -140,12 +140,14 @@ export function IntegrationHistory({
             {
               key: 'mappingVersion',
               label: t('ruleVersion'),
+              kind: 'number',
               render: (job) =>
                 job.provenance?.mappingVersion ?? job.baseVersion,
             },
             {
               key: 'failed',
               label: t('failed'),
+              kind: 'number',
               render: (job) =>
                 display.formatNumber(
                   job.counts?.failed ??
@@ -155,6 +157,7 @@ export function IntegrationHistory({
             {
               key: 'warning',
               label: t('warning'),
+              kind: 'number',
               render: (job) =>
                 job.counts?.warning === undefined
                   ? '—'
@@ -163,6 +166,7 @@ export function IntegrationHistory({
             {
               key: 'skipped',
               label: t('skipped'),
+              kind: 'number',
               render: (job) =>
                 job.counts?.skipped === undefined
                   ? '—'
@@ -171,6 +175,7 @@ export function IntegrationHistory({
             {
               key: 'held',
               label: t('held'),
+              kind: 'number',
               render: (job) =>
                 display.formatNumber(
                   job.counts?.held ??
@@ -180,6 +185,7 @@ export function IntegrationHistory({
             {
               key: 'succeeded',
               label: t('succeeded'),
+              kind: 'number',
               render: (job) =>
                 display.formatNumber(
                   job.counts?.succeeded ??

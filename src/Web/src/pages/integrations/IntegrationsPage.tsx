@@ -119,7 +119,7 @@ export default function IntegrationsPage() {
             {
               key: 'mappingVersion',
               label: t('mappingVersion'),
-              kind: 'code',
+              kind: 'number',
             },
             {
               key: 'status',
