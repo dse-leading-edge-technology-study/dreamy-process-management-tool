@@ -87,6 +87,55 @@ describe('capacity projection', () => {
       processIds: ['c'],
     })
   })
+  it('ignores an unassigned aggregate parent’s unknown capacity only when descendants contribute in the same unit and period', () => {
+      const parent = {
+        resourceId: 'group',
+        date: '2026-11-23',
+        capacity: null,
+        demand: 0,
+        remaining: null,
+        unit: 'h',
+        processIds: [],
+      }
+      const child = {
+        ...parent,
+        resourceId: 'person',
+        capacity: 8,
+        demand: 12,
+        remaining: -4,
+        processIds: ['p'],
+      }
+      const resources = [
+        { id: 'group', parentId: null },
+        { id: 'person', parentId: 'group' },
+      ]
+      for (const rows of [[parent, child], [child, parent]]) {
+        expect(rollupResourceCapacity(rows, resources)).toContainEqual({
+          ...parent,
+          capacity: 8,
+          demand: 12,
+          remaining: -4,
+          processIds: ['p'],
+        })
+      }
+      expect(rollupResourceCapacity([parent], resources)[0].capacity).toBeNull()
+      expect(
+        rollupResourceCapacity([parent, { ...child, unit: 'machine' }], resources)
+          .find((row) => row.resourceId === 'group' && row.unit === 'h')?.capacity,
+      ).toBeNull()
+      expect(
+        rollupResourceCapacity(
+          [{ ...parent, demand: 1, processIds: ['direct'] }, child],
+          resources,
+        ).find((row) => row.resourceId === 'group')?.capacity,
+      ).toBeNull()
+      expect(
+        rollupResourceCapacity(
+          [parent, { ...child, capacity: null, remaining: null }],
+          resources,
+        ).find((row) => row.resourceId === 'group')?.capacity,
+      ).toBeNull()
+    })
   it.each([
     [0, '0'],
     [-0.4, '0'],
