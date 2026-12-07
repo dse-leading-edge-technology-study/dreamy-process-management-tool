@@ -85,7 +85,10 @@ it('shows combined load, filters by project, and switches the chart', async () =
   } as unknown as WorkspaceApi
   const user = userEvent.setup()
   render(
-    <MemoryRouter initialEntries={['/capacity?projectId=a', '/capacity']} initialIndex={1}>
+    <MemoryRouter
+      initialEntries={['/capacity?projectId=a', '/capacity']}
+      initialIndex={1}
+    >
       <QueryClientProvider
         client={
           new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -102,12 +105,18 @@ it('shows combined load, filters by project, and switches the chart', async () =
     name: /資源.*137\.5%.*過負荷/,
   })
   const back = screen.getByRole('button', { name: '戻る' })
-  expect(vi.mocked(api.list).mock.calls.filter(([kind]) => kind === 'processes')).toHaveLength(0)
+  expect(
+    vi.mocked(api.list).mock.calls.filter(([kind]) => kind === 'processes'),
+  ).toHaveLength(0)
   await user.click(cell)
   const dialog = screen.getByRole('dialog', { name: '寄与工程' })
   expect(await within(dialog).findByText('案件A')).toBeVisible()
   expect(within(dialog).getByText('案件B')).toBeVisible()
-  expect(vi.mocked(api.list).mock.calls.filter(([kind]) => kind === 'processes')[0][1]).toMatchObject({
+  expect(
+    vi
+      .mocked(api.list)
+      .mock.calls.filter(([kind]) => kind === 'processes')[0][1],
+  ).toMatchObject({
     conjunction: 'or',
     conditions: [
       { field: 'id', operator: 'eq', value: 'p1' },
@@ -115,8 +124,12 @@ it('shows combined load, filters by project, and switches the chart', async () =
     ],
   })
   fireEvent.click(back)
-  expect(screen.queryByRole('dialog', { name: '寄与工程' })).not.toBeInTheDocument()
-  expect(await screen.findByRole('button', { name: /資源.*62\.5%/ })).toBeVisible()
+  expect(
+    screen.queryByRole('dialog', { name: '寄与工程' }),
+  ).not.toBeInTheDocument()
+  expect(
+    await screen.findByRole('button', { name: /資源.*62\.5%/ }),
+  ).toBeVisible()
   await user.click(screen.getByRole('button', { name: /案件/ }))
   await user.click(await screen.findByRole('option', { name: '全案件' }))
   await user.click(await screen.findByRole('button', { name: /資源.*137\.5%/ }))

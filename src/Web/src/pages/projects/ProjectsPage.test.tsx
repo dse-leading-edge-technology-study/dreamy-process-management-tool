@@ -257,9 +257,7 @@ describe('project list controls', () => {
           : `/projects/${project.id}/${target}`
       expect(link).toHaveAttribute('href', destination)
       await userEvent.click(link)
-      expect(
-        await screen.findByText(destination),
-      ).toBeVisible()
+      expect(await screen.findByText(destination)).toBeVisible()
     },
   )
   it('does not use an untrusted project navigation destination', async () => {

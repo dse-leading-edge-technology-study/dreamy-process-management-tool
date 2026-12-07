@@ -5,7 +5,16 @@ import { CapacityChart } from './CapacityChart'
 it('marks zero capacity with demand on the ratio chart instead of hiding it', () => {
   render(
     <CapacityChart
-      rows={[{ resourceId: 'r', date: '2026-11-26', capacity: 0, demand: 6, unit: 'h', processIds: [] }]}
+      rows={[
+        {
+          resourceId: 'r',
+          date: '2026-11-26',
+          capacity: 0,
+          demand: 6,
+          unit: 'h',
+          processIds: [],
+        },
+      ]}
       type="ratio"
       label="負荷率"
       resourceLabel="資源"
