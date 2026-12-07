@@ -153,7 +153,9 @@ export const router = createBrowserRouter([
       {
         path: 'cross-projects/process-types',
         lazy: async () => ({
-          Component: (await import('../pages/cross-processes/CrossProcessesPage')).default,
+          Component: (
+            await import('../pages/cross-processes/CrossProcessesPage')
+          ).default,
         }),
       },
       {

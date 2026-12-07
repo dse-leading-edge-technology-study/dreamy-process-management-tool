@@ -10,7 +10,9 @@ export function filterCrossProcesses(
 ): Process[] {
   if (!typeId || (from && to && from > to)) return []
   const projectIds = new Set(
-    projects.filter((project) => !status || project.status === status).map((project) => project.id),
+    projects
+      .filter((project) => !status || project.status === status)
+      .map((project) => project.id),
   )
   return processes.filter(
     (process) =>
