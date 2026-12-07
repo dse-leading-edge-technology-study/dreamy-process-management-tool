@@ -132,6 +132,24 @@ export function MasterEditor({
       : savedFields,
     definition.fields,
   )
+  const forbiddenResourceIds = new Set<string>()
+  if (base && definition.kind === 'resource') {
+    forbiddenResourceIds.add(base.id)
+    let changed = true
+    while (changed) {
+      changed = false
+      for (const resource of references.resources) {
+        if (
+          resource.parentId &&
+          forbiddenResourceIds.has(resource.parentId) &&
+          !forbiddenResourceIds.has(resource.id)
+        ) {
+          forbiddenResourceIds.add(resource.id)
+          changed = true
+        }
+      }
+    }
+  }
   const fields = rawFields.map((field) =>
     (field.id === 'roleCode' || field.id === 'roleId') &&
     definition.basicRoles?.length
@@ -149,14 +167,16 @@ export function MasterEditor({
             type: 'select' as const,
             options: [
               { code: '', names: { ja: 'なし（最上位）', en: 'None (root)' } },
-              ...references.resources.map((resource) => ({
-                code: resource.id,
-                names: resource.names,
-              })),
+              ...references.resources
+                .filter((resource) => !forbiddenResourceIds.has(resource.id))
+                .map((resource) => ({
+                  code: resource.id,
+                  names: resource.names,
+                })),
             ],
             defaultValue: null,
           }
-      : field,
+        : field,
   )
   const hidden =
     definition.kind === 'template'

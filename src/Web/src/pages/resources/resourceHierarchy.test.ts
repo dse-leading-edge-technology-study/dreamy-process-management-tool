@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import type { Master } from '../../shared/api'
-import { buildResourceTree, wouldCreateResourceCycle } from './resourceHierarchy'
+import {
+  buildResourceTree,
+  wouldCreateResourceCycle,
+} from './resourceHierarchy'
 
 function resource(
   id: string,

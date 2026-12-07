@@ -28,9 +28,7 @@ export default function ResourcesPage() {
   const [parentId, setParentId] = useState<string | null>(null)
 
   const locale = i18n.resolvedLanguage === 'en' ? 'en' : 'ja'
-  const definition = definitions.data?.find(
-    (item) => item.kind === 'resource',
-  )
+  const definition = definitions.data?.find((item) => item.kind === 'resource')
   const resources =
     collection.data?.items.filter(
       (item) => item.kind === 'resource' && !item.deletedAt,
