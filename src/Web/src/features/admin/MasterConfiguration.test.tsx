@@ -122,22 +122,22 @@ function setup(
   const list = vi.fn(async (resource: string) => {
     return {
       items:
-      resource === 'resources'
-        ? resourceReferences?.resources ?? [
-            {
-              id: 'resource1',
-              name: 'Assembly',
-              names: { ja: '組立', en: 'Assembly' },
-            },
-          ]
-        : resource === 'projects'
-          ? [{ id: 'project1', names: { ja: '案件', en: 'Project' } }]
-          : kind === 'resource'
-            ? (resourceReferences?.masters ?? [])
-            : [target],
-    nextCursor: null,
-    total: 1,
-        calculatedAt: '',
+        resource === 'resources'
+          ? (resourceReferences?.resources ?? [
+              {
+                id: 'resource1',
+                name: 'Assembly',
+                names: { ja: '組立', en: 'Assembly' },
+              },
+            ])
+          : resource === 'projects'
+            ? [{ id: 'project1', names: { ja: '案件', en: 'Project' } }]
+            : kind === 'resource'
+              ? (resourceReferences?.masters ?? [])
+              : [target],
+      nextCursor: null,
+      total: 1,
+      calculatedAt: '',
     }
   })
   const api = {

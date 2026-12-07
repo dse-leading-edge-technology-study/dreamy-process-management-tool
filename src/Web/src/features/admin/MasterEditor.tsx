@@ -132,6 +132,23 @@ export function MasterEditor({
       : savedFields,
     definition.fields,
   )
+  const resourceScopes = new Map(
+    references.resources.map((resource) => [resource.id, resource.projectId]),
+  )
+  const currentResourceScope =
+    base && definition.kind === 'resource'
+      ? (resourceScopes.get(base.id) ?? null)
+      : null
+  const eligibleResourceParentIds = new Set(
+    references.resources
+      .filter(
+        (resource) =>
+          !base ||
+          resource.projectId == null ||
+          resource.projectId === currentResourceScope,
+      )
+      .map((resource) => resource.id),
+  )
   const forbiddenResourceIds = new Set<string>()
   if (base && definition.kind === 'resource') {
     forbiddenResourceIds.add(base.id)
@@ -172,7 +189,11 @@ export function MasterEditor({
             options: [
               { code: '', names: { ja: 'なし（最上位）', en: 'None (root)' } },
               ...references.masters
-                .filter((resource) => !forbiddenResourceIds.has(resource.id))
+                .filter(
+                  (resource) =>
+                    !forbiddenResourceIds.has(resource.id) &&
+                    eligibleResourceParentIds.has(resource.id),
+                )
                 .map((resource) => ({
                   code: resource.id,
                   names: resource.names,
