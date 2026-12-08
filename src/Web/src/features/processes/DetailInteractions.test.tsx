@@ -439,7 +439,7 @@ describe('process detail reference states', () => {
     const errorDescription = await screen.findByText(
       'Process reference data could not be loaded. Retry to try again.',
     )
-    const alert = errorDescription.closest('[role="alert"]')
+    const alert = errorDescription.closest<HTMLElement>('[role="alert"]')
     expect(alert).not.toBeNull()
     expect(
       screen.getByText('Process type', { selector: 'dt' }).nextElementSibling,
@@ -512,7 +512,9 @@ describe('process detail reference states', () => {
       'Process reference data could not be loaded. Retry to try again.',
     )
     await userEvent.click(
-      within(errorDescription.closest('[role="alert"]')!).getByRole('button', {
+      within(
+        errorDescription.closest<HTMLElement>('[role="alert"]')!,
+      ).getByRole('button', {
         name: 'Retry',
       }),
     )
