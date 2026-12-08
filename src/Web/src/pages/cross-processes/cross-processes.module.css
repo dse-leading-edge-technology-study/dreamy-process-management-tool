@@ -1,0 +1,15 @@
+.results {
+  display: grid;
+  grid-template-rows: minmax(180px, 1fr) minmax(180px, 1fr);
+  gap: var(--space-3);
+  flex: 1;
+  min-height: 380px;
+  min-width: 0;
+}
+
+.pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
