@@ -129,11 +129,11 @@
 }
 .compactProjectNav {
   flex-direction: row;
+  flex-wrap: wrap;
   align-items: stretch;
   gap: 12px;
   min-height: 48px;
   padding: 0 12px;
-  overflow-x: auto;
 }
 .compactProjectNav .breadcrumb {
   flex-wrap: nowrap;
@@ -169,6 +169,7 @@
 .projectActions {
   flex: 0 0 auto;
   align-self: center;
+  margin-left: auto;
 }
 .projectNav .projectLinks {
   flex: var(--density-project-links-flex, 0 0 auto);
