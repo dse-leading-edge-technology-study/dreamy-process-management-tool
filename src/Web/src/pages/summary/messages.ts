@@ -7,8 +7,7 @@ export const ja = {
   sectionVisible: '{{section}}を表示',
   fieldChoice: '{{section}}: {{field}}',
   attributeSuffix: '（属性）',
-  noFieldsSelected:
-    '表示する項目がありません。{{configure}}から選択できます。',
+  noFieldsSelected: '表示する項目がありません。{{configure}}から選択できます。',
   processDepth: '工程の表示階層',
   depthLevel: '{{count}}階層',
   allLevels: 'すべての階層',
@@ -82,8 +81,7 @@ export const en = {
   sectionVisible: 'Show {{section}}',
   fieldChoice: '{{section}}: {{field}}',
   attributeSuffix: ' (attribute)',
-  noFieldsSelected:
-    'No fields are selected. Choose fields in {{configure}}.',
+  noFieldsSelected: 'No fields are selected. Choose fields in {{configure}}.',
   processDepth: 'Process depth',
   depthLevel_one: '{{count}} level',
   depthLevel_other: '{{count}} levels',
