@@ -415,23 +415,70 @@ describe('process detail reference states', () => {
     })
   })
 
-  it('shows reference loading errors instead of unavailable or empty values', async () => {
+  it('shows and retries metadata failures even when there are no reference IDs', async () => {
+    const process = await api.get('processes', 'process-1-3')
+    const getMetadata = api.getProcessMetadata.bind(api)
+    const withoutReferences: Process = {
+      ...process,
+      typeCode: '',
+      assigneeIds: [],
+      responsibleId: null,
+    }
+    let shouldFail = true
+    vi.spyOn(api, 'getProcessMetadata').mockImplementation(
+      async (projectId) => {
+        if (shouldFail) throw new Error('metadata unavailable')
+        return getMetadata(projectId)
+      },
+    )
+
+    renderProcessTest(
+      api,
+      <ProcessDetail process={withoutReferences} onClose={vi.fn()} />,
+    )
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('Unable to load')
+    expect(
+      screen.getByText('Process type', { selector: 'dt' }).nextElementSibling,
+    ).toHaveTextContent('None')
+    expect(
+      screen.getByText('Assignees', { selector: 'dt' }).nextElementSibling,
+    ).toHaveTextContent('None')
+
+    shouldFail = false
+    await userEvent.click(within(alert).getByRole('button', { name: 'Retry' }))
+    await waitFor(() =>
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument(),
+    )
+    expect(
+      screen.getByRole('region', { name: `${process.code} ${process.name}` }),
+    ).toBeInTheDocument()
+  })
+
+  it('shows reference errors and retries failed metadata, parent, and resource requests in place', async () => {
     const process = await api.get('processes', 'process-1-3')
     const processList = api.list.bind(api)
-    vi.spyOn(api, 'getProcessMetadata').mockRejectedValue(
-      new Error('metadata unavailable'),
+    const getMetadata = api.getProcessMetadata.bind(api)
+    let shouldFail = true
+    vi.spyOn(api, 'getProcessMetadata').mockImplementation(
+      async (projectId) => {
+        if (shouldFail) throw new Error('metadata unavailable')
+        return getMetadata(projectId)
+      },
     )
     vi.spyOn(api, 'list').mockImplementation(
       async (resource, filters, signal) => {
         if (
           resource === 'processes' &&
           filters?.includeDeleted &&
-          filters.projectId === process.projectId
+          filters.projectId === process.projectId &&
+          shouldFail
         )
           throw new Error('parent process unavailable')
         if (
           resource === 'resources' &&
-          filters?.projectId === process.projectId
+          filters?.projectId === process.projectId &&
+          shouldFail
         )
           throw new Error('resources unavailable')
         return processList(resource, filters, signal)
@@ -456,5 +503,42 @@ describe('process detail reference states', () => {
     expect(field('Resource assignments')).not.toHaveTextContent(
       'Unavailable target',
     )
+
+    shouldFail = false
+    await userEvent.click(
+      within(screen.getByRole('alert')).getByRole('button', { name: 'Retry' }),
+    )
+    const metadata = await getMetadata(process.projectId)
+    const type = metadata.processTypes.find(
+      (candidate) => candidate.id === process.typeCode,
+    )!
+    const parent = (
+      await processList('processes', {
+        projectId: process.projectId,
+        includeDeleted: true,
+      })
+    ).items.find((candidate) => candidate.id === process.parentId)!
+    const assignee = metadata.assignees!.find(
+      (candidate) => candidate.id === process.assigneeIds[0],
+    )!
+    const resource = (
+      await processList('resources', { projectId: process.projectId })
+    ).items.find((candidate) => candidate.id === process.resourceIds[0])!
+    await waitFor(() => {
+      expect(field('Process type')).toHaveTextContent(
+        type.names.en || type.names.ja,
+      )
+      expect(field('Parent process')).toHaveTextContent(parent.name)
+      expect(field('Assignees')).toHaveTextContent(
+        assignee.names.en || assignee.names.ja,
+      )
+      expect(field('Resource assignments')).toHaveTextContent(
+        resource.names.en || resource.names.ja,
+      )
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    })
+    expect(
+      screen.getByRole('region', { name: `${process.code} ${process.name}` }),
+    ).toBeInTheDocument()
   })
 })
