@@ -1938,6 +1938,40 @@ describe('persistent workspace adapter', () => {
       parentId: 'resource-person-1',
     })
   })
+  it('hides unpublished resource drafts under project-scoped parents from other projects', async () => {
+    const api = client()
+    const source = await api.get('masters', 'resource-1')
+    const input = Object.fromEntries(
+      Object.entries(source).filter(
+        ([key]) => !['id', 'version', 'updatedAt', 'deletedAt'].includes(key),
+      ),
+    ) as CreateInput<'masters'>
+    const parentDraft = await api.create('masters', {
+      ...input,
+      id: 'resource-parent-draft',
+      code: 'PARENT-DRAFT',
+      status: 'draft',
+      values: { ...source.values, parentId: 'resource-1' },
+    })
+    const childDraft = await api.create('masters', {
+      ...input,
+      id: 'resource-child-draft',
+      code: 'CHILD-DRAFT',
+      status: 'draft',
+      values: { ...source.values, parentId: parentDraft.id },
+    })
+
+    api.setScenario({ roles: ['employee'], projectIds: ['project-2'] })
+    const resources = await api.list('masters', {
+      conditions: [{ field: 'kind', operator: 'eq', value: 'resource' }],
+    })
+    expect(resources.items.map((master) => master.id)).not.toContain(
+      childDraft.id,
+    )
+    await expect(api.get('masters', childDraft.id)).rejects.toMatchObject({
+      problem: { status: 404 },
+    })
+  })
   it('hides project-scoped resource masters outside the caller project scope', async () => {
     const api = client()
     api.setScenario({ roles: ['employee'], projectIds: ['project-1'] })

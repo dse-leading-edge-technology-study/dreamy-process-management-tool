@@ -282,6 +282,98 @@ it('limits resource parent options to shared and same-project resources', async 
     }),
   ).not.toBeInTheDocument()
 })
+it('keeps project parents available when editing an unpublished resource draft', async () => {
+  await i18n.changeLanguage('en')
+  const runtimeResource: Resource = {
+    id: 'project-parent',
+    name: 'Project parent',
+    names: { ja: '案件親', en: 'Project parent' },
+    description: '',
+    code: 'project-parent',
+    version: 1,
+    updatedAt: '2026-11-26T01:00:00Z',
+    projectId: 'project1',
+    parentId: null,
+    kind: 'team',
+    unit: 'h',
+    capacity: 8,
+    calendarId: 'calendar-standard',
+  }
+  const parentMaster: Master = {
+    id: runtimeResource.id,
+    name: runtimeResource.name,
+    names: runtimeResource.names,
+    description: '',
+    code: runtimeResource.id,
+    version: 1,
+    updatedAt: runtimeResource.updatedAt,
+    kind: 'resource',
+    status: 'published',
+    values: { parentId: null, resourceType: 'group' },
+    holidays: [],
+    workingWeekdays: [],
+    unit: 'h',
+  }
+  setup(
+    'resource',
+    { fields: [field('parentId')] },
+    { id: 'unpublished-child', status: 'draft' },
+    { resourceReferences: { masters: [parentMaster], resources: [runtimeResource] } },
+  )
+
+  const option = await screen.findByRole('option', { name: 'Project parent' })
+  expect(option).toBeInTheDocument()
+})
+it('does not persist dynamic parent options in a resource schema', async () => {
+  await i18n.changeLanguage('en')
+  const runtimeResource: Resource = {
+    id: 'shared-parent',
+    name: 'Shared parent',
+    names: { ja: '共有親', en: 'Shared parent' },
+    description: '',
+    code: 'shared-parent',
+    version: 1,
+    updatedAt: '2026-11-26T01:00:00Z',
+    projectId: null,
+    parentId: null,
+    kind: 'team',
+    unit: 'h',
+    capacity: 8,
+    calendarId: 'calendar-standard',
+  }
+  const parentMaster: Master = {
+    id: runtimeResource.id,
+    name: runtimeResource.name,
+    names: runtimeResource.names,
+    description: '',
+    code: runtimeResource.id,
+    version: 1,
+    updatedAt: runtimeResource.updatedAt,
+    kind: 'resource',
+    status: 'published',
+    values: { parentId: null, resourceType: 'group' },
+    holidays: [],
+    workingWeekdays: [],
+    unit: 'h',
+  }
+  const api = setup(
+    'resource',
+    { fields: [field('parentId')] },
+    { status: 'draft', values: { parentId: null } },
+    { resourceReferences: { masters: [parentMaster], resources: [runtimeResource] } },
+  )
+  const option = await screen.findByRole('option', { name: 'Shared parent' })
+  fireEvent.change(option.closest('select')!, {
+    target: { value: 'shared-parent' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Save draft' }))
+
+  await waitFor(() => expect(api.update).toHaveBeenCalled())
+  const savedSchema = api.update.mock.calls[0][2].schema
+  expect(savedSchema?.find((item) => item.id === 'parentId')).not.toHaveProperty(
+    'options',
+  )
+})
 it.each([
   {
     name: 'required attribute fields',
