@@ -130,10 +130,40 @@ describe('summary preferences and export', () => {
     ).toBeVisible()
   })
 
-  it('indents child process names in the overview table', async () => {
+  it('keeps deep process names available and aligned in a narrow name column', async () => {
     const api = createStubApi({ databaseName: crypto.randomUUID() })
     clients.push(api)
     const preferences = await api.getPreferences()
+    const list = api.list.bind(api)
+    const result = await list('processes', {
+      projectId: 'project-1',
+      limit: 10000,
+    })
+    const sample = result.items[0]
+    const deepName =
+      '最深階層の工程名が長くても詳細を確認できる工程'
+    const nestedProcesses = Array.from({ length: 6 }, (_, index) => ({
+      ...sample,
+      id: `nested-${index + 1}`,
+      parentId: index === 0 ? null : `nested-${index}`,
+      names: {
+        ja: index === 5 ? deepName : `階層 ${index + 1}`,
+        en: `Level ${index + 1}`,
+      },
+    }))
+    vi.spyOn(api, 'list').mockImplementation(
+      async (resource, query, signal) => {
+        const page = await list(resource, query, signal)
+        return resource === 'processes'
+          ? {
+              ...page,
+              items: nestedProcesses,
+              total: nestedProcesses.length,
+              nextCursor: null,
+            }
+          : page
+      },
+    )
     await api.savePreferences({
       ...preferences,
       summaryLayout: {
@@ -149,14 +179,9 @@ describe('summary preferences and export', () => {
         ],
         orderFields: ['customer', 'orderNumbers', 'status'],
         inquiryFields: [],
-        processDepth: 2,
+        processDepth: 0,
       },
     })
-    const processes = (
-      await api.list('processes', { projectId: 'project-1', limit: 10000 })
-    ).items
-    const root = processes.find((process) => !process.parentId)!
-    const child = processes.find((process) => process.parentId === root.id)!
     render(
       <QueryClientProvider client={new QueryClient()}>
         <ApiProvider api={api}>
@@ -170,12 +195,13 @@ describe('summary preferences and export', () => {
     )
     const table = await screen.findByRole('table', { name: '工程一覧' })
     const childLink = within(table).getByRole('link', {
-      name: child.names.ja,
+      name: deepName,
     })
     expect(childLink).toBeVisible()
     expect(
       childLink.closest('td')?.querySelector('[aria-hidden="true"]'),
-    ).toHaveStyle({ width: '16px', minWidth: '4px' })
+    ).toHaveStyle({ width: '20px', flexShrink: '0' })
+    expect(childLink).toHaveAttribute('title', deepName)
   })
 
   it('translates concise setting labels and empty-field guidance into English', async () => {
