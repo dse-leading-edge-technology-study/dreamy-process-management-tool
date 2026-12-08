@@ -1,5 +1,12 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
@@ -7,6 +14,12 @@ import { ApiProvider, type WorkspaceApi } from '../../shared/api'
 import { i18n, registerNamespace } from '../../shared/i18n'
 import * as messages from '../../features/capacity/messages'
 import CapacityPage from './CapacityPage'
+
+vi.mock('chart.js/auto', () => ({
+  default: class {
+    destroy() {}
+  },
+}))
 
 registerNamespace(messages.namespace, messages)
 describe('CapacityPage', () => {
@@ -146,7 +159,8 @@ describe('CapacityPage', () => {
       fireEvent.click(cell)
       if (demand === null) {
         expect(
-          screen.getByText('需要工数').nextElementSibling,
+          within(screen.getByRole('dialog')).getByText('需要工数')
+            .nextElementSibling,
         ).toHaveTextContent('—')
       }
       expect(await screen.findByText('許可された工程')).toBeInTheDocument()

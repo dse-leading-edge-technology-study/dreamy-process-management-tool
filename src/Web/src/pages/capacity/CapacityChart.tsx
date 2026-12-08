@@ -1,3 +1,6 @@
+import { useEffect, useId, useMemo, useRef } from 'react'
+import Chart from 'chart.js/auto'
+import type { ChartData, ChartOptions } from 'chart.js'
 import type { CapacityRow } from '../../shared/api'
 import { nextCapacityPeriod } from '../../features/capacity/capacity'
 import { addDays } from '../../shared/lib/dateOnly'
@@ -5,30 +8,371 @@ import styles from './capacity.module.css'
 
 type ChartRow = Omit<CapacityRow, 'remaining'>
 
-export function CapacityChart({
+type CapacityChartProps = {
+  rows: ChartRow[]
+  type: 'effort' | 'ratio'
+  scale: 'day' | 'week' | 'month'
+  period: { startDate: string; endDate: string }
+  label: string
+  getResourceLabel: (resourceId: string) => string
+  demandLabel: string
+  capacityLabel: string
+  noCapacityLabel: string
+  formatDate: (date: string) => string
+}
+
+function getBounds(
+  date: string,
+  scale: CapacityChartProps['scale'],
+  period: CapacityChartProps['period'],
+) {
+  const end = addDays(nextCapacityPeriod(date, scale), -1)
+  return {
+    start: date < period.startDate ? period.startDate : date,
+    end: end > period.endDate ? period.endDate : end,
+  }
+}
+
+function formatRange(
+  start: string,
+  end: string,
+  formatDate: CapacityChartProps['formatDate'],
+) {
+  return start === end
+    ? formatDate(start)
+    : `${formatDate(start)} – ${formatDate(end)}`
+}
+
+function formatValue(value: number | null) {
+  return value === null ? '—' : String(Number(value.toFixed(2)))
+}
+
+function CapacityPlot({
   rows,
   type,
   scale,
   period,
   label,
   resourceLabel,
+  unit,
+  chartUnit,
+  scaleMax,
   demandLabel,
   capacityLabel,
   noCapacityLabel,
   formatDate,
 }: {
   rows: ChartRow[]
-  type: 'effort' | 'ratio'
-  scale: 'day' | 'week' | 'month'
-  period: { startDate: string; endDate: string }
+  type: CapacityChartProps['type']
+  scale: CapacityChartProps['scale']
+  period: CapacityChartProps['period']
   label: string
   resourceLabel: string
+  unit: string
+  chartUnit: string
+  scaleMax: number
   demandLabel: string
   capacityLabel: string
   noCapacityLabel: string
-  formatDate: (date: string) => string
+  formatDate: CapacityChartProps['formatDate']
 }) {
-  const units = [...new Set(rows.map((row) => row.unit))]
+  const canvasRef = useRef<HTMLCanvasElement>(null)
+  const points = useMemo(
+    () => [...rows].sort((a, b) => a.date.localeCompare(b.date)),
+    [rows],
+  )
+  const chartLabel = `${resourceLabel} · ${label} (${chartUnit})`
+  const legendId = useId()
+  const descriptionId = useId()
+  const chartData = useMemo<
+    ChartData<'line', (number | null)[], string>
+  >(() => {
+    const dates = points.map((row) =>
+      formatRange(
+        getBounds(row.date, scale, period).start,
+        getBounds(row.date, scale, period).end,
+        formatDate,
+      ),
+    )
+    if (type === 'ratio') {
+      return {
+        labels: dates,
+        datasets: [
+          {
+            label,
+            data: points.map((row) =>
+              row.capacity === null || row.demand === null || row.capacity <= 0
+                ? null
+                : (row.demand / row.capacity) * 100,
+            ),
+            borderColor: 'var(--primary)',
+            backgroundColor: 'var(--primary)',
+            pointRadius: 2,
+            pointHoverRadius: 5,
+            borderWidth: 2,
+            tension: 0.25,
+            spanGaps: false,
+          },
+          {
+            label: '100%',
+            data: points.map(() => 100),
+            borderColor: 'var(--danger)',
+            backgroundColor: 'var(--danger)',
+            borderDash: [5, 5],
+            pointRadius: 0,
+            pointHoverRadius: 0,
+            borderWidth: 1.5,
+          },
+        ],
+      }
+    }
+    return {
+      labels: dates,
+      datasets: [
+        {
+          label: demandLabel,
+          data: points.map((row) => row.demand),
+          borderColor: 'var(--primary)',
+          backgroundColor: 'var(--primary)',
+          pointRadius: 2,
+          pointHoverRadius: 5,
+          borderWidth: 2,
+          tension: 0.25,
+          spanGaps: false,
+        },
+        {
+          label: capacityLabel,
+          data: points.map((row) => row.capacity),
+          borderColor: 'var(--success)',
+          backgroundColor: 'var(--success)',
+          pointRadius: 2,
+          pointHoverRadius: 5,
+          borderWidth: 2,
+          tension: 0.25,
+          spanGaps: false,
+        },
+      ],
+    }
+  }, [
+    capacityLabel,
+    demandLabel,
+    formatDate,
+    label,
+    period,
+    points,
+    scale,
+    type,
+  ])
+  const chartOptions = useMemo<ChartOptions<'line'>>(() => {
+    return {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { intersect: false, mode: 'index' },
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          enabled: true,
+          callbacks: {
+            title: (items) => {
+              const row = points[items[0]?.dataIndex ?? -1]
+              if (!row) return ''
+              const bounds = getBounds(row.date, scale, period)
+              return formatRange(bounds.start, bounds.end, formatDate)
+            },
+            label: (context) =>
+              `${context.dataset.label}: ${formatValue(context.parsed.y)}${type === 'ratio' ? '%' : ` ${unit}`}`,
+          },
+        },
+      },
+      scales: {
+        x: {
+          grid: { display: false },
+          ticks: {
+            autoSkip: true,
+            maxTicksLimit: 4,
+            maxRotation: 0,
+            minRotation: 0,
+            callback: (_value, index) => {
+              const row = points[index]
+              return row
+                ? formatDate(getBounds(row.date, scale, period).start)
+                : ''
+            },
+          },
+        },
+        y: {
+          beginAtZero: true,
+          max:
+            type === 'ratio'
+              ? Math.max(110, Math.ceil((scaleMax * 1.1) / 10) * 10)
+              : scaleMax > 0
+                ? scaleMax * 1.1
+                : undefined,
+          title: {
+            display: true,
+            text: type === 'ratio' ? '%' : unit,
+          },
+          ticks: {
+            callback: (value) =>
+              type === 'ratio' ? `${value}%` : String(value),
+          },
+        },
+      },
+    }
+  }, [formatDate, period, points, scale, scaleMax, type, unit])
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+
+    const css = getComputedStyle(canvas)
+    const colorVariables = [
+      ['--primary', '#1d4ed8'],
+      ['--success', '#146c43'],
+      ['--danger', '#b42335'],
+    ] as const
+    const colors = new Map(
+      colorVariables.map(([name, fallback]) => [
+        `var(${name})`,
+        css.getPropertyValue(name).trim() || fallback,
+      ]),
+    )
+    const data: ChartData<'line', (number | null)[], string> = {
+      ...chartData,
+      datasets: chartData.datasets.map((dataset) => ({
+        ...dataset,
+        borderColor:
+          typeof dataset.borderColor === 'string'
+            ? (colors.get(dataset.borderColor) ?? dataset.borderColor)
+            : dataset.borderColor,
+        backgroundColor:
+          typeof dataset.backgroundColor === 'string'
+            ? (colors.get(dataset.backgroundColor) ?? dataset.backgroundColor)
+            : dataset.backgroundColor,
+      })),
+    }
+
+    const chart = new Chart(canvas, {
+      type: 'line',
+      data,
+      options: chartOptions,
+    })
+    return () => chart.destroy()
+  }, [chartData, chartOptions])
+
+  const range =
+    points.length === 0
+      ? ''
+      : formatRange(
+          getBounds(points[0].date, scale, period).start,
+          getBounds(points[points.length - 1].date, scale, period).end,
+          formatDate,
+        )
+  const warnings = points.filter(
+    (row) => row.capacity === 0 && row.demand !== null && row.demand > 0,
+  )
+  const description = points
+    .map((row) => {
+      const bounds = getBounds(row.date, scale, period)
+      const date = formatRange(bounds.start, bounds.end, formatDate)
+      if (type === 'ratio') {
+        const ratio =
+          row.capacity === null || row.demand === null || row.capacity <= 0
+            ? '—'
+            : `${formatValue((row.demand / row.capacity) * 100)}%`
+        return `${date}: ${label} ${ratio}`
+      }
+      return `${date}: ${demandLabel} ${formatValue(row.demand)} ${unit}, ${capacityLabel} ${formatValue(row.capacity)} ${unit}`
+    })
+    .join('、')
+
+  return (
+    <figure className={styles.chart}>
+      <figcaption>{chartLabel}</figcaption>
+      <div className={styles.chartCanvas}>
+        <canvas
+          ref={canvasRef}
+          role="img"
+          aria-label={chartLabel}
+          aria-describedby={`${legendId} ${descriptionId}`}
+        />
+      </div>
+      <ul
+        id={legendId}
+        className={styles.chartLegend}
+        aria-label={`${chartLabel} 凡例`}
+      >
+        {type === 'ratio' ? (
+          <>
+            <li data-series="ratio">{label}</li>
+            <li data-series="threshold">100%</li>
+          </>
+        ) : (
+          <>
+            <li data-series="demand">{demandLabel}</li>
+            <li data-series="capacity">{capacityLabel}</li>
+          </>
+        )}
+      </ul>
+      <p id={descriptionId} className={styles.chartDescription}>
+        {description}
+      </p>
+      <p className={styles.chartFooter}>
+        {type === 'ratio'
+          ? `${range} · — 100%`
+          : `${range} · ${demandLabel} / ${capacityLabel}`}
+      </p>
+      {warnings.map((row) => {
+        const bounds = getBounds(row.date, scale, period)
+        return (
+          <p key={row.date} className={styles.chartWarning}>
+            {formatRange(bounds.start, bounds.end, formatDate)}:{' '}
+            {noCapacityLabel}
+          </p>
+        )
+      })}
+    </figure>
+  )
+}
+
+export function CapacityChart({
+  rows,
+  type,
+  scale,
+  period,
+  label,
+  getResourceLabel,
+  demandLabel,
+  capacityLabel,
+  noCapacityLabel,
+  formatDate,
+}: CapacityChartProps) {
+  const grouped = new Map<string, ChartRow[]>()
+  const unitsByResource = new Map<string, Set<string>>()
+  const scaleMaxByUnit = new Map<string, number>()
+  for (const row of rows) {
+    const key = `${row.resourceId}\u0000${row.unit}`
+    const group = grouped.get(key)
+    if (group) group.push(row)
+    else grouped.set(key, [row])
+    let units = unitsByResource.get(row.resourceId)
+    if (!units) {
+      units = new Set()
+      unitsByResource.set(row.resourceId, units)
+    }
+    units.add(row.unit)
+    const value =
+      type === 'ratio'
+        ? row.capacity !== null && row.capacity > 0 && row.demand !== null
+          ? (row.demand / row.capacity) * 100
+          : 0
+        : Math.max(row.capacity ?? 0, row.demand ?? 0)
+    scaleMaxByUnit.set(
+      row.unit,
+      Math.max(scaleMaxByUnit.get(row.unit) ?? 0, value),
+    )
+  }
+
   return (
     <div
       className={styles.charts}
@@ -36,145 +380,31 @@ export function CapacityChart({
       aria-label={label}
       tabIndex={0}
     >
-      {units.map((unit) => {
-        const chartUnit =
-          type === 'ratio' ? (units.length > 1 ? `${unit}, %` : '%') : unit
-        const chartLabel = `${resourceLabel} · ${label} (${chartUnit})`
-        const points = rows
-          .filter((row) => row.unit === unit)
-          .sort((a, b) => a.date.localeCompare(b.date))
-        const ratio = (row: ChartRow) =>
-          row.capacity === null || row.demand === null || row.capacity <= 0
-            ? null
-            : (row.demand / row.capacity) * 100
-        const values = points
-          .flatMap((row) =>
-            type === 'ratio' ? [ratio(row)] : [row.capacity, row.demand],
-          )
-          .filter((value): value is number => value !== null)
-        const max = Math.max(type === 'ratio' ? 100 : 1, ...values)
-        const step = 520 / Math.max(points.length, 1)
-        const y = (value: number) => 150 - (value / max) * 120
-        const x = (index: number) => 50 + step * (index + 0.5)
-        const bounds = (date: string) => ({
-          start: date < period.startDate ? period.startDate : date,
-          end: [
-            addDays(nextCapacityPeriod(date, scale), -1),
-            period.endDate,
-          ].sort()[0],
-        })
-        const range = (start: string, end: string) =>
-          start === end
-            ? formatDate(start)
-            : `${formatDate(start)} – ${formatDate(end)}`
-        const pointLabel = (date: string) => {
-          const { start, end } = bounds(date)
-          return range(start, end)
-        }
+      {[...grouped.entries()].map(([key, points]) => {
+        const [resourceId, unit] = key.split('\u0000')
         return (
-          <figure key={unit} className={styles.chart}>
-            <figcaption>{chartLabel}</figcaption>
-            <svg viewBox="0 0 600 180" role="img" aria-label={chartLabel}>
-              <line x1="50" y1="150" x2="570" y2="150" stroke="currentColor" />
-              <text x="4" y="34" fill="currentColor">
-                {Math.round(max * 100) / 100}
-              </text>
-              <text x="25" y="150" fill="currentColor">
-                0
-              </text>
-              {type === 'ratio' && (
-                <g>
-                  <line
-                    x1="50"
-                    y1={y(100)}
-                    x2="570"
-                    y2={y(100)}
-                    stroke="var(--danger)"
-                    strokeDasharray="4 4"
-                  />
-                  {y(100) >= 50 && y(100) <= 134 && (
-                    <text x="4" y={y(100)} fill="currentColor">
-                      100%
-                    </text>
-                  )}
-                </g>
-              )}
-              {points.map((row, index) => {
-                const current = type === 'ratio' ? ratio(row) : row.capacity
-                const next = points[index + 1]
-                const nextValue = next
-                  ? type === 'ratio'
-                    ? ratio(next)
-                    : next.capacity
-                  : null
-                return (
-                  <g key={row.date}>
-                    <title>{`${pointLabel(row.date)}: ${demandLabel} ${row.demand ?? '—'}, ${capacityLabel} ${row.capacity ?? '—'}`}</title>
-                    {type === 'ratio' &&
-                      row.capacity === 0 &&
-                      row.demand !== null &&
-                      row.demand > 0 && (
-                        <line
-                          x1={x(index)}
-                          x2={x(index)}
-                          y1="18"
-                          y2="24"
-                          stroke="var(--danger)"
-                          strokeWidth="2"
-                        />
-                      )}
-                    {type === 'effort' && row.demand !== null && (
-                      <rect
-                        x={x(index) - Math.min(step * 0.3, 10)}
-                        y={y(row.demand)}
-                        width={Math.min(step * 0.6, 20)}
-                        height={150 - y(row.demand)}
-                        fill="var(--primary)"
-                      />
-                    )}
-                    {current !== null && (
-                      <circle
-                        cx={x(index)}
-                        cy={y(current)}
-                        r="3"
-                        fill="var(--danger)"
-                      />
-                    )}
-                    {current !== null && nextValue !== null && (
-                      <line
-                        x1={x(index)}
-                        y1={y(current)}
-                        x2={x(index + 1)}
-                        y2={y(nextValue)}
-                        stroke="var(--danger)"
-                      />
-                    )}
-                  </g>
-                )
-              })}
-            </svg>
-            <div>
-              {range(
-                bounds(points[0].date).start,
-                bounds(points[points.length - 1].date).end,
-              )}{' '}
-              ·{' '}
-              {type === 'effort'
-                ? `■ ${demandLabel} / — ${capacityLabel}`
-                : '— 100%'}
-            </div>
-            {type === 'ratio' &&
-              points
-                .filter(
-                  (row) =>
-                    row.capacity === 0 && row.demand !== null && row.demand > 0,
-                )
-                .map((row) => (
-                  <div key={row.date}>
-                    {pointLabel(row.date)}: {noCapacityLabel}
-                  </div>
-                ))}
-          </figure>
+          <CapacityPlot
+            key={key}
+            rows={points}
+            type={type}
+            scale={scale}
+            period={period}
+            label={label}
+            resourceLabel={getResourceLabel(resourceId)}
+            unit={unit}
+            chartUnit={
+              type === 'ratio'
+                ? (unitsByResource.get(resourceId)?.size ?? 0) > 1
+                  ? `${unit}, %`
+                  : '%'
+                : unit
+            }
+            scaleMax={scaleMaxByUnit.get(unit) ?? 0}
+            demandLabel={demandLabel}
+            capacityLabel={capacityLabel}
+            noCapacityLabel={noCapacityLabel}
+            formatDate={formatDate}
+          />
         )
       })}
     </div>

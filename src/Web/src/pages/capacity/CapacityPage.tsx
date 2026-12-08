@@ -481,19 +481,19 @@ export default function CapacityPage() {
       {canLoad && query.data && resources.isSuccess && (
         <Card className={styles.timelineCard}>
           <CapacityChart
-            rows={rows.filter(
-              (row) => row.resourceId === (resourceId || timelineRows[0]?.id),
-            )}
+            rows={
+              resourceId
+                ? rows.filter((row) => row.resourceId === resourceId)
+                : rows
+            }
             type={chartType}
             scale={scale}
             period={period}
             label={t(chartType === 'ratio' ? 'ratioChart' : 'effortChart')}
-            resourceLabel={(() => {
-              const resource = resourcesById.get(
-                resourceId || timelineRows[0]?.id || '',
-              )
-              return resource ? localeName(resource) : ''
-            })()}
+            getResourceLabel={(id) => {
+              const resource = resourcesById.get(id)
+              return resource ? localeName(resource) : id
+            }}
             demandLabel={t('demand')}
             capacityLabel={t('capacity')}
             noCapacityLabel={t('no-capacity')}

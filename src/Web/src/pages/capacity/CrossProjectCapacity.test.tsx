@@ -14,6 +14,12 @@ import { registerNamespace } from '../../shared/i18n'
 import * as messages from '../../features/capacity/messages'
 import CapacityPage from './CapacityPage'
 
+vi.mock('chart.js/auto', () => ({
+  default: class {
+    destroy() {}
+  },
+}))
+
 registerNamespace(messages.namespace, messages)
 
 function BackButton() {
@@ -391,7 +397,7 @@ it('refreshes the resource hierarchy before recalculating and retries a failed r
   )
 })
 
-it('uses the saved date format in chart ranges, point titles, and zero-capacity warnings', async () => {
+it('uses the saved date format in chart labels, descriptions, and zero-capacity warnings', async () => {
   const api = {
     getSession: vi.fn().mockResolvedValue({
       authenticated: true,
@@ -454,7 +460,10 @@ it('uses the saved date format in chart ranges, point titles, and zero-capacity 
   expect(
     within(chart).getByText(/26\/11\/2026 – 28\/11\/2026: 能力なし/),
   ).toBeInTheDocument()
-  expect(chart.querySelector('title')).toHaveTextContent(
+  const image = within(chart).getByRole('img', { name: /負荷率/ })
+  const descriptionId = image.getAttribute('aria-describedby')?.split(' ')[1]
+  expect(descriptionId).not.toBeNull()
+  expect(document.getElementById(descriptionId!)).toHaveTextContent(
     '26/11/2026 – 28/11/2026',
   )
   expect(vi.mocked(api.getCapacity)).toHaveBeenLastCalledWith(

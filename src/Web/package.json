@@ -25,6 +25,7 @@
     "@tanstack/react-query": "^5.108.4",
     "@tanstack/react-table": "^9.3.1",
     "@tanstack/react-virtual": "^3.14.28",
+    "chart.js": "^4.6.3",
     "dexie": "^4.4.7",
     "exceljs": "^4.4.0",
     "i18next": "^27.2.9",
