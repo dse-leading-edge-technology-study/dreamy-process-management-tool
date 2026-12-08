@@ -464,7 +464,9 @@ export default function SummaryPage() {
                     ))}
                   </dl>
                 ) : (
-                  <EmptyLine>{t('noFieldsSelected')}</EmptyLine>
+                  <EmptyLine>
+                    {t('noFieldsSelected', { configure: t('configure') })}
+                  </EmptyLine>
                 )}
               </Card>
             )
@@ -494,7 +496,10 @@ export default function SummaryPage() {
                           <span
                             className={styles.processIndent}
                             aria-hidden="true"
-                            style={{ width: depth * 16 }}
+                            style={{
+                              width: depth * 16,
+                              minWidth: Math.min(depth * 4, 24),
+                            }}
                           />
                           <Link
                             to={`${base}/processes/${encodeURIComponent(process.id)}`}
