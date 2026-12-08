@@ -489,6 +489,7 @@ export default function SummaryPage() {
                   {
                     key: 'name',
                     label: t('process'),
+                    kind: 'name',
                     render: (process) => {
                       const depth = depths.get(process.id) ?? 0
                       const processName =
@@ -505,7 +506,6 @@ export default function SummaryPage() {
                           />
                           <Link
                             to={`${base}/processes/${encodeURIComponent(process.id)}`}
-                            title={processName}
                           >
                             {processName}
                           </Link>
