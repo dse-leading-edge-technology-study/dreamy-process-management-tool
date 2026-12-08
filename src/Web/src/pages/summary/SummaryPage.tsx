@@ -297,6 +297,8 @@ export default function SummaryPage() {
     1,
     [...depths.values()].reduce((max, depth) => Math.max(max, depth + 1), 0),
   )
+  const processIndentStep =
+    maxDepth > 1 ? Math.min(4, 32 / (maxDepth - 1)) : 4
   const overviewProcesses = processRows.filter(
     (process) =>
       layout.processDepth === 0 ||
@@ -500,7 +502,7 @@ export default function SummaryPage() {
                             className={styles.processIndent}
                             aria-hidden="true"
                             style={{
-                              width: Math.min(depth * 4, 32),
+                              width: depth * processIndentStep,
                               flexShrink: 0,
                             }}
                           />
