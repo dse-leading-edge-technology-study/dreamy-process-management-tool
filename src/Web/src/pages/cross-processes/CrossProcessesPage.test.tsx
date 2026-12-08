@@ -13,6 +13,7 @@ import { ApiProvider } from '../../shared/api'
 import { createStubApi } from '../../shared/api/stub'
 import { i18n } from '../../shared/i18n'
 import CrossProcessesPage from './CrossProcessesPage'
+import styles from './cross-processes.module.css'
 
 let api: ReturnType<typeof createStubApi>
 beforeEach(async () => {
@@ -251,4 +252,5 @@ it('shows reversed-period feedback associated with the end-date filter', async (
   const error = screen.getByText('終了日は開始日以降にしてください')
   expect(endDate).toHaveAttribute('aria-invalid', 'true')
   expect(endDate).toHaveAttribute('aria-describedby', error.id)
+  expect(endDate).toHaveClass(styles.dateEndFilter)
 })
