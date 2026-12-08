@@ -1972,6 +1972,44 @@ describe('persistent workspace adapter', () => {
       problem: { status: 404 },
     })
   })
+  it('removes persisted parent choices from resource master reads', async () => {
+    const api = client()
+    const master = await api.get('masters', 'resource-person-1')
+    const parentField: FieldDefinition = {
+      id: 'parentId',
+      type: 'select',
+      names: { ja: '親資源', en: 'Parent resource' },
+      required: false,
+      editable: true,
+      searchable: false,
+      defaultValue: null,
+      options: [
+        {
+          code: 'project-private-resource',
+          names: { ja: '限定資源', en: 'Private resource' },
+        },
+      ],
+    }
+    await api.update('masters', master.id, {
+      version: master.version,
+      schema: [parentField],
+    })
+    api.setScenario({ roles: ['employee'], projectIds: [] })
+
+    const listed = await api.list('masters', {
+      conditions: [{ field: 'id', operator: 'eq', value: master.id }],
+    })
+    const listedField = listed.items[0].draft?.schema?.find(
+      (field) => field.id === 'parentId',
+    )
+    const fetched = await api.get('masters', master.id)
+    const fetchedField = fetched.draft?.schema?.find(
+      (field) => field.id === 'parentId',
+    )
+
+    expect(listedField).not.toHaveProperty('options')
+    expect(fetchedField).not.toHaveProperty('options')
+  })
   it('hides project-scoped resource masters outside the caller project scope', async () => {
     const api = client()
     api.setScenario({ roles: ['employee'], projectIds: ['project-1'] })
