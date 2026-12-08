@@ -53,7 +53,7 @@ describe('summary preferences and export', () => {
     const table = await screen.findByRole('table', { name: '工程一覧' })
     expect(
       within(table).getByText('工程一覧', { selector: 'caption' }),
-    ).toHaveClass(/visuallyHidden/)
+    ).toHaveClass(/visuallyHiddenCaption/)
   })
 
   it('explains how to show fields when inquiry information is empty', async () => {
@@ -113,14 +113,15 @@ describe('summary preferences and export', () => {
     await userEvent.click(
       screen.getByRole('button', { name: '表示項目・警告' }),
     )
-    const standard = screen.getAllByRole('checkbox', {
+    const dialog = screen.getByRole('dialog')
+    const standard = within(dialog).getAllByRole('checkbox', {
       name: '受注情報: 受注番号',
     })
-    const attribute = screen.getAllByRole('checkbox', {
+    const attribute = within(dialog).getAllByRole('checkbox', {
       name: '受注情報: 受注番号（属性）',
     })
-    expect(standard).toHaveLength(2)
-    expect(attribute).toHaveLength(2)
+    expect(standard).toHaveLength(1)
+    expect(attribute).toHaveLength(1)
     expect(
       within(standard[0].closest('label')!).getByText('受注番号'),
     ).toBeVisible()
@@ -174,7 +175,7 @@ describe('summary preferences and export', () => {
     expect(childLink).toBeVisible()
     expect(
       childLink.closest('td')?.querySelector('[aria-hidden="true"]'),
-    ).toHaveStyle({ flex: '0 1 16px' })
+    ).toHaveStyle({ width: '16px' })
   })
 
   it('translates concise setting labels and empty-field guidance into English', async () => {
@@ -447,7 +448,9 @@ describe('summary preferences and export', () => {
       screen.getByRole('button', { name: '表示項目・警告' }),
     )
     await userEvent.click(
-      screen.getByRole('checkbox', { name: '引合情報: 引合番号' }),
+      screen.getByRole('checkbox', {
+        name: '引合情報: 引合番号（属性）',
+      }),
     )
     const latest = await api.getPreferences()
     await api.savePreferences({

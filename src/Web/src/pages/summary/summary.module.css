@@ -39,6 +39,14 @@
 .attributes small {
   color: var(--color-text-muted);
 }
+.processName {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.processIndent {
+  flex: 0 0 auto;
+}
 .metrics .note {
   display: block;
 }

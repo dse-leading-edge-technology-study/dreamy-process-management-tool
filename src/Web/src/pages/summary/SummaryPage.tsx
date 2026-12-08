@@ -441,29 +441,34 @@ export default function SummaryPage() {
       <div className={styles.sections}>
         {(['orderInfo', 'inquiryInfo'] as const)
           .filter(visible)
-          .map((section) => (
-            <Card key={section} title={t(section)}>
-              <dl className={styles.attributes}>
-                {fieldOptions
-                  .filter((field) =>
-                    layout[
-                      section === 'orderInfo' ? 'orderFields' : 'inquiryFields'
-                    ].includes(field.id),
-                  )
-                  .map((field) => (
-                    <div key={field.id}>
-                      <dt>{field.names[locale] || field.names.ja}</dt>
-                      <dd>
-                        {formatField(field)}
-                        {field.unit && formatField(field) !== '—' && (
-                          <small> {field.unit}</small>
-                        )}
-                      </dd>
-                    </div>
-                  ))}
-              </dl>
-            </Card>
-          ))}
+          .map((section) => {
+            const selectedFields = fieldOptions.filter((field) =>
+              layout[
+                section === 'orderInfo' ? 'orderFields' : 'inquiryFields'
+              ].includes(field.id),
+            )
+            return (
+              <Card key={section} title={t(section)}>
+                {selectedFields.length ? (
+                  <dl className={styles.attributes}>
+                    {selectedFields.map((field) => (
+                      <div key={field.id}>
+                        <dt>{field.names[locale] || field.names.ja}</dt>
+                        <dd>
+                          {formatField(field)}
+                          {field.unit && formatField(field) !== '—' && (
+                            <small> {field.unit}</small>
+                          )}
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                ) : (
+                  <EmptyLine>{t('noFieldsSelected')}</EmptyLine>
+                )}
+              </Card>
+            )
+          })}
       </div>
       {visible('processes') && (
         <Card title={t('processes')}>
@@ -472,6 +477,7 @@ export default function SummaryPage() {
               <DataTable
                 tableId="summary-processes"
                 caption={t('processes')}
+                captionVisuallyHidden
                 rows={overviewProcesses.slice(
                   currentPage * processPageSize,
                   (currentPage + 1) * processPageSize,
@@ -481,13 +487,23 @@ export default function SummaryPage() {
                   {
                     key: 'name',
                     label: t('process'),
-                    render: (process) => (
-                      <Link
-                        to={`${base}/processes/${encodeURIComponent(process.id)}`}
-                      >
-                        {process.names[locale] || process.names.ja}
-                      </Link>
-                    ),
+                    render: (process) => {
+                      const depth = depths.get(process.id) ?? 0
+                      return (
+                        <span className={styles.processName}>
+                          <span
+                            className={styles.processIndent}
+                            aria-hidden="true"
+                            style={{ width: depth * 16 }}
+                          />
+                          <Link
+                            to={`${base}/processes/${encodeURIComponent(process.id)}`}
+                          >
+                            {process.names[locale] || process.names.ja}
+                          </Link>
+                        </span>
+                      )
+                    },
                   },
                   {
                     key: 'start',
@@ -975,9 +991,18 @@ export default function SummaryPage() {
                     <CheckboxField
                       key={field.id}
                       disabled={savePreferences.isPending}
-                      label={t('fieldChoice', {
+                      label={`${field.names[locale] || field.names.ja}${
+                        field.id.startsWith('attribute:')
+                          ? t('attributeSuffix')
+                          : ''
+                      }`}
+                      aria-label={t('fieldChoice', {
                         section: t(section),
-                        field: field.names[locale] || field.names.ja,
+                        field: `${field.names[locale] || field.names.ja}${
+                          field.id.startsWith('attribute:')
+                            ? t('attributeSuffix')
+                            : ''
+                        }`,
                       })}
                       checked={selected.includes(field.id)}
                       onChange={(checked) =>
