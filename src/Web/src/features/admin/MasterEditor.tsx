@@ -132,18 +132,17 @@ export function MasterEditor({
       : savedFields,
     definition.fields,
   )
-  const resourceScopes = new Map(
-    references.resources.map((resource) => [resource.id, resource.projectId]),
-  )
+  const currentResource = base
+    ? references.resources.find((resource) => resource.id === base.id)
+    : undefined
   const currentResourceScope =
-    base && definition.kind === 'resource'
-      ? (resourceScopes.get(base.id) ?? null)
-      : null
+    definition.kind === 'resource' ? currentResource?.projectId : null
   const eligibleResourceParentIds = new Set(
     references.resources
       .filter(
         (resource) =>
           !base ||
+          !currentResource ||
           resource.projectId == null ||
           resource.projectId === currentResourceScope,
       )
@@ -398,7 +397,13 @@ export function MasterEditor({
           ...base?.draftValues,
           ...typedValues(fields, values.values),
         },
-        schema: fields,
+        schema: fields.map((field) => {
+          if (field.id !== 'parentId' || definition.kind !== 'resource')
+            return field
+          const storedField = { ...field }
+          delete storedField.options
+          return storedField
+        }),
         definitions: normalize(definitions),
         inputDefinitions: normalize(inputDefinitions),
         holidays,

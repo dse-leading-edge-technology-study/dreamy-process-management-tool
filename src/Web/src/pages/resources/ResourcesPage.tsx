@@ -88,8 +88,12 @@ export default function ResourcesPage() {
           {String(node.master.values.resourceType ?? node.master.code)}
         </span>
         <Button
-          disabled={!canCreate}
-          disabledReason={t('common:disabledReasons.permission')}
+          disabled={!canCreate || node.master.status !== 'published'}
+          disabledReason={
+            !canCreate
+              ? t('common:disabledReasons.permission')
+              : t('resourceParentMustBePublished')
+          }
           onClick={() => openCreate(node.master.id)}
         >
           {t('addChild')}

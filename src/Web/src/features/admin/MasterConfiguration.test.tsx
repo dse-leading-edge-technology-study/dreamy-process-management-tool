@@ -318,7 +318,12 @@ it('keeps project parents available when editing an unpublished resource draft',
     'resource',
     { fields: [field('parentId')] },
     { id: 'unpublished-child', status: 'draft' },
-    { resourceReferences: { masters: [parentMaster], resources: [runtimeResource] } },
+    {
+      resourceReferences: {
+        masters: [parentMaster],
+        resources: [runtimeResource],
+      },
+    },
   )
 
   const option = await screen.findByRole('option', { name: 'Project parent' })
@@ -360,7 +365,12 @@ it('does not persist dynamic parent options in a resource schema', async () => {
     'resource',
     { fields: [field('parentId')] },
     { status: 'draft', values: { parentId: null } },
-    { resourceReferences: { masters: [parentMaster], resources: [runtimeResource] } },
+    {
+      resourceReferences: {
+        masters: [parentMaster],
+        resources: [runtimeResource],
+      },
+    },
   )
   const option = await screen.findByRole('option', { name: 'Shared parent' })
   fireEvent.change(option.closest('select')!, {
@@ -370,9 +380,9 @@ it('does not persist dynamic parent options in a resource schema', async () => {
 
   await waitFor(() => expect(api.update).toHaveBeenCalled())
   const savedSchema = api.update.mock.calls[0][2].schema
-  expect(savedSchema?.find((item) => item.id === 'parentId')).not.toHaveProperty(
-    'options',
-  )
+  expect(
+    savedSchema?.find((item) => item.id === 'parentId'),
+  ).not.toHaveProperty('options')
 })
 it.each([
   {

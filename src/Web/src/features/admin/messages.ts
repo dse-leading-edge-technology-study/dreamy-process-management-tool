@@ -83,6 +83,8 @@ export const ja = {
   moveRelationshipDown: '関係を下へ {{index}}',
   removeRelationship: '関係を削除 {{index}}',
   resourceRelationships: '資源包含・所属',
+  resourceParentMustBePublished:
+    '子資源を追加するには、先にこの資源の公開が必要です',
   addResourceRelationship: '資源関係を追加',
   relationResource: '資源 {{index}}',
   membershipType: '所属種別 {{index}}',
@@ -372,6 +374,7 @@ export const en = {
   moveRelationshipDown: 'Move relationship down {{index}}',
   removeRelationship: 'Remove relationship {{index}}',
   resourceRelationships: 'Resource inclusion and memberships',
+  resourceParentMustBePublished: 'Publish this resource before adding a child.',
   addResourceRelationship: 'Add resource relationship',
   relationResource: 'Resource {{index}}',
   membershipType: 'Membership type {{index}}',

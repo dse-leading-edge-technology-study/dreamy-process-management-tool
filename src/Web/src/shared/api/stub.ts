@@ -161,6 +161,7 @@ class PersistentWorkspaceApi implements StubApi {
   private scenario: StubScenario
   private discoveredProjectIds = syntheticUser.projectIds
   private masterPermissionRules: ResourceMap['masters'][] = []
+  private resourceMasters = new Map<string, ResourceMap['masters']>()
   private runtimeResources = new Map<string, Resource>()
   constructor(options: StubOptions) {
     this.db = new WorkspaceDatabase(
@@ -198,7 +199,13 @@ class PersistentWorkspaceApi implements StubApi {
         resource,
       ]),
     )
-    this.masterPermissionRules = (await this.db.all('masters')).filter(
+    const masters = await this.db.all('masters')
+    this.resourceMasters = new Map(
+      masters
+        .filter((master) => master.kind === 'resource')
+        .map((master) => [master.id, master]),
+    )
+    this.masterPermissionRules = masters.filter(
       (master) =>
         master.kind === 'master-permissions' &&
         master.status === 'published' &&
@@ -245,13 +252,14 @@ class PersistentWorkspaceApi implements StubApi {
       const master = entity as ResourceMap['masters']
       if (!this.masterCapabilities(master.kind).canRead) return false
       if (master.kind === 'resource') {
-        const runtimeResource = this.runtimeResources.get(master.id)
+        const projectId = this.resourceMasterProjectId(
+          master.id,
+          new Set(),
+          master,
+        )
         if (
-          runtimeResource &&
-          !this.visible(
-            'resources',
-            runtimeResource as ResourceMap['resources'],
-          )
+          projectId === undefined ||
+          (projectId !== null && !user.projectIds.includes(projectId))
         )
           return false
       }
@@ -277,6 +285,24 @@ class PersistentWorkspaceApi implements StubApi {
         return true
     }
     return !projectId || user.projectIds.includes(String(projectId))
+  }
+  private resourceMasterProjectId(
+    id: string,
+    seen = new Set<string>(),
+    candidate?: ResourceMap['masters'],
+  ): string | null | undefined {
+    const resource = this.runtimeResources.get(id)
+    if (resource) return resource.projectId
+    if (seen.has(id)) return undefined
+    seen.add(id)
+    const master =
+      this.resourceMasters.get(id) ??
+      (candidate?.id === id ? candidate : undefined)
+    if (!master) return undefined
+    const values = master.draft?.values ?? master.draftValues ?? master.values
+    const parentId = values.parentId
+    if (typeof parentId !== 'string' || !parentId) return null
+    return this.resourceMasterProjectId(parentId, seen)
   }
   private writable(resource: ResourceName) {
     const roles = this.user().roles
