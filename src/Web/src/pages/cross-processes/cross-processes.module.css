@@ -1,3 +1,20 @@
+.filters {
+  align-items: flex-start;
+}
+
+.filters > span {
+  align-self: flex-end;
+}
+
+.filters > div:has(> input.dateEndFilter) {
+  flex-basis: 240px;
+  width: 240px;
+}
+
+.filters > div:has(> input.dateEndFilter) > span {
+  white-space: nowrap;
+}
+
 .results {
   display: grid;
   grid-template-rows: minmax(180px, 1fr) minmax(180px, 1fr);

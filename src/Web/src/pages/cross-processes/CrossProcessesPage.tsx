@@ -23,7 +23,7 @@ import styles from './cross-processes.module.css'
 
 registerNamespace('crossProcesses', {
   ja: {
-    title: '工程種別別の横断表示',
+    title: '工程種別で見る',
     type: '工程種別',
     choose: '選択してください',
     status: '案件状態',
@@ -263,6 +263,7 @@ export default function CrossProcessesPage() {
         onRefresh={retry}
         filters={
           <FilterBar
+            className={styles.filters}
             active={Boolean(
               type || status || from || to || invalidFrom || invalidTo,
             )}
@@ -317,6 +318,7 @@ export default function CrossProcessesPage() {
               onChange={setTo}
               onInvalidChange={setInvalidTo}
               error={from && to && from > to ? t('invalid') : undefined}
+              className={styles.dateEndFilter}
             />
           </FilterBar>
         }
