@@ -28,11 +28,15 @@ test('keeps the clear action aligned with inputs when the period is reversed', a
     path: join(screenshotFolder, '01-reversed-period.png'),
   })
 
-  const endDateBox = await endDate.boundingBox()
-  const clearButtonBox = await clearButton.boundingBox()
-  if (!endDateBox || !clearButtonBox) {
-    throw new Error('Date filter or clear button is not visible')
+  const [startDateBox, endDateBox, clearButtonBox] = await Promise.all([
+    startDate.boundingBox(),
+    endDate.boundingBox(),
+    clearButton.boundingBox(),
+  ])
+  if (!startDateBox || !endDateBox || !clearButtonBox) {
+    throw new Error('Date filters or clear button are not visible')
   }
+  expect(startDateBox.y).toBe(endDateBox.y)
   expect(clearButtonBox.y).toBe(endDateBox.y)
 
   const reversedErrorLayout = await page
