@@ -32,7 +32,7 @@ test('keeps the timeline usable when the chart contains many warnings', async ({
       chart.evaluate((element) => element.scrollHeight > element.clientHeight),
     )
     .toBe(true)
-  const timeline = page.getByRole('region', { name: '負荷' })
+  const timeline = page.getByRole('region', { name: '負荷', exact: true })
   await timeline.evaluate((element) => {
     element.scrollLeft = 36 * 42
   })
