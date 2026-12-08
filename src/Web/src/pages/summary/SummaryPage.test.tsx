@@ -175,7 +175,7 @@ describe('summary preferences and export', () => {
     expect(childLink).toBeVisible()
     expect(
       childLink.closest('td')?.querySelector('[aria-hidden="true"]'),
-    ).toHaveStyle({ width: '16px' })
+    ).toHaveStyle({ width: '16px', minWidth: '4px' })
   })
 
   it('translates concise setting labels and empty-field guidance into English', async () => {
@@ -198,7 +198,7 @@ describe('summary preferences and export', () => {
     })
     expect(
       within(inquiry.closest('section')!).getByText(
-        'No fields are selected. Choose fields in Display items / alerts.',
+        'No fields are selected. Choose fields in Indicators / alerts.',
       ),
     ).toBeVisible()
     await userEvent.click(
