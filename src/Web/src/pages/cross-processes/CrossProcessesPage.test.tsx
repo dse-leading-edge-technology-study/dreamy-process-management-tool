@@ -13,6 +13,7 @@ import { ApiProvider } from '../../shared/api'
 import { createStubApi } from '../../shared/api/stub'
 import { i18n } from '../../shared/i18n'
 import CrossProcessesPage from './CrossProcessesPage'
+import styles from './cross-processes.module.css'
 
 let api: ReturnType<typeof createStubApi>
 beforeEach(async () => {
@@ -227,4 +228,29 @@ it('uses the current type color unless a process has its own color', async () =>
     })
     expect(bar.parentElement?.style.getPropertyValue('--bar-color')).toBe(color)
   }
+})
+
+it('uses the same wording as the project list entry for its heading', () => {
+  setup()
+
+  expect(
+    screen.getByRole('heading', { name: '工程種別で見る' }),
+  ).toBeInTheDocument()
+})
+
+it('shows reversed-period feedback associated with the end-date filter', async () => {
+  setup()
+  await screen.findByRole('option', { name: '作業' })
+  fireEvent.change(screen.getByLabelText('期間開始'), {
+    target: { value: '2027-02-01' },
+  })
+  fireEvent.change(screen.getByLabelText('期間終了'), {
+    target: { value: '2027-01-31' },
+  })
+
+  const endDate = screen.getByLabelText('期間終了')
+  const error = screen.getByText('終了日は開始日以降にしてください')
+  expect(endDate).toHaveAttribute('aria-invalid', 'true')
+  expect(endDate).toHaveAttribute('aria-describedby', error.id)
+  expect(endDate).toHaveClass(styles.dateEndFilter)
 })

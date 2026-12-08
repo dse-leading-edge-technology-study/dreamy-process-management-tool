@@ -1,3 +1,19 @@
+.filters {
+  align-items: flex-start;
+}
+
+.filters > span > button {
+  align-self: flex-start;
+  margin-block-start: calc(
+    var(--font-md) * 1.5 + var(--density-field-gap, 4px)
+  );
+}
+
+.filters > div:has(> input.dateEndFilter) {
+  flex-basis: 240px;
+  width: 240px;
+}
+
 .results {
   display: grid;
   grid-template-rows: minmax(180px, 1fr) minmax(180px, 1fr);
