@@ -31,7 +31,7 @@ Phase 1〜3 の 16 ページ群について、入力・操作・ダイアログ�
 | `process-detail` / page-process-detail | `/projects/:id/processes/:processId`、詳細・入力・変更 Dialog                          | FNC-001 REQ/AC-002、005〜007、009、FNC-005 REQ/AC-032〜034、038、[FNC-006](../specifications/process-management/features/FNC-006-resources-capacity.md) REQ/AC-043                                                                                                                                             |             21 |
 | `wbs` / page-wbs                       | `/projects/:id/wbs`                                                                    | FNC-002 REQ/AC-011〜013、015〜016、BR-007                                                                                                                                                                                                                                                                      |             12 |
 | `generation` / page-generation         | `/projects/:id/generation`                                                             | [FNC-003](../specifications/process-management/features/FNC-003-process-generation.md) REQ/AC-017〜025                                                                                                                                                                                                         |              7 |
-| `capacity` / page-capacity             | `/projects/:id/capacity`                                                               | FNC-006 REQ/AC-040〜045、BR-015                                                                                                                                                                                                                                                                                |              6 |
+| `capacity` / page-capacity             | `/capacity`                                                                            | FNC-006 REQ/AC-040〜045、BR-015                                                                                                                                                                                                                                                                                |              6 |
 | `alerts` / page-alerts                 | `/alerts`                                                                              | FNC-007 REQ/AC-046〜048、BR-016                                                                                                                                                                                                                                                                                |              6 |
 | `jobs` / page-jobs                     | `/jobs`、取込・プレビュー・文書 Dialog                                                 | FNC-008 REQ/AC-049〜051、[RPT-001](../external-design/process-management/reports/RPT-001-project-output.md)、[IF-001](../external-design/process-management/integrations/IF-001-data-exchange.md)                                                                                                              |             18 |
 | `integrations` / page-integrations     | `/admin/integrations`                                                                  | [FNC-010](../specifications/process-management/features/FNC-010-data-integration.md) REQ/AC-055〜061、IF-001                                                                                                                                                                                                   |             10 |
@@ -79,7 +79,7 @@ Phase 1〜3 の 16 ページ群について、入力・操作・ダイアログ�
 | `shell.N01` | 案件     | 許可案件一覧へ                           | 未着手     |
 | `shell.N02` | 工程一覧・ガント | 現在案件へ。案件未選択なら一覧から選択   | 未着手     |
 | `shell.N03` | WBS・簡易計画    | 現在案件へ。案件未選択なら一覧から選択   | 未着手     |
-| `shell.N04` | 資源負荷         | 現在案件へ。案件未選択なら一覧から選択   | 未着手     |
+| `shell.N04` | 負荷             | 独立した負荷画面へ                       | 実装済み   |
 | `shell.N05` | 警告センター     | 許可された通知・警告へ                   | 未着手     |
 | `shell.N06` | 取込・出力       | ジョブ履歴へ                             | 未着手     |
 | `shell.N07` | 連携管理         | 権限のある Phase 3 管理画面へ            | 未着手     |
@@ -113,7 +113,7 @@ Phase 1〜3 の 16 ページ群について、入力・操作・ダイアログ�
 | ------------- | ---------------- | -------------------------------------------------------------------------------- | ---------- |
 | `summary.S01` | 工程一覧・ガント | 現在案件の processes へ                                                          | 未着手     |
 | `summary.S02` | WBS              | 現在案件の wbs へ                                                                | 未着手     |
-| `summary.S03` | 資源負荷         | 現在案件の capacity へ                                                           | 未着手     |
+| `summary.S03` | 資源負荷         | 案件概要からのリンクは廃止                                                       | 対象外     |
 | `summary.S04` | 版比較           | 現在案件の versions へ                                                           | 未着手     |
 | `summary.S05` | PDF 出力         | 許可範囲の会議サマリー。受付時点・条件・言語を記録、失敗時再試行                 | 未着手     |
 | `summary.S06` | Excel 出力       | 同じ抽出条件のサマリー項目を出力                                                 | 未着手     |

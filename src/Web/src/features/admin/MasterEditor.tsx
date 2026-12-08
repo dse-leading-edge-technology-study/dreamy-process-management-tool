@@ -50,10 +50,12 @@ export function MasterEditor({
   master,
   definition,
   onClose,
+  initialValues,
 }: {
   master: Master | null
   definition: MasterDefinition
   onClose: () => void
+  initialValues?: Record<string, AttributeValue>
 }) {
   const { t } = useTranslation('admin')
   const display = useDisplayPreferences()
@@ -130,6 +132,44 @@ export function MasterEditor({
       : savedFields,
     definition.fields,
   )
+  const currentResource = base
+    ? references.resources.find((resource) => resource.id === base.id)
+    : undefined
+  const currentResourceScope =
+    definition.kind === 'resource' ? currentResource?.projectId : null
+  const eligibleResourceParentIds = new Set(
+    references.resources
+      .filter(
+        (resource) =>
+          !base ||
+          !currentResource ||
+          resource.projectId == null ||
+          resource.projectId === currentResourceScope,
+      )
+      .map((resource) => resource.id),
+  )
+  const forbiddenResourceIds = new Set<string>()
+  if (base && definition.kind === 'resource') {
+    forbiddenResourceIds.add(base.id)
+    let changed = true
+    while (changed) {
+      changed = false
+      for (const resource of references.masters) {
+        const parentId =
+          typeof resource.values.parentId === 'string'
+            ? resource.values.parentId
+            : null
+        if (
+          parentId &&
+          forbiddenResourceIds.has(parentId) &&
+          !forbiddenResourceIds.has(resource.id)
+        ) {
+          forbiddenResourceIds.add(resource.id)
+          changed = true
+        }
+      }
+    }
+  }
   const fields = rawFields.map((field) =>
     (field.id === 'roleCode' || field.id === 'roleId') &&
     definition.basicRoles?.length
@@ -141,7 +181,26 @@ export function MasterEditor({
             names: role.names,
           })),
         }
-      : field,
+      : field.id === 'parentId' && definition.kind === 'resource'
+        ? {
+            ...field,
+            type: 'select' as const,
+            options: [
+              { code: '', names: { ja: 'なし（最上位）', en: 'None (root)' } },
+              ...references.masters
+                .filter(
+                  (resource) =>
+                    !forbiddenResourceIds.has(resource.id) &&
+                    eligibleResourceParentIds.has(resource.id),
+                )
+                .map((resource) => ({
+                  code: resource.id,
+                  names: resource.names,
+                })),
+            ],
+            defaultValue: null,
+          }
+        : field,
   )
   const hidden =
     definition.kind === 'template'
@@ -160,6 +219,7 @@ export function MasterEditor({
         ...definition.defaults,
         ...initial?.values,
         ...master?.draftValues,
+        ...initialValues,
       }),
     },
   })
@@ -337,7 +397,13 @@ export function MasterEditor({
           ...base?.draftValues,
           ...typedValues(fields, values.values),
         },
-        schema: fields,
+        schema: fields.map((field) => {
+          if (field.id !== 'parentId' || definition.kind !== 'resource')
+            return field
+          const storedField = { ...field }
+          delete storedField.options
+          return storedField
+        }),
         definitions: normalize(definitions),
         inputDefinitions: normalize(inputDefinitions),
         holidays,

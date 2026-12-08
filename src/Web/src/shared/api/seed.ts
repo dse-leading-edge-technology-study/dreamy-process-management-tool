@@ -1,6 +1,7 @@
 import type {
   Entity,
   Preferences,
+  Resource,
   ResourceMap,
   ResourceName,
   User,
@@ -91,15 +92,32 @@ function addLargePlan(
   const projectId = project.id
   const people = staff.map(([ja, en], i) => {
     const id = `resource-person-${i + 1}`
-    data.resources.push({
+    const resource = {
       ...named(id, ja, en),
-      projectId,
+      projectId: null,
       code: `EMP-${String(i + 1).padStart(3, '0')}`,
       parentId: null,
       kind: 'person',
       capacity: 8,
       unit: 'h',
       calendarId: 'calendar-standard',
+    } satisfies Resource
+    data.resources.push(resource)
+    data.masters.push({
+      ...named(id, ja, en),
+      kind: 'resource',
+      code: resource.code,
+      status: 'published',
+      values: {
+        resourceType: 'user',
+        parentId: null,
+        unit: resource.unit,
+        capacity: resource.capacity,
+        calendarId: resource.calendarId,
+      },
+      holidays: [],
+      workingWeekdays: [],
+      unit: resource.unit,
     })
     return id
   })
@@ -371,7 +389,7 @@ export function seedData(): SeedData {
         progressPolicy: 'manual',
       })
     })
-    data.resources.push({
+    const resource = {
       ...named(`resource-${n}`, `作業班 ${n}`, `Team ${n}`),
       projectId,
       code: `TEAM-${n}`,
@@ -380,6 +398,23 @@ export function seedData(): SeedData {
       capacity: n === 2 ? 0 : n === 3 ? null : 8,
       unit: 'h',
       calendarId: 'calendar-standard',
+    } satisfies Resource
+    data.resources.push(resource)
+    data.masters.push({
+      ...named(resource.id, `作業班 ${n}`, `Team ${n}`),
+      kind: 'resource',
+      code: resource.code,
+      status: 'published',
+      values: {
+        resourceType: 'group',
+        parentId: null,
+        unit: resource.unit,
+        capacity: resource.capacity,
+        calendarId: resource.calendarId,
+      },
+      holidays: [],
+      workingWeekdays: [],
+      unit: resource.unit,
     })
     data.alerts.push({
       ...base(`alert-${n}`),
@@ -509,6 +544,7 @@ export function seedData(): SeedData {
     retryCount: 3,
   })
   for (const definition of masterDefinitions()) {
+    if (definition.kind === 'resource') continue
     const existing = data.masters.find(
       (master) => master.kind === definition.kind,
     )

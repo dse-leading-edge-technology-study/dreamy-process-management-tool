@@ -1811,6 +1811,219 @@ describe('persistent workspace adapter', () => {
     expect((await migrated.list('processes')).items).toHaveLength(0)
     expect((await migrated.list('jobs')).items).toHaveLength(0)
   })
+  it.each(['upgrade', 'fallback'] as const)(
+    'migrates resource parents only into master values via %s',
+    async (mode) => {
+      const name = crypto.randomUUID()
+      const old = new Dexie(name)
+      old.version(mode === 'upgrade' ? 9 : 10).stores({
+        entities: '&key,resource',
+        metadata: '&key',
+      })
+      await old.open()
+      const resource = {
+        ...seedData().resources[0],
+        parentId: 'custom-parent',
+        name: 'Custom resource',
+      }
+      await old.table('entities').put({
+        key: `resources:${resource.id}`,
+        resource: 'resources',
+        entity: resource,
+      })
+      await old.table('metadata').bulkPut([
+        { key: 'initialized', value: true },
+        { key: 'schemaVersion', value: 9 },
+      ])
+      old.close()
+      const database = new WorkspaceDatabase(name)
+      try {
+        await database.initialize()
+        const master = await database.read('masters', resource.id)
+        expect(master).toMatchObject({
+          name: 'Custom resource',
+          values: { parentId: 'custom-parent' },
+        })
+        expect(master).not.toHaveProperty('parentId')
+        expect(await database.read('resources', resource.id)).toEqual(resource)
+      } finally {
+        await database.delete()
+      }
+    },
+  )
+  it('rejects restoration when the published parent was deleted despite a different draft parent', async () => {
+    const name = crypto.randomUUID()
+    const database = new WorkspaceDatabase(name)
+    await database.initialize()
+    const seed = seedData()
+    const resource = seed.resources[0]
+    const master = seed.masters.find((item) => item.id === resource.id)!
+    for (const id of ['parent-old', 'parent-new', 'child']) {
+      const isChild = id === 'child'
+      await database.put('resources', {
+        ...resource,
+        id,
+        projectId: null,
+        parentId: isChild ? 'parent-old' : null,
+        deletedAt: isChild ? '2026-12-01T00:00:00.000Z' : null,
+      })
+      await database.put('masters', {
+        ...master,
+        id,
+        deletedAt: isChild ? '2026-12-01T00:00:00.000Z' : null,
+        values: { ...master.values, parentId: isChild ? 'parent-old' : null },
+        ...(isChild ? { draftValues: { parentId: 'parent-new' } } : {}),
+      })
+    }
+    database.close()
+    const api = client(name)
+    const oldParent = await api.get('masters', 'parent-old')
+    await api.delete('masters', oldParent.id, oldParent.version)
+    await expect(
+      api.restore('masters', 'child', master.version),
+    ).rejects.toMatchObject({ problem: { code: 'invalid-parent' } })
+  })
+  it('publishes a child under an existing project-scoped resource', async () => {
+    const api = client()
+    const parent = await api.get('resources', 'resource-1')
+    const source = await api.get('masters', parent.id)
+    const input = Object.fromEntries(
+      Object.entries(source).filter(
+        ([key]) => !['id', 'version', 'updatedAt', 'deletedAt'].includes(key),
+      ),
+    ) as CreateInput<'masters'>
+    const child = await api.create('masters', {
+      ...input,
+      id: 'resource-child',
+      code: 'CHILD',
+      status: 'draft',
+      values: { ...source.values, parentId: parent.id },
+    })
+    const trial = await api.trialMaster(child.id, child.version, {})
+    expect(trial.errors).toEqual({})
+    const change = await api.requestMasterPublication({
+      masterId: child.id,
+      version: child.version,
+      trialId: trial.id,
+      reason: 'Publish child',
+      idempotencyKey: crypto.randomUUID(),
+    })
+    await api.decideChange({
+      changeId: change.id,
+      version: change.version,
+      decision: 'approve',
+      reason: 'Approved child',
+    })
+    expect(await api.get('resources', child.id)).toMatchObject({
+      parentId: parent.id,
+      projectId: parent.projectId,
+    })
+  })
+  it('preserves the project scope when publishing edits to an existing resource', async () => {
+    const api = client()
+    const parent = await api.get('resources', 'resource-1')
+    await publishValues(api, parent.id, { capacity: 6 })
+    expect(await api.get('resources', parent.id)).toMatchObject({
+      projectId: parent.projectId,
+      capacity: 6,
+    })
+  })
+  it('allows a project-scoped resource to move under a shared parent', async () => {
+    const api = client()
+    await publishValues(api, 'resource-1', {
+      parentId: 'resource-person-1',
+    })
+    expect(await api.get('resources', 'resource-1')).toMatchObject({
+      projectId: 'project-1',
+      parentId: 'resource-person-1',
+    })
+  })
+  it('hides unpublished resource drafts under project-scoped parents from other projects', async () => {
+    const api = client()
+    const source = await api.get('masters', 'resource-1')
+    const input = Object.fromEntries(
+      Object.entries(source).filter(
+        ([key]) => !['id', 'version', 'updatedAt', 'deletedAt'].includes(key),
+      ),
+    ) as CreateInput<'masters'>
+    const parentDraft = await api.create('masters', {
+      ...input,
+      id: 'resource-parent-draft',
+      code: 'PARENT-DRAFT',
+      status: 'draft',
+      values: { ...source.values, parentId: 'resource-1' },
+    })
+    const childDraft = await api.create('masters', {
+      ...input,
+      id: 'resource-child-draft',
+      code: 'CHILD-DRAFT',
+      status: 'draft',
+      values: { ...source.values, parentId: parentDraft.id },
+    })
+
+    api.setScenario({ roles: ['employee'], projectIds: ['project-2'] })
+    const resources = await api.list('masters', {
+      conditions: [{ field: 'kind', operator: 'eq', value: 'resource' }],
+    })
+    expect(resources.items.map((master) => master.id)).not.toContain(
+      childDraft.id,
+    )
+    await expect(api.get('masters', childDraft.id)).rejects.toMatchObject({
+      problem: { status: 404 },
+    })
+  })
+  it('removes persisted parent choices from resource master reads', async () => {
+    const api = client()
+    const master = await api.get('masters', 'resource-person-1')
+    const parentField: FieldDefinition = {
+      id: 'parentId',
+      type: 'select',
+      names: { ja: '親資源', en: 'Parent resource' },
+      required: false,
+      editable: true,
+      searchable: false,
+      defaultValue: null,
+      options: [
+        {
+          code: 'project-private-resource',
+          names: { ja: '限定資源', en: 'Private resource' },
+        },
+      ],
+    }
+    await api.update('masters', master.id, {
+      version: master.version,
+      schema: [parentField],
+    })
+    api.setScenario({ roles: ['employee'], projectIds: [] })
+
+    const listed = await api.list('masters', {
+      conditions: [{ field: 'id', operator: 'eq', value: master.id }],
+    })
+    const listedField = listed.items[0].draft?.schema?.find(
+      (field) => field.id === 'parentId',
+    )
+    const fetched = await api.get('masters', master.id)
+    const fetchedField = fetched.draft?.schema?.find(
+      (field) => field.id === 'parentId',
+    )
+
+    expect(listedField).not.toHaveProperty('options')
+    expect(fetchedField).not.toHaveProperty('options')
+  })
+  it('hides project-scoped resource masters outside the caller project scope', async () => {
+    const api = client()
+    api.setScenario({ roles: ['employee'], projectIds: ['project-1'] })
+    const resources = await api.list('masters', {
+      conditions: [{ field: 'kind', operator: 'eq', value: 'resource' }],
+    })
+    expect(resources.items.map((master) => master.id)).toContain('resource-1')
+    expect(resources.items.map((master) => master.id)).not.toContain(
+      'resource-2',
+    )
+    await expect(api.get('masters', 'resource-2')).rejects.toMatchObject({
+      problem: { status: 404 },
+    })
+  })
   it('rejects incompatible persisted schemas rather than resetting or opening memory storage', async () => {
     const name = crypto.randomUUID(),
       database = new WorkspaceDatabase(name)
