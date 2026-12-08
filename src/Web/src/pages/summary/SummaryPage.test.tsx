@@ -147,15 +147,23 @@ describe('summary preferences and export', () => {
     })
     const sample = result.items[0]
     const deepName = '最深階層の工程名が長くても詳細を確認できる工程'
-    const nestedProcesses = Array.from({ length: 6 }, (_, index) => ({
+    const hierarchy = Array.from({ length: 10 }, (_, index) => ({
       ...sample,
       id: `nested-${index + 1}`,
       parentId: index === 0 ? null : `nested-${index}`,
       names: {
-        ja: index === 5 ? deepName : `階層 ${index + 1}`,
+        ja: index === 9 ? deepName : `階層 ${index + 1}`,
         en: `Level ${index + 1}`,
       },
     }))
+    const nestedProcesses = [
+      ...hierarchy,
+      {
+        ...hierarchy[9],
+        id: 'nested-short-sibling',
+        names: { ja: '短い工程', en: 'Short process' },
+      },
+    ]
     vi.spyOn(api, 'list').mockImplementation(
       async (resource, query, signal) => {
         const page = await list(resource, query, signal)
@@ -203,9 +211,24 @@ describe('summary preferences and export', () => {
       name: deepName,
     })
     expect(childLink).toBeVisible()
-    expect(
-      childLink.closest('td')?.querySelector('[aria-hidden="true"]'),
-    ).toHaveStyle({ width: '20px', flexShrink: '0' })
+    const childIndent =
+      childLink.closest('td')?.querySelector<HTMLElement>('[aria-hidden="true"]')
+    const parentIndent = within(table)
+      .getByRole('link', { name: '階層 9' })
+      .closest('td')
+      ?.querySelector<HTMLElement>('[aria-hidden="true"]')
+    const shortSiblingIndent = within(table)
+      .getByRole('link', { name: '短い工程' })
+      .closest('td')
+      ?.querySelector<HTMLElement>('[aria-hidden="true"]')
+    expect(childIndent).toHaveStyle({ width: '32px', flexShrink: '0' })
+    const childIndentWidth = Number.parseFloat(childIndent?.style.width ?? '0')
+    expect(childIndentWidth).toBeGreaterThan(
+      Number.parseFloat(parentIndent?.style.width ?? '0'),
+    )
+    expect(childIndentWidth).toBe(
+      Number.parseFloat(shortSiblingIndent?.style.width ?? '0'),
+    )
     const cell = childLink.closest('td')!
     expect(cell).toHaveAttribute('data-kind', 'name')
     Object.defineProperties(childLink, {
