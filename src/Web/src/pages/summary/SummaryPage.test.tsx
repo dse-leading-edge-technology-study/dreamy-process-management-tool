@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -36,6 +36,391 @@ afterEach(async () => {
   for (const api of clients.splice(0)) await api.dispose()
 })
 describe('summary preferences and export', () => {
+  it('pages a large process overview and resets the page when depth changes', async () => {
+    const api = createStubApi({ databaseName: crypto.randomUUID() })
+    clients.push(api)
+    const list = api.list.bind(api)
+    const sample = (await list('processes', { projectId: 'project-1' }))
+      .items[0]
+    vi.spyOn(api, 'list').mockImplementation(
+      async (resource, query, signal) => {
+        const result = await list(resource, query, signal)
+        return resource === 'processes'
+          ? {
+              ...result,
+              items: Array.from({ length: 121 }, (_, index) => ({
+                ...sample,
+                id: `page-${index}`,
+                parentId: null,
+                names: { ja: `工程 ${index}`, en: `Process ${index}` },
+              })),
+              total: 121,
+              nextCursor: null,
+            }
+          : result
+      },
+    )
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ApiProvider api={api}>
+          <MemoryRouter initialEntries={['/projects/project-1']}>
+            <Routes>
+              <Route path="/projects/:id" element={<SummaryPage />} />
+            </Routes>
+          </MemoryRouter>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    expect(await screen.findByRole('link', { name: '工程 0' })).toBeVisible()
+    expect(
+      screen.queryByRole('link', { name: '工程 50' }),
+    ).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '次へ' }))
+    expect(screen.getByRole('link', { name: '工程 50' })).toBeVisible()
+    expect(
+      screen.queryByRole('link', { name: '工程 0' }),
+    ).not.toBeInTheDocument()
+    await userEvent.click(
+      screen.getByRole('button', { name: '表示項目・警告' }),
+    )
+    await userEvent.selectOptions(screen.getByLabelText('工程の表示階層'), '0')
+    await userEvent.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument(),
+    )
+    expect(screen.getByRole('link', { name: '工程 0' })).toBeVisible()
+  })
+  it('locks all settings and dismissal during save and unlocks them after failure', async () => {
+    const api = createStubApi({ databaseName: crypto.randomUUID() })
+    clients.push(api)
+    const originalSave = api.savePreferences.bind(api)
+    let rejectSave!: (error: Error) => void
+    vi.spyOn(api, 'savePreferences').mockImplementationOnce(
+      () =>
+        new Promise((_, reject) => {
+          rejectSave = reject
+        }),
+    )
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ApiProvider api={api}>
+          <MemoryRouter initialEntries={['/projects/project-1']}>
+            <Routes>
+              <Route path="/projects/:id" element={<SummaryPage />} />
+            </Routes>
+          </MemoryRouter>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    await screen.findByRole('heading', { name: '概要' })
+    await userEvent.click(
+      screen.getByRole('button', { name: '表示項目・警告' }),
+    )
+    await userEvent.selectOptions(screen.getByLabelText('工程の表示階層'), '2')
+    await userEvent.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() => expect(rejectSave).toBeDefined())
+    expect(screen.getByLabelText('工程の表示階層')).toBeDisabled()
+    expect(
+      screen.getByRole('checkbox', { name: '受注情報を表示' }),
+    ).toBeDisabled()
+    expect(
+      screen.getByRole('checkbox', { name: '受注情報: 顧客' }),
+    ).toBeDisabled()
+    expect(screen.getByRole('checkbox', { name: '進捗' })).toBeDisabled()
+    await userEvent.keyboard('{Escape}')
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    rejectSave(new Error('offline'))
+    await waitFor(() =>
+      expect(screen.getByLabelText('工程の表示階層')).toBeEnabled(),
+    )
+    expect(screen.getByLabelText('工程の表示階層')).toHaveValue('2')
+    vi.mocked(api.savePreferences).mockImplementation(originalSave)
+    await userEvent.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument(),
+    )
+    expect((await api.getPreferences()).summaryLayout?.processDepth).toBe(2)
+  })
+  it('retries metadata loading instead of presenting incomplete fields', async () => {
+    const api = createStubApi({ databaseName: crypto.randomUUID() })
+    clients.push(api)
+    const getMetadata = api.getProjectMetadata.bind(api)
+    let fail = true
+    vi.spyOn(api, 'getProjectMetadata').mockImplementation(async (id) => {
+      if (fail) throw new Error('offline')
+      return getMetadata(id)
+    })
+    render(
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <ApiProvider api={api}>
+          <MemoryRouter initialEntries={['/projects/project-1']}>
+            <Routes>
+              <Route path="/projects/:id" element={<SummaryPage />} />
+            </Routes>
+          </MemoryRouter>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    await screen.findByRole('heading', { name: 'データを取得できませんでした' })
+    expect(
+      screen.queryByRole('heading', { name: '受注情報' }),
+    ).not.toBeInTheDocument()
+    fail = false
+    await userEvent.click(screen.getByRole('button', { name: '再試行' }))
+    expect(
+      await screen.findByRole('heading', { name: '受注情報' }),
+    ).toBeVisible()
+  })
+  it('retries process loading errors and distinguishes an empty process list', async () => {
+    const api = createStubApi({ databaseName: crypto.randomUUID() })
+    clients.push(api)
+    const list = api.list.bind(api)
+    let fail = true
+    vi.spyOn(api, 'list').mockImplementation(
+      async (resource, query, signal) => {
+        if (resource === 'processes' && fail) throw new Error('offline')
+        const result = await list(resource, query, signal)
+        return resource === 'processes'
+          ? { ...result, items: [], total: 0, nextCursor: null }
+          : result
+      },
+    )
+    render(
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <ApiProvider api={api}>
+          <MemoryRouter initialEntries={['/projects/project-1']}>
+            <Routes>
+              <Route path="/projects/:id" element={<SummaryPage />} />
+            </Routes>
+          </MemoryRouter>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    await screen.findByRole('heading', { name: 'データを取得できませんでした' })
+    expect(screen.queryByText('工程はありません')).not.toBeInTheDocument()
+    fail = false
+    await userEvent.click(screen.getByRole('button', { name: '再試行' }))
+    expect(await screen.findByText('工程はありません')).toBeVisible()
+    await userEvent.click(
+      screen.getByRole('button', { name: '表示項目・警告' }),
+    )
+    await userEvent.click(
+      screen.getByRole('checkbox', { name: '工程一覧を表示' }),
+    )
+    await userEvent.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument(),
+    )
+    expect(
+      screen.queryByRole('heading', { name: '工程一覧' }),
+    ).not.toBeInTheDocument()
+  })
+  it('displays selected custom inquiry attributes and preserves other updated layout settings', async () => {
+    const api = createStubApi({ databaseName: crypto.randomUUID() })
+    clients.push(api)
+    const getMetadata = api.getProjectMetadata.bind(api)
+    vi.spyOn(api, 'getProjectMetadata').mockImplementation(async (id) => ({
+      ...(await getMetadata(id)),
+      attributes: [
+        {
+          id: 'inquiry-number',
+          names: { ja: '引合番号', en: 'Inquiry number' },
+          type: 'text',
+          required: false,
+          editable: true,
+          searchable: true,
+          defaultValue: null,
+        },
+      ],
+    }))
+    const getSummary = api.getProjectSummary.bind(api)
+    vi.spyOn(api, 'getProjectSummary').mockImplementation(
+      async (id, signal) => {
+        const summary = await getSummary(id, signal)
+        return {
+          ...summary,
+          project: {
+            ...summary.project,
+            attributes: {
+              ...summary.project.attributes,
+              'inquiry-number': 'INQ-123',
+            },
+          },
+        }
+      },
+    )
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ApiProvider api={api}>
+          <MemoryRouter initialEntries={['/projects/project-1']}>
+            <Routes>
+              <Route path="/projects/:id" element={<SummaryPage />} />
+            </Routes>
+          </MemoryRouter>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    await screen.findByRole('heading', { name: '概要' })
+    await userEvent.click(
+      screen.getByRole('button', { name: '表示項目・警告' }),
+    )
+    await userEvent.click(
+      screen.getByRole('checkbox', { name: '引合情報: 引合番号' }),
+    )
+    const latest = await api.getPreferences()
+    await api.savePreferences({
+      ...latest,
+      summaryLayout: {
+        sections: ['orderInfo', 'inquiryInfo', 'processes'],
+        orderFields: ['status'],
+        inquiryFields: [],
+        processDepth: 2,
+      },
+    })
+    await userEvent.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument(),
+    )
+    const inquiry = screen
+      .getByRole('heading', { name: '引合情報' })
+      .closest('section')!
+    expect(within(inquiry).getByText('INQ-123')).toBeVisible()
+    const saved = (await api.getPreferences()).summaryLayout!
+    expect(saved.orderFields).toEqual(['status'])
+    expect(saved.processDepth).toBe(2)
+    expect(saved.inquiryFields).toEqual(['attribute:inquiry-number'])
+  })
+  it('preserves independent section changes made by another session', async () => {
+    const api = createStubApi({ databaseName: crypto.randomUUID() })
+    clients.push(api)
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ApiProvider api={api}>
+          <MemoryRouter initialEntries={['/projects/project-1']}>
+            <Routes>
+              <Route path="/projects/:id" element={<SummaryPage />} />
+            </Routes>
+          </MemoryRouter>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    await screen.findByRole('heading', { name: '概要' })
+    await userEvent.click(
+      screen.getByRole('button', { name: '表示項目・警告' }),
+    )
+    await userEvent.click(
+      screen.getByRole('checkbox', { name: '引合情報を表示' }),
+    )
+    const latest = await api.getPreferences()
+    await api.savePreferences({
+      ...latest,
+      summaryLayout: {
+        sections: [
+          'orderInfo',
+          'inquiryInfo',
+          'processes',
+          'warnings',
+          'attributes',
+          'milestones',
+          'issues',
+        ],
+        orderFields: ['customer', 'orderNumbers', 'status'],
+        inquiryFields: [],
+        processDepth: 1,
+      },
+    })
+    await userEvent.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument(),
+    )
+    expect((await api.getPreferences()).summaryLayout?.sections).not.toContain(
+      'indicators',
+    )
+    expect((await api.getPreferences()).summaryLayout?.sections).not.toContain(
+      'inquiryInfo',
+    )
+  })
+  it('configures overview sections, fields and process depth and restores them after reopening', async () => {
+    const api = createStubApi({ databaseName: crypto.randomUUID() })
+    clients.push(api)
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ApiProvider api={api}>
+          <MemoryRouter initialEntries={['/projects/project-1']}>
+            <Routes>
+              <Route path="/projects/:id" element={<SummaryPage />} />
+            </Routes>
+          </MemoryRouter>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    expect(
+      await screen.findByRole('heading', { name: '受注情報' }),
+    ).toBeVisible()
+    expect(screen.getByRole('heading', { name: '引合情報' })).toBeVisible()
+    expect(screen.getByRole('heading', { name: '工程一覧' })).toBeVisible()
+    const processes = (
+      await api.list('processes', { projectId: 'project-1', limit: 10000 })
+    ).items
+    const root = processes.find((process) => !process.parentId)!
+    const child = processes.find((process) => process.parentId === root.id)!
+    expect(screen.getByRole('link', { name: root.names.ja })).toHaveAttribute(
+      'href',
+      `/projects/project-1/processes/${root.id}`,
+    )
+    expect(
+      screen.queryByRole('link', { name: child.names.ja }),
+    ).not.toBeInTheDocument()
+    await userEvent.click(
+      screen.getByRole('button', { name: '表示項目・警告' }),
+    )
+    await userEvent.click(
+      screen.getByRole('checkbox', { name: '引合情報を表示' }),
+    )
+    await userEvent.click(
+      screen.getByRole('checkbox', { name: '受注情報: 顧客' }),
+    )
+    await userEvent.click(
+      screen.getByRole('checkbox', { name: '受注情報: 進捗率' }),
+    )
+    await userEvent.selectOptions(screen.getByLabelText('工程の表示階層'), '2')
+    await userEvent.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument(),
+    )
+    expect(
+      screen.queryByRole('heading', { name: '引合情報' }),
+    ).not.toBeInTheDocument()
+    expect(screen.queryByText('顧客')).not.toBeInTheDocument()
+    const order = screen
+      .getByRole('heading', { name: '受注情報' })
+      .closest('section')!
+    expect(within(order).getByText('42.0%')).toBeVisible()
+    expect(screen.getByRole('link', { name: child.names.ja })).toBeVisible()
+    await userEvent.click(
+      screen.getByRole('button', { name: '表示項目・警告' }),
+    )
+    await userEvent.click(
+      screen.getByRole('checkbox', { name: '引合情報を表示' }),
+    )
+    await userEvent.selectOptions(screen.getByLabelText('工程の表示階層'), '0')
+    await userEvent.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument(),
+    )
+    expect(
+      await screen.findByRole('heading', { name: '引合情報' }),
+    ).toBeVisible()
+    expect((await api.getPreferences()).summaryLayout?.processDepth).toBe(0)
+  })
   it('uses the saved progress display settings for the overview', async () => {
     const api = createStubApi({ databaseName: crypto.randomUUID() })
     clients.push(api)
@@ -253,7 +638,8 @@ describe('summary preferences and export', () => {
     ).toBeInTheDocument()
     expect(screen.getByText('課題はありません')).toBeInTheDocument()
     expect(screen.getByText('表示対象の警告なし')).toBeInTheDocument()
-    expect(screen.queryByRole('table')).not.toBeInTheDocument()
+    expect(screen.getAllByRole('table')).toHaveLength(1)
+    expect(screen.getByRole('table', { name: '工程一覧' })).toBeVisible()
   })
   it('labels alerts without a process as project-level', async () => {
     const api = createStubApi({ databaseName: crypto.randomUUID() })

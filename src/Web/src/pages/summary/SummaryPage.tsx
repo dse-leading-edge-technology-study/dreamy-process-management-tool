@@ -4,11 +4,13 @@ import { Link, useParams } from 'react-router-dom'
 import {
   useApi,
   useCollection,
+  useCollectionPages,
   usePreferences,
   useSavePreferences,
   useSession,
   type Alert,
   type Preferences,
+  type FieldDefinition,
   type Wbs,
 } from '../../shared/api'
 import { useTranslation } from '../../shared/i18n'
@@ -17,6 +19,7 @@ import { toDateOnly } from '../../shared/lib/dateOnly'
 import { processDelayDays } from '../../shared/lib/processDelay'
 import { formatAttributeValue } from '../../features/attributes/format'
 import { formatProgressNumber } from '../../features/processes/progressText'
+import { getProcessDepths } from '../../features/processes/workspace'
 import {
   Button,
   Card,
@@ -26,6 +29,7 @@ import {
   EmptyState,
   ErrorState,
   PageHeader,
+  SelectField,
   StatusBadge,
 } from '../../shared/ui'
 import { namespace } from './messages'
@@ -35,6 +39,72 @@ type SummaryIssueRow = {
   id: string
   task: Wbs
   record?: NonNullable<Wbs['issueRecords']>[number]
+}
+
+const defaultLayout: NonNullable<Preferences['summaryLayout']> = {
+  sections: [
+    'orderInfo',
+    'inquiryInfo',
+    'processes',
+    'indicators',
+    'warnings',
+    'attributes',
+    'milestones',
+    'issues',
+  ],
+  orderFields: ['customer', 'orderNumbers', 'status'],
+  inquiryFields: [],
+  processDepth: 1,
+}
+const processPageSize = 50
+const standardFields = [
+  'code',
+  'name',
+  'description',
+  'ownerId',
+  'department',
+  'customer',
+  'startDate',
+  'endDate',
+  'status',
+  'progress',
+  'calendarId',
+  'orderNumbers',
+  'productionNumbers',
+] as const
+type StandardField = (typeof standardFields)[number]
+
+function mergeSelection(base: string[], draft: string[], latest: string[]) {
+  const removed = new Set(base.filter((value) => !draft.includes(value)))
+  const added = draft.filter((value) => !base.includes(value))
+  return [
+    ...latest.filter((value) => !removed.has(value)),
+    ...added.filter((value) => !latest.includes(value)),
+  ]
+}
+
+function mergeLayout(
+  base: NonNullable<Preferences['summaryLayout']>,
+  draft: NonNullable<Preferences['summaryLayout']>,
+  latest: NonNullable<Preferences['summaryLayout']>,
+): NonNullable<Preferences['summaryLayout']> {
+  return {
+    sections: mergeSelection(base.sections, draft.sections, latest.sections),
+    orderFields: mergeSelection(
+      base.orderFields,
+      draft.orderFields,
+      latest.orderFields,
+    ),
+    inquiryFields: mergeSelection(
+      base.inquiryFields,
+      draft.inquiryFields,
+      latest.inquiryFields,
+    ),
+    processDepth:
+      draft.processDepth === base.processDepth
+        ? latest.processDepth
+        : draft.processDepth,
+  }
 }
 
 export default function SummaryPage() {
@@ -56,7 +126,10 @@ export default function SummaryPage() {
     queryFn: () => api.getProjectMetadata(id),
     enabled: Boolean(id),
   })
-  const processes = useCollection('processes', { projectId: id, limit: 10000 })
+  const processes = useCollectionPages('processes', {
+    projectId: id,
+    limit: 1000,
+  })
   const wbs = useCollection('wbs', { projectId: id, limit: 10000 })
   const alerts = useCollection('alerts', { projectId: id, limit: 10000 })
   const [configuration, setConfiguration] = useState<Preferences | null>(null)
@@ -64,6 +137,14 @@ export default function SummaryPage() {
     useState<Preferences | null>(null)
   const [collapsed, setCollapsed] = useState(false)
   const [warningsCollapsed, setWarningsCollapsed] = useState(false)
+  const processDepth = preferences.data?.summaryLayout?.processDepth ?? 1
+  const [paging, setPaging] = useState({
+    projectId: id,
+    depth: processDepth,
+    page: 0,
+  })
+  if (paging.projectId !== id || paging.depth !== processDepth)
+    setPaging({ projectId: id, depth: processDepth, page: 0 })
   const exportController = useRef<AbortController | null>(null)
   useEffect(() => () => exportController.current?.abort(), [])
   const exportFile = useMutation({
@@ -150,12 +231,14 @@ export default function SummaryPage() {
   })
   const pending =
     summary.isPending ||
+    projectMetadata.isPending ||
     preferences.isPending ||
     processes.isPending ||
     wbs.isPending ||
     alerts.isPending
   const error =
     summary.isError ||
+    projectMetadata.isError ||
     preferences.isError ||
     processes.isError ||
     wbs.isError ||
@@ -166,6 +249,7 @@ export default function SummaryPage() {
       <ErrorState
         onRetry={() => {
           void summary.refetch()
+          void projectMetadata.refetch()
           void preferences.refetch()
           void processes.refetch()
           void wbs.refetch()
@@ -174,6 +258,52 @@ export default function SummaryPage() {
       />
     )
   const project = summary.data.project
+  const metadata = projectMetadata.data!
+  const layout = preferences.data.summaryLayout ?? defaultLayout
+  const visible = (section: string) => layout.sections.includes(section)
+  const fieldOptions = [
+    ...metadata.fields.filter((field) =>
+      standardFields.some((id) => id === field.id),
+    ),
+    ...(metadata.attributes ?? []).map((field) => ({
+      ...field,
+      id: `attribute:${field.id}`,
+    })),
+  ]
+  const formatField = (field: FieldDefinition) => {
+    const attributeId = field.id.startsWith('attribute:')
+      ? field.id.slice(10)
+      : null
+    const value = attributeId
+      ? project.attributes?.[attributeId]
+      : field.id === 'name'
+        ? project.names[locale] || project.names.ja
+        : project[field.id as StandardField]
+    if (Array.isArray(value)) return value.join(', ') || '—'
+    if (value == null || value === '') return '—'
+    if (field.id === 'progress')
+      return `${formatProgressNumber(Number(value), display)}%`
+    return formatAttributeValue(value, field, {
+      locale,
+      formatNumber: (number) => display.formatNumber(number),
+      formatDate: (date) => display.formatDate(date),
+      booleanLabel: (boolean) =>
+        t(boolean ? 'booleanTrue' : 'booleanFalse', { ns: 'processes' }),
+    })
+  }
+  const processRows = processes.data ?? []
+  const depths = getProcessDepths(processRows)
+  const maxDepth = Math.max(
+    1,
+    [...depths.values()].reduce((max, depth) => Math.max(max, depth + 1), 0),
+  )
+  const overviewProcesses = processRows.filter(
+    (process) =>
+      layout.processDepth === 0 ||
+      (depths.get(process.id) ?? 0) < layout.processDepth,
+  )
+  const pageCount = Math.ceil(overviewProcesses.length / processPageSize)
+  const currentPage = Math.min(paging.page, Math.max(0, pageCount - 1))
   const base = `/projects/${encodeURIComponent(project.id)}`
   const visibleWarnings = (alerts.data?.items ?? []).filter(
     (alert) =>
@@ -181,7 +311,7 @@ export default function SummaryPage() {
       preferences.data!.summaryAlerts.includes(alert.type),
   )
   const processById = new Map(
-    (processes.data?.items ?? []).map((process) => [process.id, process]),
+    (processes.data ?? []).map((process) => [process.id, process]),
   )
   const today = toDateOnly(new Date(), display.timeZone)
   const alertLink = (alert: Alert) =>
@@ -246,7 +376,9 @@ export default function SummaryPage() {
     (JSON.stringify(configuration.summaryMetrics) !==
       JSON.stringify(configurationBase.summaryMetrics) ||
       JSON.stringify(configuration.summaryAlerts) !==
-        JSON.stringify(configurationBase.summaryAlerts))
+        JSON.stringify(configurationBase.summaryAlerts) ||
+      JSON.stringify(configuration.summaryLayout ?? defaultLayout) !==
+        JSON.stringify(configurationBase.summaryLayout ?? defaultLayout))
   return (
     <>
       <PageHeader
@@ -306,48 +438,192 @@ export default function SummaryPage() {
           }
         />
       )}
-      <div className={styles.overview}>
-        <div className={styles.overviewGrid}>
-          <div className={styles.overviewSide}>
-            <Card
-              title={t('indicators')}
-              actions={
-                <Button
-                  variant="ghost"
-                  className={styles.headerToggle}
-                  aria-expanded={!collapsed}
-                  onClick={() => setCollapsed(!collapsed)}
-                >
-                  {t(collapsed ? 'indicators' : 'close')}
-                </Button>
-              }
-            >
-              {!collapsed && (
-                <dl className={styles.metrics}>
-                  {metricVisible.map((metric) => (
-                    <div key={metric.id}>
-                      <dt>{metric.names[locale] || metric.names.ja}</dt>
+      <div className={styles.sections}>
+        {(['orderInfo', 'inquiryInfo'] as const)
+          .filter(visible)
+          .map((section) => (
+            <Card key={section} title={t(section)}>
+              <dl className={styles.attributes}>
+                {fieldOptions
+                  .filter((field) =>
+                    layout[
+                      section === 'orderInfo' ? 'orderFields' : 'inquiryFields'
+                    ].includes(field.id),
+                  )
+                  .map((field) => (
+                    <div key={field.id}>
+                      <dt>{field.names[locale] || field.names.ja}</dt>
                       <dd>
-                        {metric.value === null
-                          ? '—'
-                          : metric.id === 'progress'
-                            ? formatProgressNumber(metric.value, display)
-                            : display.formatNumber(metric.value)}
-                        {metric.value !== null && metric.unit && (
-                          <small> {metric.unit}</small>
-                        )}
-                        {Boolean(metric.missingCount) && (
-                          <small className={styles.note}>
-                            {t('missingEffort', { count: metric.missingCount })}
-                          </small>
+                        {formatField(field)}
+                        {field.unit && formatField(field) !== '—' && (
+                          <small> {field.unit}</small>
                         )}
                       </dd>
                     </div>
                   ))}
-                </dl>
-              )}
+              </dl>
             </Card>
-            {projectAttributes.length > 0 && (
+          ))}
+      </div>
+      {visible('processes') && (
+        <Card title={t('processes')}>
+          {overviewProcesses.length ? (
+            <>
+              <DataTable
+                tableId="summary-processes"
+                caption={t('processes')}
+                rows={overviewProcesses.slice(
+                  currentPage * processPageSize,
+                  (currentPage + 1) * processPageSize,
+                )}
+                rowKey={(process) => process.id}
+                columns={[
+                  {
+                    key: 'name',
+                    label: t('process'),
+                    render: (process) => (
+                      <Link
+                        to={`${base}/processes/${encodeURIComponent(process.id)}`}
+                      >
+                        {process.names[locale] || process.names.ja}
+                      </Link>
+                    ),
+                  },
+                  {
+                    key: 'start',
+                    label: t('plannedStart'),
+                    render: (process) => display.formatDate(process.startDate),
+                  },
+                  {
+                    key: 'end',
+                    label: t('plannedEnd'),
+                    render: (process) => display.formatDate(process.endDate),
+                  },
+                  {
+                    key: 'actualStart',
+                    label: t('actualStart'),
+                    render: (process) =>
+                      process.actualStartDate
+                        ? display.formatDate(process.actualStartDate)
+                        : '—',
+                  },
+                  {
+                    key: 'actualEnd',
+                    label: t('actualEnd'),
+                    render: (process) =>
+                      process.actualEndDate
+                        ? display.formatDate(process.actualEndDate)
+                        : '—',
+                  },
+                  {
+                    key: 'progress',
+                    label: t('progress'),
+                    render: (process) =>
+                      process.progressUnset
+                        ? '—'
+                        : `${formatProgressNumber(process.progress, display)}%`,
+                  },
+                  {
+                    key: 'delay',
+                    label: t('delayDays'),
+                    render: (process) => {
+                      const days = processDelayDays(process, today)
+                      return days === null ? '—' : t('days', { count: days })
+                    },
+                  },
+                ]}
+              />
+              {pageCount > 1 && (
+                <nav
+                  className={styles.pagination}
+                  aria-label={t('processPagination')}
+                >
+                  <Button
+                    disabled={currentPage === 0}
+                    disabledReason={t('firstPage')}
+                    onClick={() =>
+                      setPaging({
+                        projectId: id,
+                        depth: processDepth,
+                        page: currentPage - 1,
+                      })
+                    }
+                  >
+                    {t('previousPage')}
+                  </Button>
+                  <span aria-live="polite">
+                    {t('pageNumber', {
+                      page: currentPage + 1,
+                      total: pageCount,
+                    })}
+                  </span>
+                  <Button
+                    disabled={currentPage >= pageCount - 1}
+                    disabledReason={t('lastPage')}
+                    onClick={() =>
+                      setPaging({
+                        projectId: id,
+                        depth: processDepth,
+                        page: currentPage + 1,
+                      })
+                    }
+                  >
+                    {t('nextPage')}
+                  </Button>
+                </nav>
+              )}
+            </>
+          ) : (
+            <EmptyLine>{t('noProcesses')}</EmptyLine>
+          )}
+        </Card>
+      )}
+      <div className={styles.overview}>
+        <div className={styles.overviewGrid}>
+          <div className={styles.overviewSide}>
+            {visible('indicators') && (
+              <Card
+                title={t('indicators')}
+                actions={
+                  <Button
+                    variant="ghost"
+                    className={styles.headerToggle}
+                    aria-expanded={!collapsed}
+                    onClick={() => setCollapsed(!collapsed)}
+                  >
+                    {t(collapsed ? 'indicators' : 'close')}
+                  </Button>
+                }
+              >
+                {!collapsed && (
+                  <dl className={styles.metrics}>
+                    {metricVisible.map((metric) => (
+                      <div key={metric.id}>
+                        <dt>{metric.names[locale] || metric.names.ja}</dt>
+                        <dd>
+                          {metric.value === null
+                            ? '—'
+                            : metric.id === 'progress'
+                              ? formatProgressNumber(metric.value, display)
+                              : display.formatNumber(metric.value)}
+                          {metric.value !== null && metric.unit && (
+                            <small> {metric.unit}</small>
+                          )}
+                          {Boolean(metric.missingCount) && (
+                            <small className={styles.note}>
+                              {t('missingEffort', {
+                                count: metric.missingCount,
+                              })}
+                            </small>
+                          )}
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                )}
+              </Card>
+            )}
+            {visible('attributes') && projectAttributes.length > 0 && (
               <Card title={t('attributes')}>
                 <dl className={styles.attributes}>
                   {projectAttributes.map((attribute) => (
@@ -379,194 +655,203 @@ export default function SummaryPage() {
               </Card>
             )}
           </div>
-          <Card
-            className={styles.warnings}
-            title={t('warnings')}
-            actions={
-              <Button
-                variant="ghost"
-                className={styles.headerToggle}
-                aria-expanded={!warningsCollapsed}
-                onClick={() => setWarningsCollapsed(!warningsCollapsed)}
-              >
-                {t(warningsCollapsed ? 'warnings' : 'close')}
-              </Button>
-            }
-          >
-            {!warningsCollapsed &&
-              (visibleWarnings.length ? (
-                <DataTable
-                  tableId="summary-1"
-                  rows={visibleWarnings}
-                  rowKey={(alert) => alert.id}
-                  caption={t('warnings')}
-                  columns={[
-                    {
-                      key: 'type',
-                      label: t('alertType'),
-                      kind: 'status',
-                      render: (alert) => (
-                        <StatusBadge
-                          status={alert.severity}
-                          label={t(`alertTypes.${alert.type}`)}
-                        />
-                      ),
-                    },
-                    {
-                      key: 'process',
-                      label: t('process'),
-                      kind: 'name',
-                      render: (alert) => {
-                        const process = alert.processId
-                          ? processById.get(alert.processId)
-                          : undefined
-                        if (!alert.processId) {
-                          const name =
-                            alert.names[locale] ||
-                            alert.names.ja ||
-                            alert.message
+          {visible('warnings') && (
+            <Card
+              className={styles.warnings}
+              title={t('warnings')}
+              actions={
+                <Button
+                  variant="ghost"
+                  className={styles.headerToggle}
+                  aria-expanded={!warningsCollapsed}
+                  onClick={() => setWarningsCollapsed(!warningsCollapsed)}
+                >
+                  {t(warningsCollapsed ? 'warnings' : 'close')}
+                </Button>
+              }
+            >
+              {!warningsCollapsed &&
+                (visibleWarnings.length ? (
+                  <DataTable
+                    tableId="summary-1"
+                    rows={visibleWarnings}
+                    rowKey={(alert) => alert.id}
+                    caption={t('warnings')}
+                    columns={[
+                      {
+                        key: 'type',
+                        label: t('alertType'),
+                        kind: 'status',
+                        render: (alert) => (
+                          <StatusBadge
+                            status={alert.severity}
+                            label={t(`alertTypes.${alert.type}`)}
+                          />
+                        ),
+                      },
+                      {
+                        key: 'process',
+                        label: t('process'),
+                        kind: 'name',
+                        render: (alert) => {
+                          const process = alert.processId
+                            ? processById.get(alert.processId)
+                            : undefined
+                          if (!alert.processId) {
+                            const name =
+                              alert.names[locale] ||
+                              alert.names.ja ||
+                              alert.message
+                            return (
+                              <Link
+                                to={alertLink(alert)}
+                                aria-label={`${t('projectLevel')} ${name}`}
+                              >
+                                {t('projectLevel')}
+                              </Link>
+                            )
+                          }
                           return (
-                            <Link
-                              to={alertLink(alert)}
-                              aria-label={`${t('projectLevel')} ${name}`}
-                            >
-                              {t('projectLevel')}
+                            <Link to={alertLink(alert)}>
+                              {process
+                                ? `${process.code} ${process.names[locale] || process.names.ja}`
+                                : alert.processId}
                             </Link>
                           )
-                        }
-                        return (
-                          <Link to={alertLink(alert)}>
-                            {process
-                              ? `${process.code} ${process.names[locale] || process.names.ja}`
-                              : alert.processId}
-                          </Link>
-                        )
+                        },
                       },
-                    },
-                    {
-                      key: 'endDate',
-                      label: t('plannedEnd'),
-                      kind: 'date',
-                      render: (alert) => {
-                        const process = alert.processId
-                          ? processById.get(alert.processId)
-                          : undefined
-                        return process
-                          ? display.formatDate(process.endDate)
-                          : '—'
+                      {
+                        key: 'endDate',
+                        label: t('plannedEnd'),
+                        kind: 'date',
+                        render: (alert) => {
+                          const process = alert.processId
+                            ? processById.get(alert.processId)
+                            : undefined
+                          return process
+                            ? display.formatDate(process.endDate)
+                            : '—'
+                        },
                       },
-                    },
-                    {
-                      key: 'delay',
-                      label: t('delayDays'),
-                      kind: 'number',
-                      render: (alert) => {
-                        const process = alert.processId
-                          ? processById.get(alert.processId)
-                          : undefined
-                        const days = process
-                          ? processDelayDays(process, today)
-                          : null
-                        return days === null ? '—' : t('days', { count: days })
+                      {
+                        key: 'delay',
+                        label: t('delayDays'),
+                        kind: 'number',
+                        render: (alert) => {
+                          const process = alert.processId
+                            ? processById.get(alert.processId)
+                            : undefined
+                          const days = process
+                            ? processDelayDays(process, today)
+                            : null
+                          return days === null
+                            ? '—'
+                            : t('days', { count: days })
+                        },
                       },
-                    },
-                  ]}
-                />
-              ) : (
-                <EmptyLine>{t('none')}</EmptyLine>
-              ))}
-          </Card>
+                    ]}
+                  />
+                ) : (
+                  <EmptyLine>{t('none')}</EmptyLine>
+                ))}
+            </Card>
+          )}
         </div>
       </div>
       <div className={styles.sections}>
-        {(['milestone', 'issue'] as const).map((kind) => (
-          <Card
-            key={kind}
-            title={t(kind === 'milestone' ? 'milestones' : 'issues')}
-            actions={
-              kind === 'issue' &&
-              session.data?.user &&
-              !session.data.user.roles.includes('guest') ? (
-                <Link to={`${base}/wbs?action=issue`}>{t('addIssue')}</Link>
-              ) : undefined
-            }
-          >
-            {kind === 'milestone' ? (
-              milestoneRows.length ? (
-                <DataTable
-                  tableId="summary-2"
-                  columns={columns}
-                  rows={milestoneRows}
-                  rowKey={(item) => item.id}
-                />
+        {(['milestone', 'issue'] as const)
+          .filter((kind) =>
+            visible(kind === 'milestone' ? 'milestones' : 'issues'),
+          )
+          .map((kind) => (
+            <Card
+              key={kind}
+              title={t(kind === 'milestone' ? 'milestones' : 'issues')}
+              actions={
+                kind === 'issue' &&
+                session.data?.user &&
+                !session.data.user.roles.includes('guest') ? (
+                  <Link to={`${base}/wbs?action=issue`}>{t('addIssue')}</Link>
+                ) : undefined
+              }
+            >
+              {kind === 'milestone' ? (
+                milestoneRows.length ? (
+                  <DataTable
+                    tableId="summary-2"
+                    columns={columns}
+                    rows={milestoneRows}
+                    rowKey={(item) => item.id}
+                  />
+                ) : (
+                  <EmptyLine>{t('noMilestones')}</EmptyLine>
+                )
+              ) : !issueRows.length ? (
+                <EmptyLine>{t('noIssues')}</EmptyLine>
               ) : (
-                <EmptyLine>{t('noMilestones')}</EmptyLine>
-              )
-            ) : !issueRows.length ? (
-              <EmptyLine>{t('noIssues')}</EmptyLine>
-            ) : (
-              <DataTable
-                tableId="summary-3"
-                rows={issueRows}
-                rowKey={(item) => item.id}
-                columns={[
-                  {
-                    key: 'name',
-                    label: t('name'),
-                    render: (item) => (
-                      <Link
-                        to={`${base}/wbs?selected=${encodeURIComponent(item.task.id)}&action=edit`}
-                      >
-                        {item.record?.title ||
-                          item.task.names[locale] ||
-                          item.task.names.ja}
-                      </Link>
-                    ),
-                  },
-                  {
-                    key: 'kind',
-                    label: t('category'),
-                    render: (item) =>
-                      item.record?.kind
-                        ? t(`issueKind.${item.record.kind}`)
-                        : t('issueKind.issue'),
-                  },
-                  {
-                    key: 'dueDate',
-                    label: t('dueDate'),
-                    render: (item) => {
-                      const date = item.record
-                        ? item.record.dueDate
-                        : item.task.endDate
-                      return date ? display.formatDate(date) : '—'
-                    },
-                  },
-                  {
-                    key: 'status',
-                    label: t('status'),
-                    render: (item) =>
-                      item.record ? (
-                        t(`issueStatus.${item.record.status}`)
-                      ) : (
-                        <StatusBadge status={item.task.status} />
+                <DataTable
+                  tableId="summary-3"
+                  rows={issueRows}
+                  rowKey={(item) => item.id}
+                  columns={[
+                    {
+                      key: 'name',
+                      label: t('name'),
+                      render: (item) => (
+                        <Link
+                          to={`${base}/wbs?selected=${encodeURIComponent(item.task.id)}&action=edit`}
+                        >
+                          {item.record?.title ||
+                            item.task.names[locale] ||
+                            item.task.names.ja}
+                        </Link>
                       ),
-                  },
-                  {
-                    key: 'response',
-                    label: t('response'),
-                    render: (item) => item.record?.response || '—',
-                  },
-                ]}
-              />
-            )}
-          </Card>
-        ))}
+                    },
+                    {
+                      key: 'kind',
+                      label: t('category'),
+                      render: (item) =>
+                        item.record?.kind
+                          ? t(`issueKind.${item.record.kind}`)
+                          : t('issueKind.issue'),
+                    },
+                    {
+                      key: 'dueDate',
+                      label: t('dueDate'),
+                      render: (item) => {
+                        const date = item.record
+                          ? item.record.dueDate
+                          : item.task.endDate
+                        return date ? display.formatDate(date) : '—'
+                      },
+                    },
+                    {
+                      key: 'status',
+                      label: t('status'),
+                      render: (item) =>
+                        item.record ? (
+                          t(`issueStatus.${item.record.status}`)
+                        ) : (
+                          <StatusBadge status={item.task.status} />
+                        ),
+                    },
+                    {
+                      key: 'response',
+                      label: t('response'),
+                      render: (item) => item.record?.response || '—',
+                    },
+                  ]}
+                />
+              )}
+            </Card>
+          ))}
       </div>
       <Dialog
         title={t('configure')}
         open={configuration !== null}
         onClose={() => setConfiguration(null)}
         dirty={configurationDirty}
+        pending={savePreferences.isPending}
         footer={
           <>
             <Button
@@ -579,8 +864,12 @@ export default function SummaryPage() {
             <Button
               variant="primary"
               pending={savePreferences.isPending}
-              disabled={!configurationDirty}
-              disabledReason={t('common:disabledReasons.unchanged')}
+              disabled={!configurationDirty || savePreferences.isPending}
+              disabledReason={t(
+                savePreferences.isPending
+                  ? 'common:disabledReasons.pending'
+                  : 'common:disabledReasons.unchanged',
+              )}
               onClick={async () => {
                 if (!configuration || !configurationBase) return
                 try {
@@ -596,6 +885,11 @@ export default function SummaryPage() {
                       JSON.stringify(configurationBase.summaryAlerts)
                         ? configuration.summaryAlerts
                         : latest.summaryAlerts,
+                    summaryLayout: mergeLayout(
+                      configurationBase.summaryLayout ?? defaultLayout,
+                      configuration.summaryLayout ?? defaultLayout,
+                      latest.summaryLayout ?? defaultLayout,
+                    ),
                   }))
                   setConfiguration(null)
                 } catch {
@@ -610,10 +904,103 @@ export default function SummaryPage() {
       >
         {configuration && (
           <>
+            <Card title={t('configure')}>
+              {defaultLayout.sections.map((section) => (
+                <CheckboxField
+                  key={section}
+                  disabled={savePreferences.isPending}
+                  label={t('sectionVisible', { section: t(section) })}
+                  checked={(
+                    configuration.summaryLayout ?? defaultLayout
+                  ).sections.includes(section)}
+                  onChange={(checked) =>
+                    setConfiguration({
+                      ...configuration,
+                      summaryLayout: {
+                        ...(configuration.summaryLayout ?? defaultLayout),
+                        sections: checked
+                          ? [
+                              ...(configuration.summaryLayout ?? defaultLayout)
+                                .sections,
+                              section,
+                            ]
+                          : (
+                              configuration.summaryLayout ?? defaultLayout
+                            ).sections.filter((value) => value !== section),
+                      },
+                    })
+                  }
+                />
+              ))}
+              <SelectField
+                native
+                disabled={savePreferences.isPending}
+                label={t('processDepth')}
+                value={String(
+                  (configuration.summaryLayout ?? defaultLayout).processDepth,
+                )}
+                onChange={(value) =>
+                  setConfiguration({
+                    ...configuration,
+                    summaryLayout: {
+                      ...(configuration.summaryLayout ?? defaultLayout),
+                      processDepth: Number(value),
+                    },
+                  })
+                }
+                options={Array.from(
+                  {
+                    length: Math.max(
+                      maxDepth,
+                      (configuration.summaryLayout ?? defaultLayout)
+                        .processDepth,
+                    ),
+                  },
+                  (_, index) => ({
+                    value: String(index + 1),
+                    label: t('depthLevel', { count: index + 1 }),
+                  }),
+                ).concat([{ value: '0', label: t('allLevels') }])}
+              />
+            </Card>
+            {(['orderInfo', 'inquiryInfo'] as const).map((section) => {
+              const key =
+                section === 'orderInfo' ? 'orderFields' : 'inquiryFields'
+              const selected = (configuration.summaryLayout ?? defaultLayout)[
+                key
+              ]
+              return (
+                <Card key={section} title={t(section)}>
+                  {fieldOptions.map((field) => (
+                    <CheckboxField
+                      key={field.id}
+                      disabled={savePreferences.isPending}
+                      label={t('fieldChoice', {
+                        section: t(section),
+                        field: field.names[locale] || field.names.ja,
+                      })}
+                      checked={selected.includes(field.id)}
+                      onChange={(checked) =>
+                        setConfiguration({
+                          ...configuration,
+                          summaryLayout: {
+                            ...(configuration.summaryLayout ?? defaultLayout),
+                            [key]: checked
+                              ? [...selected, field.id]
+                              : selected.filter((value) => value !== field.id),
+                          },
+                        })
+                      }
+                    />
+                  ))}
+                </Card>
+              )
+            })}
             <Card title={t('indicators')}>
               {metricOptions.map((metric) => (
                 <CheckboxField
                   key={metric.id}
+                  disabled={savePreferences.isPending}
                   label={metric.names[locale] || metric.names.ja}
                   checked={configuration.summaryMetrics.includes(metric.id)}
                   onChange={(checked) =>
@@ -635,6 +1022,7 @@ export default function SummaryPage() {
               ).map((type) => (
                 <CheckboxField
                   key={type}
+                  disabled={savePreferences.isPending}
                   label={t(`alertTypes.${type}`)}
                   checked={configuration.summaryAlerts.includes(type)}
                   onChange={(checked) =>
