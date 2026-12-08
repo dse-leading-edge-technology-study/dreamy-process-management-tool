@@ -143,15 +143,16 @@ export function ProcessDetail({
   )
   const displayResources = (ids: string[]) =>
     ids
-      .map(
-        (id) =>
-          resources.data?.items.find((resource) => resource.id === id)?.names[
-            locale
-          ] ||
-          resources.data?.items.find((resource) => resource.id === id)?.names
-            .ja ||
-          t('unavailableTarget'),
-      )
+      .map((id) => {
+        const resource = resources.data?.items.find(
+          (resource) => resource.id === id,
+        )
+        return (
+          resource?.names[locale] ||
+          resource?.names.ja ||
+          referenceFallback(resources.isPending, resources.isError)
+        )
+      })
       .join(', ') || t('none')
   const displayAssignees = (ids: string[]) =>
     ids
@@ -160,10 +161,22 @@ export function ProcessDetail({
           (person) => person.id === id,
         )
         return (
-          person?.names[locale] || person?.names.ja || t('unavailableTarget')
+          person?.names[locale] ||
+          person?.names.ja ||
+          referenceFallback(metadata.isPending, metadata.isError)
         )
       })
       .join(', ') || t('none')
+  const referenceFallback = (
+    isPending: boolean,
+    isError: boolean,
+    fallback = t('unavailableTarget'),
+  ) =>
+    isPending
+      ? t('referenceLoading')
+      : isError
+        ? t('referenceLoadFailed')
+        : fallback
   const TypeIcon =
     type?.icon === 'flag' ? Flag : type?.icon === 'circle' ? Circle : Square
   const actions = (
@@ -240,12 +253,14 @@ export function ProcessDetail({
       {actions}
       <dl className={styles.detail}>
         <dt>{t('type')}</dt>
-        <dd>
+        <dd aria-busy={metadata.isPending && Boolean(process.typeCode)}>
           {type ? (
             <>
               <TypeIcon size={16} aria-hidden="true" />{' '}
               {type.names[locale] || type.names.ja}
             </>
+          ) : process.typeCode ? (
+            referenceFallback(metadata.isPending, metadata.isError, t('none'))
           ) : (
             t('none')
           )}
@@ -253,9 +268,12 @@ export function ProcessDetail({
         <dt>{t('description')}</dt>
         <dd>{process.description || '—'}</dd>
         <dt>{t('parent')}</dt>
-        <dd>
-          {related.data?.items.find((row) => row.id === process.parentId)
-            ?.name ?? t('none')}
+        <dd aria-busy={related.isPending && Boolean(process.parentId)}>
+          {process.parentId
+            ? (related.data?.items.find((row) => row.id === process.parentId)
+                ?.name ??
+              referenceFallback(related.isPending, related.isError, t('none')))
+            : t('none')}
         </dd>
         <dt>{t('startDate')}</dt>
         <dd>
@@ -295,18 +313,24 @@ export function ProcessDetail({
             : `${formats.formatNumber(process.effort)} ${process.unit}`}
         </dd>
         <dt>{t('assignees')}</dt>
-        <dd>{displayAssignees(process.assigneeIds)}</dd>
+        <dd aria-busy={metadata.isPending && process.assigneeIds.length > 0}>
+          {displayAssignees(process.assigneeIds)}
+        </dd>
         <dt>{t('resources')}</dt>
-        <dd>{displayResources(process.resourceIds)}</dd>
+        <dd aria-busy={resources.isPending && process.resourceIds.length > 0}>
+          {displayResources(process.resourceIds)}
+        </dd>
         <dt>{t('owner')}</dt>
-        <dd>
-          {metadata.data?.assignees?.find(
-            (person) => person.id === process.responsibleId,
-          )?.names[locale] ||
-            metadata.data?.assignees?.find(
-              (person) => person.id === process.responsibleId,
-            )?.names.ja ||
-            t('none')}
+        <dd aria-busy={metadata.isPending && Boolean(process.responsibleId)}>
+          {process.responsibleId
+            ? metadata.data?.assignees?.find(
+                (person) => person.id === process.responsibleId,
+              )?.names[locale] ||
+              metadata.data?.assignees?.find(
+                (person) => person.id === process.responsibleId,
+              )?.names.ja ||
+              referenceFallback(metadata.isPending, metadata.isError, t('none'))
+            : t('none')}
         </dd>
         <dt>{t('barColor')}</dt>
         <dd>{process.barColor ?? t('defaultColor', { ns: 'processes' })}</dd>
@@ -421,7 +445,7 @@ export function ProcessDetail({
           summary.current?.focus({ preventScroll: true })
         }}
       />
-      <ApiFeedback error={change.error ?? metadata.error} />
+      <ApiFeedback error={change.error} />
       {!process.deletedAt && (
         <Card title={t('dangerZone')}>
           <p>{t('recoveryNote')}</p>

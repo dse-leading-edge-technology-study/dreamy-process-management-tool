@@ -340,12 +340,10 @@ describe('process detail reference states', () => {
     const resourcesGate = new Promise<void>((resolve) => {
       releaseResources = resolve
     })
-    vi.spyOn(api, 'getProcessMetadata').mockImplementation(
-      async (projectId, signal) => {
-        await metadataGate
-        return getMetadata(projectId, signal)
-      },
-    )
+    vi.spyOn(api, 'getProcessMetadata').mockImplementation(async (projectId) => {
+      await metadataGate
+      return getMetadata(projectId)
+    })
     vi.spyOn(api, 'list').mockImplementation(
       async (resource, filters, signal) => {
         if (
@@ -363,7 +361,10 @@ describe('process detail reference states', () => {
       },
     )
 
-    renderProcessTest(api, <ProcessDetail process={process} onClose={vi.fn()} />)
+    renderProcessTest(
+      api,
+      <ProcessDetail process={process} onClose={vi.fn()} />,
+    )
     const field = (label: string) =>
       screen.getByText(label, { selector: 'dt' }).nextElementSibling!
     await waitFor(() => {
@@ -435,7 +436,10 @@ describe('process detail reference states', () => {
       },
     )
 
-    renderProcessTest(api, <ProcessDetail process={process} onClose={vi.fn()} />)
+    renderProcessTest(
+      api,
+      <ProcessDetail process={process} onClose={vi.fn()} />,
+    )
     const field = (label: string) =>
       screen.getByText(label, { selector: 'dt' }).nextElementSibling!
     await waitFor(() => {
