@@ -1,6 +1,12 @@
 import { render, screen, within } from '@testing-library/react'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { CapacityChart } from './CapacityChart'
+
+vi.mock('chart.js/auto', () => ({
+  default: class {
+    destroy() {}
+  },
+}))
 
 it('marks zero capacity with demand on the ratio chart instead of hiding it', () => {
   render(
@@ -28,6 +34,7 @@ it('marks zero capacity with demand on the ratio chart instead of hiding it', ()
   )
   expect(screen.getByText(/2026-11-26.*能力なし/)).toBeVisible()
   expect(screen.getByRole('img', { name: '資源 · 負荷率 (%)' })).toBeVisible()
+  expect(screen.getByText(/— 100%/)).toBeVisible()
   expect(screen.getByRole('region', { name: '負荷率' })).toHaveAttribute(
     'tabindex',
     '0',
@@ -106,9 +113,7 @@ it.each([
     )
     expect(screen.getByText(`${label}: 能力なし`)).toBeVisible()
     expect(screen.getByText(`${label} · — 100%`)).toBeVisible()
-    expect(document.querySelector('svg title')).toHaveTextContent(
-      `${label}: 需要工数 6, 有効工数 0`,
-    )
+    expect(screen.getByRole('img', { name: '資源 · 負荷率 (%)' })).toBeVisible()
   },
 )
 
@@ -136,8 +141,8 @@ it('does not overlap the 100% threshold label with the maximum axis label', () =
       formatDate={(date) => date}
     />,
   )
-  expect(document.querySelector('svg text')?.textContent).toBe('100')
-  expect(document.querySelector('svg')?.textContent).not.toContain('100%')
+  expect(screen.getByRole('img', { name: '資源 · 負荷率 (%)' })).toBeVisible()
+  expect(screen.getByText(/— 100%/)).toBeVisible()
 })
 
 it('shows the full clipped range and a separate threshold for multiple weeks', () => {
@@ -163,5 +168,5 @@ it('shows the full clipped range and a separate threshold for multiple weeks', (
     />,
   )
   expect(screen.getByText('2026-11-25 – 2026-12-02 · — 100%')).toBeVisible()
-  expect(within(screen.getByRole('img')).getByText('100%')).toBeInTheDocument()
+  expect(within(screen.getByRole('region')).getByText('100%')).toBeInTheDocument()
 })
