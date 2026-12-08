@@ -14,7 +14,10 @@ test('summary actions remain visible and reachable with a long project name at 1
         const request = indexedDB.open('process-workspace-v1')
         request.onerror = () => reject(request.error)
         request.onsuccess = () => {
-          const transaction = request.result.transaction('entities', 'readwrite')
+          const transaction = request.result.transaction(
+            'entities',
+            'readwrite',
+          )
           const entities = transaction.objectStore('entities')
           const read = entities.get('projects:project-1')
           read.onsuccess = () => {
@@ -44,6 +47,25 @@ test('summary actions remain visible and reachable with a long project name at 1
   }
   await page.getByRole('button', { name: actions[0] }).click()
   await expect(page.getByRole('dialog')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('button', { name: actions[0] })).toBeFocused()
+
+  await page.goto('/settings')
+  await page.getByLabel('言語', { exact: true }).selectOption('en')
+  await page.getByLabel('テーマ', { exact: true }).selectOption('dark')
+  await page.getByRole('button', { name: '保存', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible()
+  await page.goto('/projects/project-1')
+  for (const name of ['Indicators / alerts', 'Export PDF', 'Export Excel']) {
+    const button = page.getByRole('button', { name, exact: true })
+    await expect(button).toBeEnabled({ timeout: 20000 })
+    const bounds = await button.boundingBox()
+    expect(bounds).not.toBeNull()
+    expect(bounds!.x).toBeGreaterThanOrEqual(0)
+    expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(1024)
+    await button.focus()
+    await expect(button).toBeInViewport({ ratio: 1 })
+  }
 })
 
 async function publishProjectAttributes(page: Page) {
