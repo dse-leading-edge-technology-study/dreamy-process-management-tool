@@ -211,8 +211,9 @@ describe('summary preferences and export', () => {
       name: deepName,
     })
     expect(childLink).toBeVisible()
-    const childIndent =
-      childLink.closest('td')?.querySelector<HTMLElement>('[aria-hidden="true"]')
+    const childIndent = childLink
+      .closest('td')
+      ?.querySelector<HTMLElement>('[aria-hidden="true"]')
     const parentIndent = within(table)
       .getByRole('link', { name: '階層 9' })
       .closest('td')
