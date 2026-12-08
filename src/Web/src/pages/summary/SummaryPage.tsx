@@ -491,20 +491,23 @@ export default function SummaryPage() {
                     label: t('process'),
                     render: (process) => {
                       const depth = depths.get(process.id) ?? 0
+                      const processName =
+                        process.names[locale] || process.names.ja
                       return (
                         <span className={styles.processName}>
                           <span
                             className={styles.processIndent}
                             aria-hidden="true"
                             style={{
-                              width: depth * 16,
-                              minWidth: Math.min(depth * 4, 24),
+                              width: Math.min(depth * 4, 32),
+                              flexShrink: 0,
                             }}
                           />
                           <Link
                             to={`${base}/processes/${encodeURIComponent(process.id)}`}
+                            title={processName}
                           >
-                            {process.names[locale] || process.names.ja}
+                            {processName}
                           </Link>
                         </span>
                       )
