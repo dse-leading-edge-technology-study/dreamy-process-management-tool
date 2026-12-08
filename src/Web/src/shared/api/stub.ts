@@ -286,6 +286,21 @@ class PersistentWorkspaceApi implements StubApi {
     }
     return !projectId || user.projectIds.includes(String(projectId))
   }
+  private masterForRead(master: Master): Master {
+    if (master.kind !== 'resource') return master
+    const schema = (fields: FieldDefinition[]) =>
+      fields.map((field) => {
+        if (field.id !== 'parentId') return field
+        const safeField = { ...field }
+        delete safeField.options
+        return safeField
+      })
+    const result = { ...master }
+    if (master.schema) result.schema = schema(master.schema)
+    if (master.draft?.schema)
+      result.draft = { ...master.draft, schema: schema(master.draft.schema) }
+    return result
+  }
   private resourceMasterProjectId(
     id: string,
     seen = new Set<string>(),
@@ -962,6 +977,10 @@ class PersistentWorkspaceApi implements StubApi {
       : (await this.db.all(resource)).filter((entity) =>
           this.visible(resource, entity),
         )
+    if (resource === 'masters')
+      items = (items as Master[]).map((master) =>
+        this.masterForRead(master),
+      ) as ResourceMap[K][]
     if (resource === 'processes') {
       const rollup = await this.processRollup(items as Process[])
       items = (items as Process[]).map((row) =>
@@ -1200,6 +1219,10 @@ class PersistentWorkspaceApi implements StubApi {
     await this.gate(signal)
     if (resource === 'processes')
       return this.presentProcess(id) as Promise<ResourceMap[K]>
+    if (resource === 'masters')
+      return this.masterForRead(
+        await this.require('masters', id),
+      ) as ResourceMap[K]
     return this.require(resource, id)
   }
   private async validate<K extends ResourceName>(
