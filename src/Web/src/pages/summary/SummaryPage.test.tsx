@@ -1,5 +1,11 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -140,8 +146,7 @@ describe('summary preferences and export', () => {
       limit: 10000,
     })
     const sample = result.items[0]
-    const deepName =
-      '最深階層の工程名が長くても詳細を確認できる工程'
+    const deepName = '最深階層の工程名が長くても詳細を確認できる工程'
     const nestedProcesses = Array.from({ length: 6 }, (_, index) => ({
       ...sample,
       id: `nested-${index + 1}`,
@@ -201,7 +206,14 @@ describe('summary preferences and export', () => {
     expect(
       childLink.closest('td')?.querySelector('[aria-hidden="true"]'),
     ).toHaveStyle({ width: '20px', flexShrink: '0' })
-    expect(childLink).toHaveAttribute('title', deepName)
+    const cell = childLink.closest('td')!
+    expect(cell).toHaveAttribute('data-kind', 'name')
+    Object.defineProperties(childLink, {
+      scrollWidth: { configurable: true, value: 120 },
+      clientWidth: { configurable: true, value: 20 },
+    })
+    fireEvent.focus(childLink)
+    expect(screen.getByRole('tooltip')).toHaveTextContent(deepName)
   })
 
   it('translates concise setting labels and empty-field guidance into English', async () => {
