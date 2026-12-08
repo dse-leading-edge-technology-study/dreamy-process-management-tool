@@ -36,6 +36,180 @@ afterEach(async () => {
   for (const api of clients.splice(0)) await api.dispose()
 })
 describe('summary preferences and export', () => {
+  it('keeps the process table caption available to assistive technology only', async () => {
+    const api = createStubApi({ databaseName: crypto.randomUUID() })
+    clients.push(api)
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ApiProvider api={api}>
+          <MemoryRouter initialEntries={['/projects/project-1']}>
+            <Routes>
+              <Route path="/projects/:id" element={<SummaryPage />} />
+            </Routes>
+          </MemoryRouter>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    const table = await screen.findByRole('table', { name: '工程一覧' })
+    expect(
+      within(table).getByText('工程一覧', { selector: 'caption' }),
+    ).toHaveClass(/visuallyHidden/)
+  })
+
+  it('explains how to show fields when inquiry information is empty', async () => {
+    const api = createStubApi({ databaseName: crypto.randomUUID() })
+    clients.push(api)
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ApiProvider api={api}>
+          <MemoryRouter initialEntries={['/projects/project-1']}>
+            <Routes>
+              <Route path="/projects/:id" element={<SummaryPage />} />
+            </Routes>
+          </MemoryRouter>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    const inquiry = await screen.findByRole('heading', {
+      name: '引合情報',
+    })
+    expect(
+      within(inquiry.closest('section')!).getByText(
+        '表示する項目がありません。表示項目・警告から選択できます。',
+      ),
+    ).toBeVisible()
+  })
+
+  it('keeps setting labels concise and distinguishes same-named attributes', async () => {
+    const api = createStubApi({ databaseName: crypto.randomUUID() })
+    clients.push(api)
+    const getMetadata = api.getProjectMetadata.bind(api)
+    vi.spyOn(api, 'getProjectMetadata').mockImplementation(async (id) => ({
+      ...(await getMetadata(id)),
+      attributes: [
+        {
+          id: 'order-number',
+          names: { ja: '受注番号', en: 'Order numbers' },
+          type: 'text',
+          required: false,
+          editable: true,
+          searchable: true,
+          defaultValue: null,
+        },
+      ],
+    }))
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ApiProvider api={api}>
+          <MemoryRouter initialEntries={['/projects/project-1']}>
+            <Routes>
+              <Route path="/projects/:id" element={<SummaryPage />} />
+            </Routes>
+          </MemoryRouter>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    await screen.findByRole('heading', { name: '概要' })
+    await userEvent.click(
+      screen.getByRole('button', { name: '表示項目・警告' }),
+    )
+    const standard = screen.getAllByRole('checkbox', {
+      name: '受注情報: 受注番号',
+    })
+    const attribute = screen.getAllByRole('checkbox', {
+      name: '受注情報: 受注番号（属性）',
+    })
+    expect(standard).toHaveLength(2)
+    expect(attribute).toHaveLength(2)
+    expect(
+      within(standard[0].closest('label')!).getByText('受注番号'),
+    ).toBeVisible()
+    expect(
+      within(attribute[0].closest('label')!).getByText('受注番号（属性）'),
+    ).toBeVisible()
+  })
+
+  it('indents child process names in the overview table', async () => {
+    const api = createStubApi({ databaseName: crypto.randomUUID() })
+    clients.push(api)
+    const preferences = await api.getPreferences()
+    await api.savePreferences({
+      ...preferences,
+      summaryLayout: {
+        sections: [
+          'orderInfo',
+          'inquiryInfo',
+          'processes',
+          'indicators',
+          'warnings',
+          'attributes',
+          'milestones',
+          'issues',
+        ],
+        orderFields: ['customer', 'orderNumbers', 'status'],
+        inquiryFields: [],
+        processDepth: 2,
+      },
+    })
+    const processes = (
+      await api.list('processes', { projectId: 'project-1', limit: 10000 })
+    ).items
+    const root = processes.find((process) => !process.parentId)!
+    const child = processes.find((process) => process.parentId === root.id)!
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ApiProvider api={api}>
+          <MemoryRouter initialEntries={['/projects/project-1']}>
+            <Routes>
+              <Route path="/projects/:id" element={<SummaryPage />} />
+            </Routes>
+          </MemoryRouter>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    const table = await screen.findByRole('table', { name: '工程一覧' })
+    const childLink = within(table).getByRole('link', {
+      name: child.names.ja,
+    })
+    expect(childLink).toBeVisible()
+    expect(
+      childLink.closest('td')?.querySelector('[aria-hidden="true"]'),
+    ).toHaveStyle({ flex: '0 1 16px' })
+  })
+
+  it('translates concise setting labels and empty-field guidance into English', async () => {
+    const api = createStubApi({ databaseName: crypto.randomUUID() })
+    clients.push(api)
+    await i18n.changeLanguage('en')
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ApiProvider api={api}>
+          <MemoryRouter initialEntries={['/projects/project-1']}>
+            <Routes>
+              <Route path="/projects/:id" element={<SummaryPage />} />
+            </Routes>
+          </MemoryRouter>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    const inquiry = await screen.findByRole('heading', {
+      name: 'Inquiry information',
+    })
+    expect(
+      within(inquiry.closest('section')!).getByText(
+        'No fields are selected. Choose fields in Display items / alerts.',
+      ),
+    ).toBeVisible()
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Indicators / alerts' }),
+    )
+    expect(
+      screen.getByRole('checkbox', {
+        name: 'Order information: Order numbers',
+      }),
+    ).toBeInTheDocument()
+  })
+
   it('pages a large process overview and resets the page when depth changes', async () => {
     const api = createStubApi({ databaseName: crypto.randomUUID() })
     clients.push(api)
