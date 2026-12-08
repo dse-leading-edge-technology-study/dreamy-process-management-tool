@@ -12,6 +12,8 @@ export const processDetail = {
     cancel: '取消',
     loading: '読み込み中',
     referenceLoadFailed: '取得できませんでした',
+    referenceLoadError:
+      '工程の参照情報を取得できませんでした。再試行してください。',
     retry: '再試行',
     name: '工程名',
     invalidAttribute: '属性定義に合う値を入力してください',
@@ -182,6 +184,8 @@ export const processDetail = {
     cancel: 'Cancel',
     loading: 'Loading',
     referenceLoadFailed: 'Unable to load',
+    referenceLoadError:
+      'Process reference data could not be loaded. Retry to try again.',
     retry: 'Retry',
     name: 'Process name',
     invalidAttribute: 'Enter a value matching the field definition',

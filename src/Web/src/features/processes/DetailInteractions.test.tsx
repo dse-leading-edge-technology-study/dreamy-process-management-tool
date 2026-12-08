@@ -436,8 +436,11 @@ describe('process detail reference states', () => {
       api,
       <ProcessDetail process={withoutReferences} onClose={vi.fn()} />,
     )
-    const alert = await screen.findByRole('alert')
-    expect(alert).toHaveTextContent('Unable to load')
+    const errorDescription = await screen.findByText(
+      'Process reference data could not be loaded. Retry to try again.',
+    )
+    const alert = errorDescription.closest('[role="alert"]')
+    expect(alert).not.toBeNull()
     expect(
       screen.getByText('Process type', { selector: 'dt' }).nextElementSibling,
     ).toHaveTextContent('None')
@@ -446,7 +449,7 @@ describe('process detail reference states', () => {
     ).toHaveTextContent('None')
 
     shouldFail = false
-    await userEvent.click(within(alert).getByRole('button', { name: 'Retry' }))
+    await userEvent.click(within(alert!).getByRole('button', { name: 'Retry' }))
     await waitFor(() =>
       expect(screen.queryByRole('alert')).not.toBeInTheDocument(),
     )
@@ -505,8 +508,13 @@ describe('process detail reference states', () => {
     )
 
     shouldFail = false
+    const errorDescription = screen.getByText(
+      'Process reference data could not be loaded. Retry to try again.',
+    )
     await userEvent.click(
-      within(screen.getByRole('alert')).getByRole('button', { name: 'Retry' }),
+      within(errorDescription.closest('[role="alert"]')!).getByRole('button', {
+        name: 'Retry',
+      }),
     )
     const metadata = await getMetadata(process.projectId)
     const type = metadata.processTypes.find(
@@ -535,7 +543,11 @@ describe('process detail reference states', () => {
       expect(field('Resource assignments')).toHaveTextContent(
         resource.names.en || resource.names.ja,
       )
-      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      expect(
+        screen.queryByText(
+          'Process reference data could not be loaded. Retry to try again.',
+        ),
+      ).not.toBeInTheDocument()
     })
     expect(
       screen.getByRole('region', { name: `${process.code} ${process.name}` }),

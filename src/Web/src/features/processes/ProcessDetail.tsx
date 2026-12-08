@@ -17,6 +17,7 @@ import {
   CheckboxField,
   ConfirmDialog,
   Dialog,
+  ErrorState,
   Field,
   SelectField,
   StatusBadge,
@@ -86,6 +87,13 @@ export function ProcessDetail({
     projectId: process.projectId,
     status: 'pending',
   })
+  const referenceLoadFailed =
+    metadata.isError || related.isError || resources.isError
+  const retryReferenceQueries = () => {
+    if (metadata.isError) void metadata.refetch()
+    if (related.isError) void related.refetch()
+    if (resources.isError) void resources.refetch()
+  }
   const summary = useRef<HTMLDivElement>(null)
   const refocusSummary = useRef(false)
   const confirmMarker = useRef<HTMLSpanElement>(null)
@@ -247,6 +255,13 @@ export function ProcessDetail({
         )}
       </div>
       {actions}
+      {referenceLoadFailed && (
+        <ErrorState
+          title={t('referenceLoadFailed')}
+          description={t('referenceLoadError')}
+          onRetry={retryReferenceQueries}
+        />
+      )}
       <dl className={styles.detail}>
         <dt>{t('type')}</dt>
         <dd aria-busy={metadata.isPending && Boolean(process.typeCode)}>
