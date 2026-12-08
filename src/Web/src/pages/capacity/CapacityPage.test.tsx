@@ -127,6 +127,12 @@ describe('CapacityPage', () => {
       const cell = await screen.findByRole('button', {
         name: new RegExp(`設計.*${status}`),
       })
+      expect(
+        screen.getByRole('img', { name: /設計 · 計画工数と有効工数/ }),
+      ).toBeInTheDocument()
+      expect(
+        screen.getByRole('img', { name: /設計班 · 計画工数と有効工数/ }),
+      ).toBeInTheDocument()
       expect(screen.getByLabelText('開始日')).toHaveValue('2026-11-26')
       expect(screen.getByLabelText('完了日')).toHaveValue('2026-11-28')
       expect(getCapacity).toHaveBeenLastCalledWith(
