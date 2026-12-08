@@ -172,11 +172,7 @@ export function ProcessDetail({
     isError: boolean,
     fallback = t('unavailableTarget'),
   ) =>
-    isPending
-      ? t('referenceLoading')
-      : isError
-        ? t('referenceLoadFailed')
-        : fallback
+    isPending ? t('loading') : isError ? t('referenceLoadFailed') : fallback
   const TypeIcon =
     type?.icon === 'flag' ? Flag : type?.icon === 'circle' ? Circle : Square
   const actions = (

@@ -340,10 +340,12 @@ describe('process detail reference states', () => {
     const resourcesGate = new Promise<void>((resolve) => {
       releaseResources = resolve
     })
-    vi.spyOn(api, 'getProcessMetadata').mockImplementation(async (projectId) => {
-      await metadataGate
-      return getMetadata(projectId)
-    })
+    vi.spyOn(api, 'getProcessMetadata').mockImplementation(
+      async (projectId) => {
+        await metadataGate
+        return getMetadata(projectId)
+      },
+    )
     vi.spyOn(api, 'list').mockImplementation(
       async (resource, filters, signal) => {
         if (
