@@ -159,18 +159,18 @@ CSS カスタムプロパティを共通テーマで定義し、CSS Modules か�
 
 対話部品は React Aria Components を基盤にし、CSS Modules と CSS 変数で外観を統一する。同じ用途の UI ライブラリを重ねない。見た目は variant で変え、意味・props・イベント・ref・アクセシビリティ契約を維持する。
 
-| 部品                                           | 共通 props・イベントと責務                                                                                                                                                                                            |
-| ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Button、IconButton                             | `variant=primary\|secondary\|ghost\|danger`、`size=standard\|compact`、pending、disabled、操作イベント。アイコンのみは翻訳された名前を必須とする。移動にはリンクを用いる                                              |
-| TextField、NumberField、TextArea               | 値・変更イベント、ラベル、必須、エラー、サイズ、読取専用。未設定と 0／false を区別し、placeholder をラベルの代わりにしない                                                                                            |
-| Select、ComboBox、DateField                    | 固定 ID／コード値と表示名を分離。選択・日付値、変更、候補、必須、エラー。日付のみを UTC 日時へ変換しない。`Field type="date"` は個人設定の日付形式で表示・入力し、値は常に `yyyy-MM-dd`（不完全・不正な入力は空文字） |
-| Checkbox、RadioGroup、Switch、Tabs             | controlled な値と変更、名前、disabled、キーボード操作。表示モード・設定切替で同じ契約を使う                                                                                                                           |
-| Dialog、Drawer、ConfirmDialog                  | controlled な開閉、見出し、初期フォーカス、閉じる要求、Esc、未保存確認、起動元へのフォーカス復帰。閉じる要求と業務確定を分ける                                                                                        |
-| DataTable、TreeTable                           | 列定義、固定 ID、選択、ソート、展開、スクロール、仮想化、列幅変更。業務データの取得・保存を内包しない                                                                                                                 |
-| ColumnPicker                                   | 許可された任意列と常時表示列、変更イベント。表と同じ列定義を参照                                                                                                                                                      |
-| Toolbar、PageHeader、ListPageHeader、FilterBar | 固定操作部、見出し、主操作・補助操作の配置、一覧の絞り込みと条件解除。ページごとに密度を再定義しない                                                                                                                  |
-| StatusBadge、EmptyState、ErrorState            | 状態名、必要な案内、再試行・復帰操作。成功を装う通知や架空の説明を生成しない                                                                                                                                          |
-| Timeline                                       | 日付軸、行、期間、粒度、節目、休日、選択、スクロールの props とイベント。工程/WBS 専用の変更・承認ロジックを持たない                                                                                                  |
+| 部品                                           | 共通 props・イベントと責務                                                                                                                                                                                               |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Button、IconButton                             | `variant=primary\|secondary\|ghost\|danger`、`size=standard\|compact`、pending、disabled、操作イベント。アイコンのみは翻訳された名前を必須とする。移動にはリンクを用いる                                                 |
+| TextField、NumberField、TextArea               | 値・変更イベント、ラベル、必須、エラー、サイズ、読取専用。未設定と 0／false を区別し、placeholder をラベルの代わりにしない                                                                                               |
+| Select、ComboBox、DateField                    | 固定 ID／コード値と表示名を分離。選択・日付値、変更、候補、必須、エラー。日付のみを UTC 日時へ変換しない。`Field type="date"` は個人設定の日付形式で表示・入力し、値は常に `yyyy-MM-dd`（不完全・不正な入力は空文字）    |
+| Checkbox、RadioGroup、Switch、Tabs             | controlled な値と変更、名前、disabled、キーボード操作。表示モード・設定切替で同じ契約を使う                                                                                                                              |
+| Dialog、Drawer、ConfirmDialog                  | controlled な開閉、見出し、初期フォーカス、閉じる要求、Esc、未保存確認、起動元へのフォーカス復帰。閉じる要求と業務確定を分ける                                                                                           |
+| DataTable、TreeTable                           | 列定義、固定 ID、選択、ソート、展開、スクロール、仮想化、列幅変更。caption は表のアクセシブルな名前として保ち、画面見出しと重なる場合は `captionVisuallyHidden` で読み上げ専用にする。業務データの取得・保存を内包しない |
+| ColumnPicker                                   | 許可された任意列と常時表示列、変更イベント。表と同じ列定義を参照                                                                                                                                                         |
+| Toolbar、PageHeader、ListPageHeader、FilterBar | 固定操作部、見出し、主操作・補助操作の配置、一覧の絞り込みと条件解除。ページごとに密度を再定義しない                                                                                                                     |
+| StatusBadge、EmptyState、ErrorState            | 状態名、必要な案内、再試行・復帰操作。成功を装う通知や架空の説明を生成しない                                                                                                                                             |
+| Timeline                                       | 日付軸、行、期間、粒度、節目、休日、選択、スクロールの props とイベント。工程/WBS 専用の変更・承認ロジックを持たない                                                                                                     |
 
 Button を無効にするときは、翻訳済みの具体的な理由を `disabledReason` に渡す。`pending` の間は処理中の案内を共通部品が表示する。無効なボタンの外枠に Tab キーで移動するか、ポインターを重ねると理由を表示し、Esc キーで閉じる。ボタン自体の無効状態と ref は維持する。ガントの期間変更ハンドルには `unstyled` を使い、専用の外観と共通の理由表示を両立する。
 
