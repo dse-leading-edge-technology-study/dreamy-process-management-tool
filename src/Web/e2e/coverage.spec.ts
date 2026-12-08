@@ -23,7 +23,7 @@ const routes = [
   '/projects/project-1/processes/process-1-5',
   '/cross-projects/gantt?projects=project-1,project-2',
   '/projects/project-1/generation',
-  '/projects/project-1/capacity',
+  '/capacity',
   '/alerts',
   '/jobs',
   '/admin/integrations',

@@ -67,36 +67,44 @@ describe('CapacityPage', () => {
         getPreferences: vi.fn().mockResolvedValue({ timeZone: 'Asia/Tokyo' }),
         list: vi.fn(async (resource: string) => ({
           items:
-            resource === 'resources'
+            resource === 'projects'
               ? [
                   {
-                    id: 'r1',
-                    parentId: null,
-                    name: 'Design',
-                    names: { ja: '設計', en: 'Design' },
-                    unit: 'h',
-                  },
-                  {
-                    id: 'r2',
-                    parentId: 'r1',
-                    name: 'Team',
-                    names: { ja: '設計班', en: 'Team' },
-                    unit: 'h',
+                    id: 'project',
+                    name: '案件',
+                    names: { ja: '案件', en: 'Project' },
                   },
                 ]
-              : [
-                  {
-                    id: 'p1',
-                    projectId: 'project',
-                    code: 'P01',
-                    name: 'Authorized work',
-                    names: { ja: '許可された工程', en: 'Authorized work' },
-                  },
-                ],
+              : resource === 'resources'
+                ? [
+                    {
+                      id: 'r1',
+                      parentId: null,
+                      name: 'Design',
+                      names: { ja: '設計', en: 'Design' },
+                      unit: 'h',
+                    },
+                    {
+                      id: 'r2',
+                      parentId: 'r1',
+                      name: 'Team',
+                      names: { ja: '設計班', en: 'Team' },
+                      unit: 'h',
+                    },
+                  ]
+                : [
+                    {
+                      id: 'p1',
+                      projectId: 'project',
+                      code: 'P01',
+                      name: 'Authorized work',
+                      names: { ja: '許可された工程', en: 'Authorized work' },
+                    },
+                  ],
         })),
       } as unknown as WorkspaceApi
       render(
-        <MemoryRouter initialEntries={['/projects/project/capacity']}>
+        <MemoryRouter initialEntries={['/capacity']}>
           <QueryClientProvider
             client={
               new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -104,15 +112,18 @@ describe('CapacityPage', () => {
           >
             <ApiProvider api={api}>
               <Routes>
-                <Route
-                  path="/projects/:id/capacity"
-                  element={<CapacityPage />}
-                />
+                <Route path="/capacity" element={<CapacityPage />} />
               </Routes>
             </ApiProvider>
           </QueryClientProvider>
         </MemoryRouter>,
       )
+      fireEvent.change(screen.getByLabelText('開始日'), {
+        target: { value: '2026-11-26' },
+      })
+      fireEvent.change(screen.getByLabelText('完了日'), {
+        target: { value: '2026-11-28' },
+      })
       const cell = await screen.findByRole('button', {
         name: new RegExp(`設計.*${status}`),
       })
@@ -143,7 +154,7 @@ describe('CapacityPage', () => {
         await i18n.changeLanguage('en')
       })
       expect(
-        screen.getByRole('heading', { name: 'Resource capacity' }),
+        screen.getByRole('heading', { name: 'Capacity' }),
       ).toBeInTheDocument()
       expect(
         screen.getByRole('button', {
@@ -175,15 +186,23 @@ describe('CapacityPage', () => {
         await user.click(await screen.findByRole('option', { name: '週' }))
         expect(
           screen.getByRole('button', {
-            name: /設計.*2026-11-26.*2026-11-28.*50%/,
+            name: /設計.*2026-11-26.*2026-11-28.*70%/,
           }),
         ).toBeVisible()
         await user.click(screen.getByRole('button', { name: /表示単位/ }))
         await user.click(await screen.findByRole('option', { name: '月' }))
         expect(
           screen.getByRole('button', {
-            name: /設計.*2026-11-26.*2026-11-28.*50%/,
+            name: /設計.*2026-11-26.*2026-11-28.*70%/,
           }),
+        ).toBeVisible()
+        await user.click(screen.getByRole('button', { name: /すべての資源/ }))
+        await user.click(await screen.findByRole('option', { name: '設計班' }))
+        expect(
+          screen.getByRole('button', { name: /設計班.*150%/ }),
+        ).toBeVisible()
+        expect(
+          screen.getByRole('img', { name: /設計班.*計画工数/ }),
         ).toBeVisible()
         const end = screen.getByLabelText('完了日')
         fireEvent.change(end, { target: { value: '2026-11-25' } })
@@ -213,10 +232,21 @@ describe('CapacityPage', () => {
         user: { roles: ['employee'] },
       }),
       getPreferences: vi.fn().mockResolvedValue({ timeZone: 'Asia/Tokyo' }),
-      list: vi.fn().mockResolvedValue({ items: [] }),
+      list: vi.fn(async (kind: string) => ({
+        items:
+          kind === 'projects'
+            ? [
+                {
+                  id: 'project',
+                  name: '案件',
+                  names: { ja: '案件', en: 'Project' },
+                },
+              ]
+            : [],
+      })),
     } as unknown as WorkspaceApi
     render(
-      <MemoryRouter initialEntries={['/projects/project/capacity']}>
+      <MemoryRouter initialEntries={['/capacity']}>
         <QueryClientProvider
           client={
             new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -224,7 +254,7 @@ describe('CapacityPage', () => {
         >
           <ApiProvider api={api}>
             <Routes>
-              <Route path="/projects/:id/capacity" element={<CapacityPage />} />
+              <Route path="/capacity" element={<CapacityPage />} />
             </Routes>
           </ApiProvider>
         </QueryClientProvider>
@@ -288,21 +318,29 @@ describe('CapacityPage', () => {
       getPreferences: vi.fn().mockResolvedValue({ timeZone: 'Asia/Tokyo' }),
       list: vi.fn(async (resource: string) => ({
         items:
-          resource === 'resources'
+          resource === 'projects'
             ? [
                 {
-                  id: 'r1',
-                  parentId: null,
-                  name: 'Design',
-                  names: { ja: '設計', en: 'Design' },
-                  unit: 'h',
+                  id: 'project',
+                  name: '案件',
+                  names: { ja: '案件', en: 'Project' },
                 },
               ]
-            : [],
+            : resource === 'resources'
+              ? [
+                  {
+                    id: 'r1',
+                    parentId: null,
+                    name: 'Design',
+                    names: { ja: '設計', en: 'Design' },
+                    unit: 'h',
+                  },
+                ]
+              : [],
       })),
     } as unknown as WorkspaceApi
     render(
-      <MemoryRouter initialEntries={['/projects/project/capacity']}>
+      <MemoryRouter initialEntries={['/capacity']}>
         <QueryClientProvider
           client={
             new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -310,12 +348,18 @@ describe('CapacityPage', () => {
         >
           <ApiProvider api={api}>
             <Routes>
-              <Route path="/projects/:id/capacity" element={<CapacityPage />} />
+              <Route path="/capacity" element={<CapacityPage />} />
             </Routes>
           </ApiProvider>
         </QueryClientProvider>
       </MemoryRouter>,
     )
+    fireEvent.change(screen.getByLabelText('開始日'), {
+      target: { value: '2026-11-26' },
+    })
+    fireEvent.change(screen.getByLabelText('完了日'), {
+      target: { value: '2026-11-28' },
+    })
     const overload = await screen.findByRole('button', {
       name: /設計.*333\.33%.*過負荷/,
     })

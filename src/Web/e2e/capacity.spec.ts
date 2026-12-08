@@ -1,11 +1,58 @@
 import { expect, test } from '@playwright/test'
 
+async function openCapacity(
+  page: import('@playwright/test').Page,
+  project: string,
+) {
+  await page.goto(`/capacity?projectId=${project}`)
+  await page.getByLabel('開始日').fill('2026-10-05')
+  await page.getByLabel('完了日').fill('2026-12-01')
+}
+
+test('keeps the timeline usable when the chart contains many warnings', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 700 })
+  await openCapacity(page, 'project-2')
+  await page.getByRole('button', { name: /グラフ形式/ }).click()
+  await page.getByRole('option', { name: '負荷率' }).click()
+  const chart = page.getByRole('region', { name: '負荷率' })
+  await expect(chart.getByRole('img')).toBeVisible()
+  await chart.evaluate((element) => {
+    const figure = element.querySelector('figure')
+    if (!figure) throw new Error('chart figure is missing')
+    for (let i = 0; i < 100; i++) {
+      const warning = document.createElement('div')
+      warning.textContent = `2026-11-16: 能力なし ${i}`
+      figure.append(warning)
+    }
+  })
+  await expect
+    .poll(() =>
+      chart.evaluate((element) => element.scrollHeight > element.clientHeight),
+    )
+    .toBe(true)
+  const timeline = page.getByRole('region', { name: '負荷', exact: true })
+  await timeline.evaluate((element) => {
+    element.scrollLeft = 36 * 42
+  })
+  const cell = timeline.getByRole('button', {
+    name: /作業班 2.*2026-11-16.*能力なし/,
+  })
+  await expect(cell).toBeInViewport()
+  await cell.click()
+  await expect(page.getByRole('dialog', { name: '寄与工程' })).toBeVisible()
+})
+
 test('opens the contributing processes from the capacity timeline', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 700 })
-  await page.goto('/projects/project-2/capacity')
-  await expect(page.getByLabel('開始日')).toHaveValue('2026-11-16')
+  await openCapacity(page, 'project-2')
+  const timeline = page.getByRole('region', { name: '負荷' })
+  await timeline.evaluate((element) => {
+    element.scrollLeft = 36 * 42
+  })
   const cell = page.getByRole('button', {
     name: /作業班 2.*2026-11-16.*能力なし/,
   })
@@ -23,8 +70,8 @@ test('scrolls to dates outside the initial viewport with the resource label visi
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 700 })
-  await page.goto('/projects/project-1/capacity')
-  const timeline = page.getByRole('region', { name: '資源負荷' })
+  await openCapacity(page, 'project-1')
+  const timeline = page.getByRole('region', { name: '負荷' })
   await expect(timeline.getByText('作業班 1', { exact: true })).toBeVisible()
   const result = timeline.getByRole('button', {
     name: /作業班 1.*2026-11-16.*100%.*高負荷/,
@@ -41,8 +88,8 @@ test('shows whole load ratios in day cells with details on hover', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 700 })
-  await page.goto('/projects/project-1/capacity')
-  const timeline = page.getByRole('region', { name: '資源負荷' })
+  await openCapacity(page, 'project-1')
+  const timeline = page.getByRole('region', { name: '負荷' })
   await expect(page.getByText('マスの数値は負荷率（%）')).toBeVisible()
   const cell = timeline.getByRole('button', {
     name: /作業班 1.*2026-11-16.*100%.*高負荷/,
@@ -86,8 +133,8 @@ test('keeps the tooltip while keyboard focus scrolls the timeline', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 700 })
-  await page.goto('/projects/project-1/capacity')
-  const timeline = page.getByRole('region', { name: '資源負荷' })
+  await openCapacity(page, 'project-1')
+  const timeline = page.getByRole('region', { name: '負荷' })
   const cells = timeline.locator('button[data-load]')
   await expect(cells.first()).toBeVisible()
   const name = await cells.evaluateAll((elements) => {

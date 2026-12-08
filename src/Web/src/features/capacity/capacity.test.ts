@@ -2,12 +2,145 @@ import { describe, expect, it } from 'vitest'
 import {
   capacityCellLabel,
   capacityStatus,
+  combineProjectCapacity,
   groupCapacity,
   initialCapacityPeriod,
+  rollupResourceCapacity,
   resourceScope,
 } from './capacity'
 
 describe('capacity projection', () => {
+  it('combines demand from projects without counting shared capacity twice', () => {
+    const row = {
+      resourceId: 'person',
+      date: '2026-11-23',
+      capacity: 8,
+      demand: 5,
+      remaining: 3,
+      unit: 'h',
+      processIds: ['p1'],
+    }
+    expect(
+      combineProjectCapacity([
+        [row],
+        [{ ...row, demand: 6, remaining: 2, processIds: ['p2'] }],
+      ]),
+    ).toEqual([{ ...row, demand: 11, remaining: -3, processIds: ['p1', 'p2'] }])
+    expect(
+      combineProjectCapacity([[row], [{ ...row, demand: null }]])[0].demand,
+    ).toBeNull()
+    expect(() =>
+      combineProjectCapacity([[row], [{ ...row, capacity: 7 }]]),
+    ).toThrow('Inconsistent capacity for shared resource')
+  })
+  it('rolls up a hierarchy without combining units or losing direct assignments', () => {
+    const rows = [
+      {
+        resourceId: 'group',
+        date: '2026-11-23',
+        capacity: 2,
+        demand: 1,
+        remaining: 1,
+        unit: 'h',
+        processIds: ['a'],
+      },
+      {
+        resourceId: 'person',
+        date: '2026-11-23',
+        capacity: 8,
+        demand: 10,
+        remaining: -2,
+        unit: 'h',
+        processIds: ['b'],
+      },
+      {
+        resourceId: 'machine',
+        date: '2026-11-23',
+        capacity: 1,
+        demand: 2,
+        remaining: -1,
+        unit: 'machine',
+        processIds: ['c'],
+      },
+    ]
+    const resources = [
+      { id: 'group', parentId: null },
+      { id: 'person', parentId: 'group' },
+      { id: 'machine', parentId: 'group' },
+    ]
+    expect(rollupResourceCapacity(rows, resources)).toContainEqual({
+      resourceId: 'group',
+      date: '2026-11-23',
+      capacity: 10,
+      demand: 11,
+      remaining: -1,
+      unit: 'h',
+      processIds: ['a', 'b'],
+    })
+    expect(rollupResourceCapacity(rows, resources)).toContainEqual({
+      resourceId: 'group',
+      date: '2026-11-23',
+      capacity: 1,
+      demand: 2,
+      remaining: -1,
+      unit: 'machine',
+      processIds: ['c'],
+    })
+  })
+  it('ignores an unassigned aggregate parent’s unknown capacity only when descendants contribute in the same unit and period', () => {
+    const parent = {
+      resourceId: 'group',
+      date: '2026-11-23',
+      capacity: null,
+      demand: 0,
+      remaining: null,
+      unit: 'h',
+      processIds: [],
+    }
+    const child = {
+      ...parent,
+      resourceId: 'person',
+      capacity: 8,
+      demand: 12,
+      remaining: -4,
+      processIds: ['p'],
+    }
+    const resources = [
+      { id: 'group', parentId: null },
+      { id: 'person', parentId: 'group' },
+    ]
+    for (const rows of [
+      [parent, child],
+      [child, parent],
+    ]) {
+      expect(rollupResourceCapacity(rows, resources)).toContainEqual({
+        ...parent,
+        capacity: 8,
+        demand: 12,
+        remaining: -4,
+        processIds: ['p'],
+      })
+    }
+    expect(rollupResourceCapacity([parent], resources)[0].capacity).toBeNull()
+    expect(
+      rollupResourceCapacity(
+        [parent, { ...child, unit: 'machine' }],
+        resources,
+      ).find((row) => row.resourceId === 'group' && row.unit === 'h')?.capacity,
+    ).toBeNull()
+    expect(
+      rollupResourceCapacity(
+        [{ ...parent, demand: 1, processIds: ['direct'] }, child],
+        resources,
+      ).find((row) => row.resourceId === 'group')?.capacity,
+    ).toBeNull()
+    expect(
+      rollupResourceCapacity(
+        [parent, { ...child, capacity: null, remaining: null }],
+        resources,
+      ).find((row) => row.resourceId === 'group')?.capacity,
+    ).toBeNull()
+  })
   it.each([
     [0, '0'],
     [-0.4, '0'],

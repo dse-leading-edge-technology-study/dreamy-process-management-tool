@@ -13,6 +13,7 @@ import {
   Menu,
   UserRound,
   Network,
+  ChartColumn,
 } from 'lucide-react'
 import { i18n, useTranslation } from '../shared/i18n'
 import { useSession, usePreferences, useEntity } from '../shared/api'
@@ -37,6 +38,7 @@ const navigation = [
   { to: '/jobs', key: 'jobs', icon: Files },
   { to: '/approvals', key: 'approvals', icon: CheckCheck },
   { to: '/resources', key: 'resources', icon: Network },
+  { to: '/capacity', key: 'capacity', icon: ChartColumn },
   { to: '/admin', key: 'admin', icon: Settings2 },
   { to: '/admin/integrations', key: 'integrations', icon: Plug },
   { to: '/settings', key: 'settings', icon: Settings },
@@ -48,7 +50,6 @@ const projectNavigation = [
   ['/wbs', 'wbsPlanning'],
   ['/processes', 'processWorkspace'],
   ['/generation', 'generation'],
-  ['/capacity', 'capacity'],
   ['/versions', 'versions'],
 ]
 function ProjectNavigation({
