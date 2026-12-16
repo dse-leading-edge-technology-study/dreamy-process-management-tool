@@ -517,16 +517,19 @@ export default function SummaryPage() {
                   {
                     key: 'start',
                     label: t('plannedStart'),
+                    kind: 'date',
                     render: (process) => display.formatDate(process.startDate),
                   },
                   {
                     key: 'end',
                     label: t('plannedEnd'),
+                    kind: 'date',
                     render: (process) => display.formatDate(process.endDate),
                   },
                   {
                     key: 'actualStart',
                     label: t('actualStart'),
+                    kind: 'date',
                     render: (process) =>
                       process.actualStartDate
                         ? display.formatDate(process.actualStartDate)
@@ -535,6 +538,7 @@ export default function SummaryPage() {
                   {
                     key: 'actualEnd',
                     label: t('actualEnd'),
+                    kind: 'date',
                     render: (process) =>
                       process.actualEndDate
                         ? display.formatDate(process.actualEndDate)
@@ -543,6 +547,7 @@ export default function SummaryPage() {
                   {
                     key: 'progress',
                     label: t('progress'),
+                    kind: 'number',
                     render: (process) =>
                       process.progressUnset
                         ? '—'
@@ -551,6 +556,7 @@ export default function SummaryPage() {
                   {
                     key: 'delay',
                     label: t('delayDays'),
+                    kind: 'number',
                     render: (process) => {
                       const days = processDelayDays(process, today)
                       return days === null ? '—' : t('days', { count: days })

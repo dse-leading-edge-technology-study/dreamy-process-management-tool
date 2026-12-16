@@ -1,5 +1,112 @@
 import { expect, test, type Page } from '@playwright/test'
 
+for (const viewport of [
+  { width: 1440, height: 749 },
+  { width: 1024, height: 768 },
+])
+  for (const english of [false, true])
+    test(`summary process values fit on one line at ${viewport.width}px (${english ? 'en/dark' : 'ja/light'})`, async ({
+      page,
+    }) => {
+      await page.setViewportSize(viewport)
+      await page.goto('/projects/project-1')
+      await expect(page.getByRole('table', { name: '工程一覧' })).toBeVisible({
+        timeout: 20000,
+      })
+      await page.getByRole('button', { name: '表示項目・警告' }).click()
+      const dialog = page.getByRole('dialog')
+      await dialog.getByLabel('工程の表示階層').selectOption('0')
+      await dialog.getByRole('button', { name: '保存', exact: true }).click()
+      await expect(dialog).toBeHidden()
+
+      const longName = '長い工程名 Long process name '.repeat(20).trim()
+      await page.evaluate(
+        (name) =>
+          new Promise<void>((resolve, reject) => {
+            const request = indexedDB.open('process-workspace-v1')
+            request.onerror = () => reject(request.error)
+            request.onsuccess = () => {
+              const db = request.result
+              const transaction = db.transaction('entities', 'readwrite')
+              const entities = transaction.objectStore('entities')
+              const read = entities.get('processes:process-1-2')
+              read.onsuccess = () => {
+                Object.assign(read.result.entity, {
+                  names: { ja: name, en: name },
+                  status: 'completed',
+                  startDate: '2026-11-06',
+                  endDate: '2026-11-09',
+                  actualStartDate: '2026-11-07',
+                  actualEndDate: '2026-11-16',
+                  progress: 100,
+                })
+                entities.put(read.result)
+              }
+              transaction.oncomplete = () => {
+                db.close()
+                resolve()
+              }
+              transaction.onerror = () => reject(transaction.error)
+            }
+          }),
+        longName,
+      )
+      if (english) {
+        await page.goto('/settings')
+        await page.getByLabel('言語', { exact: true }).selectOption('en')
+        await page.getByLabel('テーマ', { exact: true }).selectOption('dark')
+        await page.getByRole('button', { name: '保存', exact: true }).click()
+        await expect(
+          page.getByRole('heading', { name: 'Settings' }),
+        ).toBeVisible()
+        await page.goto('/projects/project-1')
+      } else {
+        await page.reload()
+      }
+
+      const table = page.getByRole('table', {
+        name: english ? 'Processes' : '工程一覧',
+        exact: true,
+      })
+      const link = page.getByRole('link', { name: longName, exact: true })
+      await expect(link).toBeVisible({ timeout: 20000 })
+      const row = table.getByRole('row').filter({ has: link })
+      const cells = row.getByRole('cell')
+      await expect(cells).toHaveText([
+        longName,
+        '2026-11-06',
+        '2026-11-09',
+        '2026-11-07',
+        '2026-11-16',
+        '100.0%',
+        english ? '7 days' : '7 日',
+      ])
+      const layouts = await cells.evaluateAll((cells) =>
+        cells.slice(1).map((cell) => {
+          const text = document.createRange()
+          text.selectNodeContents(cell)
+          const lineCount = text.getClientRects().length
+          const { left, right } = text.getBoundingClientRect()
+          const bounds = cell.getBoundingClientRect()
+          return {
+            lineCount,
+            fits:
+              left >= Math.max(0, bounds.left) &&
+              right <= Math.min(window.innerWidth, bounds.right),
+          }
+        }),
+      )
+      for (const layout of layouts)
+        expect(layout).toEqual({ lineCount: 1, fits: true })
+
+      await expect(link).toHaveCSS('text-overflow', 'ellipsis')
+      expect(await link.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(
+        true,
+      )
+      await link.focus()
+      await expect(page.getByRole('tooltip')).toHaveText(longName)
+    })
+
 test('summary actions remain visible and reachable with a long project name at 1024px', async ({
   page,
 }) => {
