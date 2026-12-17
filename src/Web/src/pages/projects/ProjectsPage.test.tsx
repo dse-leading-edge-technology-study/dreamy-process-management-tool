@@ -59,6 +59,15 @@ function setup(
   return { api, list, query, unmount: view.unmount, reopen }
 }
 describe('project list controls', () => {
+  it('opens the process-type cross-project view without selecting a project', async () => {
+    setup()
+    await userEvent.click(
+      await screen.findByRole('button', { name: '工程種別で見る' }),
+    )
+    expect(
+      await screen.findByText('/cross-projects/process-types'),
+    ).toBeVisible()
+  })
   it('uses the saved progress display settings in the project list', async () => {
     const api = createStubApi({ databaseName: crypto.randomUUID() })
     const preferences = await api.getPreferences()

@@ -51,6 +51,7 @@ export interface DataTableProps<T> {
   selectedIds?: readonly RowId[]
   onSelectionChange?: (ids: RowId[]) => void
   caption?: string
+  captionVisuallyHidden?: boolean
   stickyHeader?: boolean
   // Let the table use its parent's remaining height instead of a fixed-height area.
   fill?: boolean
@@ -146,6 +147,7 @@ export function DataTable<T>({
   selectedIds = [],
   onSelectionChange,
   caption,
+  captionVisuallyHidden = false,
   stickyHeader = true,
   fill = false,
   scrollLeft,
@@ -478,7 +480,15 @@ export function DataTable<T>({
               : undefined),
           }}
         >
-          {caption && <caption>{caption}</caption>}
+          {caption && (
+            <caption
+              className={
+                captionVisuallyHidden ? styles.visuallyHiddenCaption : undefined
+              }
+            >
+              {caption}
+            </caption>
+          )}
           {fixedLayout && (
             <colgroup>
               {onSelectionChange && <col style={{ width: selectionWidth }} />}

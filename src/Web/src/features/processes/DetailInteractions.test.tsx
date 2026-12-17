@@ -321,3 +321,238 @@ describe('detail lifecycle and duplication', () => {
     )
   })
 })
+
+describe('process detail reference states', () => {
+  it('shows loading until metadata, parent process, and resources finish loading', async () => {
+    const process = await api.get('processes', 'process-1-3')
+    const metadata = await api.getProcessMetadata(process.projectId)
+    const processList = api.list.bind(api)
+    const getMetadata = api.getProcessMetadata.bind(api)
+    let releaseMetadata!: () => void
+    let releaseProcesses!: () => void
+    let releaseResources!: () => void
+    const metadataGate = new Promise<void>((resolve) => {
+      releaseMetadata = resolve
+    })
+    const processesGate = new Promise<void>((resolve) => {
+      releaseProcesses = resolve
+    })
+    const resourcesGate = new Promise<void>((resolve) => {
+      releaseResources = resolve
+    })
+    vi.spyOn(api, 'getProcessMetadata').mockImplementation(
+      async (projectId) => {
+        await metadataGate
+        return getMetadata(projectId)
+      },
+    )
+    vi.spyOn(api, 'list').mockImplementation(
+      async (resource, filters, signal) => {
+        if (
+          resource === 'processes' &&
+          filters?.includeDeleted &&
+          filters.projectId === process.projectId
+        )
+          await processesGate
+        if (
+          resource === 'resources' &&
+          filters?.projectId === process.projectId
+        )
+          await resourcesGate
+        return processList(resource, filters, signal)
+      },
+    )
+
+    renderProcessTest(
+      api,
+      <ProcessDetail process={process} onClose={vi.fn()} />,
+    )
+    const field = (label: string) =>
+      screen.getByText(label, { selector: 'dt' }).nextElementSibling!
+    await waitFor(() => {
+      expect(field('Process type')).toHaveTextContent('Loading')
+      expect(field('Parent process')).toHaveTextContent('Loading')
+      expect(field('Assignees')).toHaveTextContent('Loading')
+      expect(field('Resource assignments')).toHaveTextContent('Loading')
+    })
+    expect(field('Process type')).not.toHaveTextContent('None')
+    expect(field('Parent process')).not.toHaveTextContent('None')
+    expect(field('Assignees')).not.toHaveTextContent('Unavailable target')
+    expect(field('Resource assignments')).not.toHaveTextContent(
+      'Unavailable target',
+    )
+
+    releaseMetadata()
+    releaseProcesses()
+    releaseResources()
+
+    const type = metadata.processTypes.find(
+      (candidate) => candidate.id === process.typeCode,
+    )!
+    const parent = (
+      await processList('processes', {
+        projectId: process.projectId,
+        includeDeleted: true,
+      })
+    ).items.find((candidate) => candidate.id === process.parentId)!
+    const assignee = metadata.assignees!.find(
+      (candidate) => candidate.id === process.assigneeIds[0],
+    )!
+    const resource = (
+      await processList('resources', { projectId: process.projectId })
+    ).items.find((candidate) => candidate.id === process.resourceIds[0])!
+    await waitFor(() => {
+      expect(field('Process type')).toHaveTextContent(
+        type.names.en || type.names.ja,
+      )
+      expect(field('Parent process')).toHaveTextContent(parent.name)
+      expect(field('Assignees')).toHaveTextContent(
+        assignee.names.en || assignee.names.ja,
+      )
+      expect(field('Resource assignments')).toHaveTextContent(
+        resource.names.en || resource.names.ja,
+      )
+    })
+  })
+
+  it('shows and retries metadata failures even when there are no reference IDs', async () => {
+    const process = await api.get('processes', 'process-1-3')
+    const getMetadata = api.getProcessMetadata.bind(api)
+    const withoutReferences: Process = {
+      ...process,
+      typeCode: '',
+      assigneeIds: [],
+      responsibleId: null,
+    }
+    let shouldFail = true
+    vi.spyOn(api, 'getProcessMetadata').mockImplementation(
+      async (projectId) => {
+        if (shouldFail) throw new Error('metadata unavailable')
+        return getMetadata(projectId)
+      },
+    )
+
+    renderProcessTest(
+      api,
+      <ProcessDetail process={withoutReferences} onClose={vi.fn()} />,
+    )
+    const errorDescription = await screen.findByText(
+      'Process reference data could not be loaded. Retry to try again.',
+    )
+    const alert = errorDescription.closest<HTMLElement>('[role="alert"]')
+    expect(alert).not.toBeNull()
+    expect(
+      screen.getByText('Process type', { selector: 'dt' }).nextElementSibling,
+    ).toHaveTextContent('None')
+    expect(
+      screen.getByText('Assignees', { selector: 'dt' }).nextElementSibling,
+    ).toHaveTextContent('None')
+
+    shouldFail = false
+    await userEvent.click(within(alert!).getByRole('button', { name: 'Retry' }))
+    await waitFor(() =>
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument(),
+    )
+    expect(
+      screen.getByRole('region', { name: `${process.code} ${process.name}` }),
+    ).toBeInTheDocument()
+  })
+
+  it('shows reference errors and retries failed metadata, parent, and resource requests in place', async () => {
+    const process = await api.get('processes', 'process-1-3')
+    const processList = api.list.bind(api)
+    const getMetadata = api.getProcessMetadata.bind(api)
+    let shouldFail = true
+    vi.spyOn(api, 'getProcessMetadata').mockImplementation(
+      async (projectId) => {
+        if (shouldFail) throw new Error('metadata unavailable')
+        return getMetadata(projectId)
+      },
+    )
+    vi.spyOn(api, 'list').mockImplementation(
+      async (resource, filters, signal) => {
+        if (
+          resource === 'processes' &&
+          filters?.includeDeleted &&
+          filters.projectId === process.projectId &&
+          shouldFail
+        )
+          throw new Error('parent process unavailable')
+        if (
+          resource === 'resources' &&
+          filters?.projectId === process.projectId &&
+          shouldFail
+        )
+          throw new Error('resources unavailable')
+        return processList(resource, filters, signal)
+      },
+    )
+
+    renderProcessTest(
+      api,
+      <ProcessDetail process={process} onClose={vi.fn()} />,
+    )
+    const field = (label: string) =>
+      screen.getByText(label, { selector: 'dt' }).nextElementSibling!
+    await waitFor(() => {
+      expect(field('Process type')).toHaveTextContent('Unable to load')
+      expect(field('Parent process')).toHaveTextContent('Unable to load')
+      expect(field('Assignees')).toHaveTextContent('Unable to load')
+      expect(field('Resource assignments')).toHaveTextContent('Unable to load')
+    })
+    expect(field('Process type')).not.toHaveTextContent('None')
+    expect(field('Parent process')).not.toHaveTextContent('None')
+    expect(field('Assignees')).not.toHaveTextContent('Unavailable target')
+    expect(field('Resource assignments')).not.toHaveTextContent(
+      'Unavailable target',
+    )
+
+    shouldFail = false
+    const errorDescription = screen.getByText(
+      'Process reference data could not be loaded. Retry to try again.',
+    )
+    await userEvent.click(
+      within(
+        errorDescription.closest<HTMLElement>('[role="alert"]')!,
+      ).getByRole('button', {
+        name: 'Retry',
+      }),
+    )
+    const metadata = await getMetadata(process.projectId)
+    const type = metadata.processTypes.find(
+      (candidate) => candidate.id === process.typeCode,
+    )!
+    const parent = (
+      await processList('processes', {
+        projectId: process.projectId,
+        includeDeleted: true,
+      })
+    ).items.find((candidate) => candidate.id === process.parentId)!
+    const assignee = metadata.assignees!.find(
+      (candidate) => candidate.id === process.assigneeIds[0],
+    )!
+    const resource = (
+      await processList('resources', { projectId: process.projectId })
+    ).items.find((candidate) => candidate.id === process.resourceIds[0])!
+    await waitFor(() => {
+      expect(field('Process type')).toHaveTextContent(
+        type.names.en || type.names.ja,
+      )
+      expect(field('Parent process')).toHaveTextContent(parent.name)
+      expect(field('Assignees')).toHaveTextContent(
+        assignee.names.en || assignee.names.ja,
+      )
+      expect(field('Resource assignments')).toHaveTextContent(
+        resource.names.en || resource.names.ja,
+      )
+      expect(
+        screen.queryByText(
+          'Process reference data could not be loaded. Retry to try again.',
+        ),
+      ).not.toBeInTheDocument()
+    })
+    expect(
+      screen.getByRole('region', { name: `${process.code} ${process.name}` }),
+    ).toBeInTheDocument()
+  })
+})
