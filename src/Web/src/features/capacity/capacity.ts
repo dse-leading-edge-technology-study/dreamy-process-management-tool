@@ -36,6 +36,102 @@ export function capacityCellLabel(ratio: number) {
 type CapacityInput = Omit<CapacityRow, 'remaining'>
 type Scale = 'day' | 'week' | 'month'
 
+function addNullable(a: number | null, b: number | null) {
+  return a === null || b === null ? null : a + b
+}
+
+export function combineProjectCapacity(
+  projects: readonly (readonly CapacityRow[])[],
+): CapacityRow[] {
+  const rows = new Map<string, CapacityRow>()
+  for (const project of projects) {
+    for (const row of project) {
+      const key = JSON.stringify([row.resourceId, row.date, row.unit])
+      const previous = rows.get(key)
+      if (!previous) {
+        rows.set(key, { ...row, processIds: [...row.processIds] })
+        continue
+      }
+      if (previous.capacity !== row.capacity)
+        throw new Error('Inconsistent capacity for shared resource')
+      const demand = addNullable(previous.demand, row.demand)
+      rows.set(key, {
+        ...previous,
+        demand,
+        remaining:
+          previous.capacity === null || demand === null
+            ? null
+            : previous.capacity - demand,
+        processIds: [...new Set([...previous.processIds, ...row.processIds])],
+      })
+    }
+  }
+  return [...rows.values()]
+}
+
+export function rollupResourceCapacity(
+  rows: readonly CapacityRow[],
+  resources: readonly { id: string; parentId: string | null }[],
+): CapacityRow[] {
+  const parents = new Map(
+    resources.map((resource) => [resource.id, resource.parentId]),
+  )
+  const descendantKeys = new Set<string>()
+  for (const row of rows) {
+    const visited = new Set([row.resourceId])
+    let id = parents.get(row.resourceId)
+    while (id && !visited.has(id)) {
+      visited.add(id)
+      descendantKeys.add(JSON.stringify([id, row.date, row.unit]))
+      id = parents.get(id)
+    }
+  }
+  const result = new Map<string, CapacityRow>()
+  for (const row of rows) {
+    const capacity =
+      row.capacity === null &&
+      row.demand === 0 &&
+      row.processIds.length === 0 &&
+      descendantKeys.has(JSON.stringify([row.resourceId, row.date, row.unit]))
+        ? 0
+        : row.capacity
+    const visited = new Set<string>()
+    let id: string | null | undefined = row.resourceId
+    while (id && !visited.has(id)) {
+      visited.add(id)
+      const key = JSON.stringify([id, row.date, row.unit])
+      const prior = result.get(key)
+      if (!prior) {
+        result.set(key, {
+          ...row,
+          resourceId: id,
+          capacity,
+          remaining:
+            capacity === null || row.demand === null
+              ? null
+              : capacity - row.demand,
+          processIds: [...row.processIds],
+        })
+      } else {
+        const totalCapacity = addNullable(prior.capacity, capacity)
+        const demand = addNullable(prior.demand, row.demand)
+        result.set(key, {
+          ...prior,
+          capacity: totalCapacity,
+          demand,
+          remaining:
+            totalCapacity === null || demand === null
+              ? null
+              : totalCapacity - demand,
+          processIds: [...new Set([...prior.processIds, ...row.processIds])],
+        })
+      }
+      id = parents.get(id)
+    }
+  }
+  return [...result.values()]
+}
+
 export function initialCapacityPeriod(
   project: { startDate: string; endDate: string },
   today: string,

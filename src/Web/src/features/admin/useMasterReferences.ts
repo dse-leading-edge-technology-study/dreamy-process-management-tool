@@ -31,7 +31,12 @@ export function useMasterReferences(kind: MasterKind) {
           {
             field: 'kind',
             operator: 'eq',
-            value: kind === 'approval' ? 'process-type' : 'template',
+            value:
+              kind === 'approval'
+                ? 'process-type'
+                : kind === 'resource'
+                  ? 'resource'
+                  : 'template',
           },
         ],
         signal,
@@ -39,6 +44,7 @@ export function useMasterReferences(kind: MasterKind) {
     enabled:
       kind === 'template' ||
       kind === 'generation-structure' ||
+      kind === 'resource' ||
       kind === 'approval',
   })
   const resources = useQuery({
@@ -49,7 +55,7 @@ export function useMasterReferences(kind: MasterKind) {
   const projects = useQuery({
     queryKey: ['workspace', 'admin-references', 'projects'],
     queryFn: ({ signal }) => collect('projects', undefined, signal),
-    enabled: kind === 'approval',
+    enabled: kind === 'approval' || kind === 'resource',
   })
   const queries = [masters, resources, projects].filter(
     (query) => query.isEnabled,

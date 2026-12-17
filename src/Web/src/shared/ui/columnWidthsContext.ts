@@ -39,9 +39,10 @@ const kindMinWidths: Record<ColumnKind, number> = {
 export function columnMinWidth(column: {
   kind?: ColumnKind
   sortable?: boolean
+  minWidth?: number
 }) {
   const base = column.kind ? kindMinWidths[column.kind] : 64
-  return Math.max(base, column.sortable ? 72 : 0)
+  return Math.max(base, column.minWidth ?? 0, column.sortable ? 72 : 0)
 }
 
 // Saved widths for one table, from the user's preferences when available.

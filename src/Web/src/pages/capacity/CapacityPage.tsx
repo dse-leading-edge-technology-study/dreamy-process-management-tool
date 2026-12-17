@@ -1,13 +1,13 @@
 import { useEffect, useId, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import { RefreshCw } from 'lucide-react'
-import { useQuery } from '@tanstack/react-query'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   useApi,
   useCollectionPages,
-  useEntity,
   useSession,
+  invalidateFresh,
   type Resource,
 } from '../../shared/api'
 import { useTranslation } from '../../shared/i18n'
@@ -32,11 +32,13 @@ import {
   capacityCellLabel,
   capacityPeriodStart,
   capacityStatus,
+  combineProjectCapacity,
   groupCapacity,
-  initialCapacityPeriod,
   nextCapacityPeriod,
   resourceScope,
+  rollupResourceCapacity,
 } from '../../features/capacity/capacity'
+import { CapacityChart } from './CapacityChart'
 import styles from './capacity.module.css'
 
 type SummaryRow = ReturnType<typeof groupCapacity>[number]
@@ -75,20 +77,35 @@ const statusMarks: Partial<Record<(typeof capacityStates)[number], string>> = {
 }
 
 export default function CapacityPage() {
-  const { id = '' } = useParams()
-  return <ProjectCapacity key={id} id={id} />
-}
-
-function ProjectCapacity({ id }: { id: string }) {
   const api = useApi()
+  const queryClient = useQueryClient()
   const navigate = useNavigate()
   const { t, i18n } = useTranslation('capacity')
   const [scale, setScale] = useState<'day' | 'week' | 'month'>('day')
   const [editedPeriod, setEditedPeriod] = useState<Period | null>(null)
-  const [resourceId, setResourceId] = useState('')
+  const [searchParams, setSearchParams] = useSearchParams()
+  const resourceId = searchParams.get('selected') ?? ''
+  const projectId = searchParams.get('projectId') ?? ''
+  const setFilter = (key: string, value: string) => {
+    const next = new URLSearchParams(searchParams)
+    if (value) next.set(key, value)
+    else next.delete(key)
+    setContribution(null)
+    setSearchParams(next)
+  }
+  const [chartType, setChartType] = useState<'effort' | 'ratio'>('effort')
   const [expanded, setExpanded] = useState<string[]>([])
   const [contribution, setContribution] = useState<Contribution | null>(null)
   const [tooltip, setTooltip] = useState<CellTooltip | null>(null)
+  const [filterState, setFilterState] = useState({ projectId, resourceId })
+  if (
+    filterState.projectId !== projectId ||
+    filterState.resourceId !== resourceId
+  ) {
+    setFilterState({ projectId, resourceId })
+    setContribution(null)
+    setTooltip(null)
+  }
   const tooltipRef = useRef<HTMLDivElement>(null)
   const hideTimer = useRef<number | undefined>(undefined)
   const tooltipId = useId()
@@ -145,35 +162,117 @@ function ProjectCapacity({ id }: { id: string }) {
     if (contribution) return
     setTooltip({ key, lines, target, ...tooltipPlacement(target) })
   }
-  const project = useEntity('projects', id)
+  const projects = useCollectionPages('projects')
   const resources = useCollectionPages('resources')
-  const processes = useCollectionPages('processes', { projectId: id })
+  const [refreshing, setRefreshing] = useState(false)
+  const refreshInProgress = useRef(false)
+  const processIds = contribution?.row.processIds ?? []
+  const processes = useQuery({
+    queryKey: ['workspace', 'capacity', 'contributing-processes', processIds],
+    enabled: processIds.length > 0,
+    queryFn: async ({ signal }) => {
+      const items: Awaited<ReturnType<typeof api.list<'processes'>>>['items'] =
+        []
+      let cursor: string | undefined
+      do {
+        const page = await api.list(
+          'processes',
+          {
+            conditions: processIds.map((id) => ({
+              field: 'id',
+              operator: 'eq',
+              value: id,
+            })),
+            conjunction: 'or',
+            cursor,
+          },
+          signal,
+        )
+        items.push(...page.items)
+        cursor = page.nextCursor ?? undefined
+      } while (cursor)
+      return items
+    },
+  })
   const session = useSession()
   const display = useDisplayPreferences()
-  const period =
-    editedPeriod ??
-    (project.data
-      ? initialCapacityPeriod(
-          project.data,
-          toDateOnly(new Date(), display.timeZone),
-        )
-      : { startDate: '', endDate: '' })
+  const today = toDateOnly(new Date(), display.timeZone)
+  const period = editedPeriod ?? {
+    startDate: today,
+    endDate: addDays(today, 27),
+  }
   const { startDate, endDate } = period
   const completePeriod = Boolean(startDate && endDate)
   const invalidDates = completePeriod && endDate < startDate
-  const canLoad = project.isSuccess && completePeriod && !invalidDates
-  const query = useQuery({
-    queryKey: ['workspace', 'capacity', id, period],
-    queryFn: ({ signal }) => api.getCapacity(id, period, signal),
-    enabled: canLoad,
-  })
-  const activeResources = (resources.data ?? []).filter(
-    (resource) => resource.projectId == null || resource.projectId === id,
+  const canLoad = projects.isSuccess && completePeriod && !invalidDates
+  const selectedProjects = (projects.data ?? []).filter(
+    (project) => !projectId || project.id === projectId,
   )
+  const query = useQuery({
+    queryKey: [
+      'workspace',
+      'capacity',
+      'cross-project',
+      selectedProjects.map((project) => project.id),
+      period,
+    ],
+    queryFn: async ({ signal }) => {
+      const results = await Promise.all(
+        selectedProjects.map((project) =>
+          api.getCapacity(project.id, period, signal),
+        ),
+      )
+      return {
+        items: combineProjectCapacity(results.map((result) => result.items)),
+        policy: results[0]?.policy,
+        calculatedAt: results.map((result) => result.calculatedAt).sort()[0],
+      }
+    },
+    enabled: canLoad && resources.isSuccess && !refreshing,
+  })
+  const refreshCapacity = async () => {
+    if (refreshInProgress.current) return
+    refreshInProgress.current = true
+    setRefreshing(true)
+    try {
+      await queryClient.cancelQueries({
+        queryKey: ['workspace', 'capacity', 'cross-project'],
+      })
+      const [updatedProjects, updatedResources] = await Promise.all([
+        projects.refetch(),
+        resources.refetch(),
+      ])
+      if (
+        !updatedProjects.isSuccess ||
+        !updatedResources.isSuccess ||
+        !completePeriod ||
+        invalidDates
+      )
+        return
+      const projectIds = updatedProjects.data
+        .filter((project) => !projectId || project.id === projectId)
+        .map((project) => project.id)
+      await invalidateFresh(queryClient, {
+        queryKey: [
+          'workspace',
+          'capacity',
+          'cross-project',
+          projectIds,
+          period,
+        ],
+        exact: true,
+        refetchType: 'none',
+      })
+    } finally {
+      refreshInProgress.current = false
+      setRefreshing(false)
+    }
+  }
+  const activeResources = resources.data ?? []
   const scope = resourceId ? resourceScope(activeResources, resourceId) : null
   const weekStartsOn = query.data?.policy?.weekStartsOn ?? display.weekStartsOn
   const rows = groupCapacity(
-    (query.data?.items ?? []).filter(
+    rollupResourceCapacity(query.data?.items ?? [], activeResources).filter(
       (row) => !scope || scope.has(row.resourceId),
     ),
     scale,
@@ -197,7 +296,7 @@ function ProjectCapacity({ id }: { id: string }) {
   const visibleIds = new Set(cellsByResource.keys())
   for (const id of cellsByResource.keys()) {
     let parent = resourcesById.get(id)?.parentId
-    while (parent && !visibleIds.has(parent)) {
+    while (parent && (!scope || scope.has(parent)) && !visibleIds.has(parent)) {
       visibleIds.add(parent)
       parent = resourcesById.get(parent)?.parentId
     }
@@ -206,7 +305,7 @@ function ProjectCapacity({ id }: { id: string }) {
   for (const resource of activeResources) {
     if (!visibleIds.has(resource.id)) continue
     const parent =
-      resource.parentId && resourcesById.has(resource.parentId)
+      resource.parentId && visibleIds.has(resource.parentId)
         ? resource.parentId
         : null
     const children = childrenByParent.get(parent)
@@ -262,7 +361,7 @@ function ProjectCapacity({ id }: { id: string }) {
         title={t('title')}
         primaryAction={
           session.data?.user?.roles.includes('admin') && (
-            <Button onClick={() => navigate('/admin?kind=resource')}>
+            <Button onClick={() => navigate('/resources')}>
               {t('settings')}
             </Button>
           )
@@ -270,9 +369,25 @@ function ProjectCapacity({ id }: { id: string }) {
         filters={
           <FilterBar className={styles.filters}>
             <SelectField
+              label={t('project')}
+              value={projectId || 'all'}
+              onChange={(value) => {
+                setFilter('projectId', value === 'all' ? '' : value)
+              }}
+              options={[
+                { value: 'all', label: t('allProjects') },
+                ...(projects.data ?? []).map((project) => ({
+                  value: project.id,
+                  label: localeName(project),
+                })),
+              ]}
+            />
+            <SelectField
               label={t('resource')}
               value={resourceId || 'all'}
-              onChange={(value) => setResourceId(value === 'all' ? '' : value)}
+              onChange={(value) =>
+                setFilter('selected', value === 'all' ? '' : value)
+              }
               options={[
                 { value: 'all', label: t('all') },
                 ...activeResources.map((resource) => ({
@@ -293,6 +408,17 @@ function ProjectCapacity({ id }: { id: string }) {
                 value,
                 label: t(value),
               }))}
+            />
+            <SelectField
+              label={t('chartType')}
+              value={chartType}
+              onChange={(value) => {
+                if (value === 'effort' || value === 'ratio') setChartType(value)
+              }}
+              options={[
+                { value: 'effort', label: t('effortChart') },
+                { value: 'ratio', label: t('ratioChart') },
+              ]}
             />
             <Field
               label={t('startDate')}
@@ -322,8 +448,8 @@ function ProjectCapacity({ id }: { id: string }) {
           <>
             <IconButton
               label={t('refresh')}
-              onClick={() => void query.refetch()}
-              pending={query.isFetching || project.isPending}
+              onClick={() => void refreshCapacity()}
+              pending={query.isFetching || refreshing}
               disabled={!canLoad}
               disabledReason={t('common:disabledReasons.date')}
             >
@@ -342,22 +468,37 @@ function ProjectCapacity({ id }: { id: string }) {
           </>
         }
       />
-      {!project.isError &&
+      {!projects.isError &&
         !resources.isError &&
-        (project.isPending ||
+        (projects.isPending ||
           resources.isPending ||
           (canLoad && query.isPending)) && <p role="status">{t('loading')}</p>}
-      {(project.isError || resources.isError || (canLoad && query.isError)) && (
-        <ErrorState
-          onRetry={() => {
-            if (project.isError) void project.refetch()
-            if (resources.isError) void resources.refetch()
-            if (canLoad && query.isError) void query.refetch()
-          }}
-        />
+      {(projects.isError ||
+        resources.isError ||
+        (canLoad && query.isError)) && (
+        <ErrorState onRetry={() => void refreshCapacity()} />
       )}
       {canLoad && query.data && resources.isSuccess && (
         <Card className={styles.timelineCard}>
+          <CapacityChart
+            rows={
+              resourceId
+                ? rows.filter((row) => row.resourceId === resourceId)
+                : rows
+            }
+            type={chartType}
+            scale={scale}
+            period={period}
+            label={t(chartType === 'ratio' ? 'ratioChart' : 'effortChart')}
+            getResourceLabel={(id) => {
+              const resource = resourcesById.get(id)
+              return resource ? localeName(resource) : id
+            }}
+            demandLabel={t('demand')}
+            capacityLabel={t('capacity')}
+            noCapacityLabel={t('no-capacity')}
+            formatDate={display.formatDate}
+          />
           {timelineRows.length === 0 ? (
             <EmptyState />
           ) : (
@@ -616,9 +757,21 @@ function ProjectCapacity({ id }: { id: string }) {
               )}
               rowKey={(process) => process.id}
               onRowClick={(process) =>
-                navigate(`/projects/${id}/processes/${process.id}`)
+                navigate(
+                  `/projects/${encodeURIComponent(process.projectId)}/processes/${encodeURIComponent(process.id)}`,
+                )
               }
               columns={[
+                {
+                  key: 'projectId',
+                  label: t('project'),
+                  render: (process) => {
+                    const project = projects.data?.find(
+                      (item) => item.id === process.projectId,
+                    )
+                    return project ? localeName(project) : process.projectId
+                  },
+                },
                 { key: 'code', label: t('code') },
                 { key: 'name', label: t('name'), render: localeName },
                 {

@@ -706,7 +706,7 @@ describe('documented process and configuration extensions', () => {
   )
   it('publishes typed resource membership and inclusion atomically with runtime resource metadata', async () => {
     const api = client(),
-      source = await api.get('masters', 'master-resource')
+      source = await api.get('masters', 'resource-1')
     const input = Object.fromEntries(
       Object.entries(source).filter(
         ([key]) => !['id', 'version', 'updatedAt', 'deletedAt'].includes(key),
@@ -757,7 +757,7 @@ describe('documented process and configuration extensions', () => {
       reason: 'Reviewed group',
     })
     expect(await api.get('resources', draft.id)).toMatchObject({
-      kind: 'team',
+      kind: 'group',
       calendarId: 'calendar-standard',
       capacity: 8,
       resourceRelations: draft.resourceRelations,

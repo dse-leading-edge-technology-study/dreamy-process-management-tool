@@ -42,7 +42,9 @@ export default function ProjectsPage() {
   const target = searchParams.get('target')
   const projectPath = (project: Project) => {
     const base = `/projects/${encodeURIComponent(project.id)}`
-    return target === 'wbs' || target === 'processes' || target === 'capacity'
+    if (target === 'capacity')
+      return `/capacity?projectId=${encodeURIComponent(project.id)}`
+    return target === 'wbs' || target === 'processes'
       ? `${base}/${target}`
       : base
   }

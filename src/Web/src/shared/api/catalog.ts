@@ -1,3 +1,4 @@
+import { defaultHierarchy, machine } from './resourceLevels'
 import type {
   AttributeValue,
   FieldDefinition,
@@ -230,13 +231,17 @@ export function masterDefinitions(
       ),
     ]),
     definition('resource', '資源', 'Resources', [
-      select('resourceType', '資源種別', 'Resource type', [
-        'organization',
-        'group',
-        'cell',
-        'machine',
-        'user',
-      ]),
+      {
+        ...field(
+          'resourceType',
+          '資源種別',
+          'Resource type',
+          'select',
+          'organization',
+        ),
+        required: true,
+        options: [...defaultHierarchy.levels, machine],
+      },
       text('parentId', '所属', 'Parent'),
       text('unit', '単位', 'Unit', 'h'),
       number('capacity', '有効工数', 'Capacity'),

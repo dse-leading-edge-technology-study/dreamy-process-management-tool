@@ -222,10 +222,10 @@ describe('summary preferences and export', () => {
       .getByRole('link', { name: '短い工程' })
       .closest('td')
       ?.querySelector<HTMLElement>('[aria-hidden="true"]')
-    expect(childIndent).toHaveStyle({ width: '32px', flexShrink: '0' })
+    expect(childIndent).toHaveStyle({ width: '144px', flexShrink: '0' })
     const childIndentWidth = Number.parseFloat(childIndent?.style.width ?? '0')
-    expect(childIndentWidth).toBeGreaterThan(
-      Number.parseFloat(parentIndent?.style.width ?? '0'),
+    expect(childIndentWidth).toBe(
+      Number.parseFloat(parentIndent?.style.width ?? '0') + 16,
     )
     expect(childIndentWidth).toBe(
       Number.parseFloat(shortSiblingIndent?.style.width ?? '0'),

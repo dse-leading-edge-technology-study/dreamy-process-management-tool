@@ -12,6 +12,7 @@ import type {
   ListFilters,
   Preferences,
   ResourceMap,
+  ResourceHierarchy,
   ResourceName,
   RestoreInput,
   SchedulePreviewInput,
@@ -462,6 +463,14 @@ export function createHttpApi(options: HttpOptions = {}): WorkspaceApi {
       ),
     getProcessMetadata: (projectId) =>
       request<ProcessMetadata>(`/projects/${id(projectId)}/process-metadata`),
+    saveResourceHierarchy: (input) =>
+      request<ResourceHierarchy>(
+        '/admin/resource-hierarchy',
+        'PUT',
+        input,
+        undefined,
+        input.version,
+      ),
     getMasterDefinitions: () =>
       request<MasterDefinition[]>('/admin/master-definitions'),
     getWbsMetadata: (projectId) =>

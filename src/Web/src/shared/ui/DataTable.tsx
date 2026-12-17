@@ -32,6 +32,7 @@ export interface Column<T> {
   sortValue?: (item: T) => string | number | null | undefined
   // Fixed width, or the minimum width when `grow` is set.
   width?: CSSProperties['width']
+  minWidth?: number
   // Give this column the space left over by the other columns.
   grow?: boolean
   whiteSpace?: CSSProperties['whiteSpace']
@@ -86,7 +87,10 @@ function isFlexible<T>(column: Column<T>) {
 }
 
 function flexibleMinWidth<T>(column: Column<T>) {
-  return pixels(column.width) ?? (column.kind === 'name' ? 200 : 120)
+  return Math.max(
+    column.minWidth ?? 0,
+    pixels(column.width) ?? (column.kind === 'name' ? 200 : 120),
+  )
 }
 
 function cellStyle<T>(
@@ -98,7 +102,7 @@ function cellStyle<T>(
   if (fixed) return { whiteSpace: column.whiteSpace, left }
   return {
     width: width ?? (column.grow ? undefined : column.width),
-    minWidth: width ?? column.width,
+    minWidth: width ?? column.minWidth ?? column.width,
     whiteSpace: column.whiteSpace,
     left,
   }

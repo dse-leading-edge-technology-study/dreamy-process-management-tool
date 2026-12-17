@@ -99,6 +99,10 @@ for (const viewport of [
       for (const layout of layouts)
         expect(layout).toEqual({ lineCount: 1, fits: true })
 
+      const root = table.locator('a[href$="/processes/process-1-1"]')
+      const left = async (element: typeof link) =>
+        element.evaluate((node) => node.getBoundingClientRect().left)
+      expect((await left(link)) - (await left(root))).toBe(16)
       await expect(link).toHaveCSS('text-overflow', 'ellipsis')
       expect(await link.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(
         true,
@@ -199,7 +203,7 @@ async function publishProjectAttributes(page: Page) {
             (master: { definitions: unknown[] }) => {
               master.definitions.push(
                 {
-                  id: 'customer',
+                  id: 'customerName',
                   names: { ja: '顧客', en: 'Customer' },
                   type: 'text',
                   target: 'project',
@@ -228,7 +232,7 @@ async function publishProjectAttributes(page: Page) {
             (project: { attributes?: Record<string, unknown> }) => {
               project.attributes = {
                 ...project.attributes,
-                customer: '東工業株式会社',
+                customerName: '東工業株式会社',
                 contractAmount: 12500,
               }
             },
@@ -259,6 +263,13 @@ for (const viewport of [
         exact: true,
       })
       await expect(indicatorsHeading).toBeVisible({ timeout: 20000 })
+      // This layout checks the compact dashboard without the optional lists.
+      await page.getByRole('button', { name: '表示項目・警告' }).click()
+      const settings = page.getByRole('dialog')
+      for (const name of ['受注情報を表示', '引合情報を表示', '工程一覧を表示'])
+        await settings.getByRole('checkbox', { name, exact: true }).uncheck()
+      await settings.getByRole('button', { name: '保存', exact: true }).click()
+      await expect(settings).toBeHidden()
       if (withAttributes) {
         await publishProjectAttributes(page)
         await page.reload()
@@ -333,3 +344,28 @@ for (const viewport of [
       expect(attributes!.top).toBeGreaterThan(indicators.bottom)
       expect(attributes!.right).toBeLessThan(warnings.left)
     })
+
+test('summary names stay 16px apart across three levels at minimum width', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 768 })
+  await page.goto('/projects/project-4')
+  await page.getByRole('button', { name: '表示項目・警告' }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('工程の表示階層').selectOption('0')
+  await dialog.getByRole('button', { name: '保存', exact: true }).click()
+  await expect(dialog).toBeHidden()
+  const table = page.getByRole('table', { name: '工程一覧' })
+  const resizer = table.getByRole('separator').first()
+  await resizer.press('Home')
+  const positions = await table
+    .locator('tbody a')
+    .evaluateAll((links) =>
+      links.slice(0, 3).map((link) => link.getBoundingClientRect().left),
+    )
+  expect(positions).toEqual([
+    positions[0],
+    positions[0] + 16,
+    positions[0] + 32,
+  ])
+})

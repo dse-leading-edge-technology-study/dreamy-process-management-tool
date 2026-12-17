@@ -1,3 +1,4 @@
+import { defaultHierarchy } from './resourceLevels'
 import { describe, expect, it, vi } from 'vitest'
 import { createHttpApi } from './http'
 import { createWorkspaceApi, getConfiguredApi } from './factory'
@@ -305,6 +306,11 @@ describe('HTTP API boundary', () => {
       ],
       [() => api.getWbsMetadata('p'), '/projects/p/wbs-metadata', 'GET'],
       [() => api.getMasterDefinitions(), '/admin/master-definitions', 'GET'],
+      [
+        () => api.saveResourceHierarchy(defaultHierarchy),
+        '/admin/resource-hierarchy',
+        'PUT',
+      ],
       [
         () => api.getIntegrationDefinition(),
         '/admin/integration-definition',

@@ -1055,8 +1055,7 @@ export default function ProcessesPage() {
                   (candidate) => candidate.id === id,
                 ) ??
                 resources.data?.items.find(
-                  (resource) =>
-                    resource.id === id && resource.kind === 'person',
+                  (resource) => resource.id === id && resource.kind === 'user',
                 )
               return person?.names[locale] || person?.names.ja || id
             })

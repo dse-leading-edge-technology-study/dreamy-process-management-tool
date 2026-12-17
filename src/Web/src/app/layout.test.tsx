@@ -259,9 +259,10 @@ describe('workspace shell', () => {
     )
     expect(screen.queryByRole('link', { name: 'WBS' })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: '概要' })).not.toBeInTheDocument()
-    expect(
-      screen.queryByRole('link', { name: '資源負荷' }),
-    ).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '負荷' })).toHaveAttribute(
+      'href',
+      '/capacity',
+    )
   })
   it('shows the open project name once as text instead of a project switcher', () => {
     render(

@@ -57,6 +57,7 @@ const defaultLayout: NonNullable<Preferences['summaryLayout']> = {
   processDepth: 1,
 }
 const processPageSize = 50
+const processIndentStep = 16
 const standardFields = [
   'code',
   'name',
@@ -297,7 +298,6 @@ export default function SummaryPage() {
     1,
     [...depths.values()].reduce((max, depth) => Math.max(max, depth + 1), 0),
   )
-  const processIndentStep = maxDepth > 1 ? Math.min(4, 32 / (maxDepth - 1)) : 4
   const overviewProcesses = processRows.filter(
     (process) =>
       layout.processDepth === 0 ||
@@ -491,6 +491,11 @@ export default function SummaryPage() {
                     key: 'name',
                     label: t('process'),
                     kind: 'name',
+                    minWidth:
+                      (Math.min(layout.processDepth || maxDepth, maxDepth) -
+                        1) *
+                        processIndentStep +
+                      64,
                     render: (process) => {
                       const depth = depths.get(process.id) ?? 0
                       const processName =

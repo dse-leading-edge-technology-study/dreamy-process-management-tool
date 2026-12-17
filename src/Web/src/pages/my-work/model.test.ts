@@ -64,7 +64,7 @@ describe('personal activity tabs', () => {
   it.each([
     ['wbs', '/projects/p/wbs?selected=x&edit=1&draft=1'],
     ['versions', '/projects/p/versions?selected=x'],
-    ['resources', '/projects/p/capacity?selected=x'],
+    ['resources', '/capacity?projectId=p&selected=x'],
     ['alerts', '/alerts?projectId=p&selected=x'],
     ['changes', '/approvals?selected=x'],
     ['jobs', '/jobs?selected=x'],

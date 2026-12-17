@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { useSearchParams } from 'react-router-dom'
+import { Navigate, useSearchParams } from 'react-router-dom'
 import {
   useApi,
   useCollection,
@@ -43,7 +43,9 @@ export default function AdminPage() {
   const adminFallback = session.data?.user?.roles.includes('admin') === true
   const readable =
     definitions.data?.filter(
-      (definition) => definition.capabilities?.canRead ?? adminFallback,
+      (definition) =>
+        definition.kind !== 'resource' &&
+        (definition.capabilities?.canRead ?? adminFallback),
     ) ?? []
   const selected =
     readable.find((definition) => definition.kind === category) ?? readable[0]
@@ -93,6 +95,7 @@ export default function AdminPage() {
         }}
       />
     )
+  if (category === 'resource') return <Navigate to="/resources" replace />
   if (!allowed) return <ErrorState title={t('unauthorized')} />
   return (
     <div className={styles.page}>
