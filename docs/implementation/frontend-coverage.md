@@ -220,6 +220,10 @@ Phase 1〜3 の 16 ページ群について、入力・操作・ダイアログ�
 | `generation.G02` | 生成・再生成適用   | プレビュー・版再検証。成功→processes、日程変更は承認へ。失敗は保持 | 未着手     |
 | `generation.G03` | 取消               | 正本へ反映せず processes へ                                        | 未着手     |
 
+### 資源 — resources
+
+[`/resources` の画面と操作](../external-design/process-management/screens/workspace-visual-guide.md#mock-resources)は `ResourcesPage`、`HierarchySettings`、`MasterEditor` で扱う。スタブで、階層設定の保存、権限判定、資源の下書き・試算・公開申請と承認、工程割当、削除・復元を検証する。
+
 ### 資源負荷 — capacity
 
 | 完全修飾 ID    | 制御           | 必須・初期値／期待結果                                  | 実装／検証 |
@@ -229,7 +233,7 @@ Phase 1〜3 の 16 ページ群について、入力・操作・ダイアログ�
 | `capacity.K01` | 再表示         | 対象・期間の再取得、遅延時は計算時点                    | 未着手     |
 | `capacity.K02` | 資源階層展開   | グループ→セル→機械／ユーザ→寄与工程、異単位を合算しない | 未着手     |
 | `capacity.K03` | 寄与工程       | 許可工程の detail へ                                    | 未着手     |
-| `capacity.K04` | 資源・休日設定 | 管理権限がある場合 admin の資源・日別カレンダーへ       | 未着手     |
+| `capacity.K04` | 資源・休日設定 | 資源画面からカレンダー設定へ移動できる                 | 実装済     |
 
 ### 警告センター — alerts
 
@@ -426,7 +430,7 @@ Phase 1〜3 の 16 ページ群について、入力・操作・ダイアログ�
 | `admin.coefficients` / admin         | 元工数・台数・機長・難易度、機種工場生産区分習熟係数、算術／条件式。式・入力・係数・結果を記録                                                      | REQ/AC-023                | 未着手     |
 | `admin.allocation` / admin           | 均等／固定／比率／能力比／期間比／台数比／手動、丸め・残差の割当先。初期均等0.1時間・最後の子、変更可                                               | REQ/AC-022、BR-009        | 未着手     |
 | `admin.simulation` / admin           | テストデータ・期待値、件数階層日程工数丸め欠損異常分岐の比較結果保存。エラー版公開拒否、承認前公開不可                                              | REQ/AC-025、BR-008        | 未着手     |
-| `admin.resources` / admin            | 組織・グループ・セル・機械・ユーザ、所属包含兼務の関係、単位、有効期間、有効工数・稼働率・並列数・開始終了・休憩                                    | REQ/AC-040〜041           | 未着手     |
+| `admin.resources` / resources        | 資源の階層、所属・包含・兼務の関係、利用範囲、単位、有効期間、有効工数・稼働率・並列数・開始終了・休憩 | REQ/AC-040〜041 | スタブで検証 |
 | `admin.calendar` / admin             | 対象日・資源、稼働非稼働・開始終了・休憩・有効工数・残業・停止時間理由・休暇・備考。日別例外を保存                                                  | REQ/AC-042                | 未着手     |
 | `admin.capacity-policy` / admin      | 按分方式・単位・負荷表示判定。初期稼働日均等、異単位合算なし、能力0の扱いを保持                                                                     | REQ/AC-044、BR-015        | 未着手     |
 | `admin.progress-policy` / admin      | 集計対象・計画工数の重み、全未入力／合計0／一部未入力／端数の方式、WBS同一／別・再採番／維持                                                        | REQ/AC-011、014、BR-007   | 未着手     |

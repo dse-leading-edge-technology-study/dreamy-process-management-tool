@@ -1,4 +1,5 @@
 import Dexie from 'dexie'
+import { isResourceKind } from './resourceLevels'
 import type { Entity, ResourceMap, ResourceName } from './types'
 import { defaultPreferences, resourceNames, seedData } from './seed'
 import { ApiError, problem } from './errors'
@@ -15,12 +16,6 @@ export interface Metadata {
 function resourceMaster(
   resource: ResourceMap['resources'],
 ): ResourceMap['masters'] {
-  const kind =
-    resource.kind === 'equipment'
-      ? 'machine'
-      : resource.kind === 'person'
-        ? 'user'
-        : 'group'
   return {
     id: resource.id,
     version: resource.version,
@@ -33,7 +28,7 @@ function resourceMaster(
     code: resource.code,
     status: 'published',
     values: {
-      resourceType: kind,
+      resourceType: resource.kind,
       parentId: resource.parentId,
       unit: resource.unit,
       capacity: resource.capacity,
@@ -279,21 +274,9 @@ export class WorkspaceDatabase extends Dexie {
           (await metadata.get('schemaVersion'))?.value !== 9
         )
           throw problem(503, 'indexeddb-schema-incompatible')
-        const entities = tx.table<StoredEntity>('entities')
-        const storedResources = (
-          await entities.where('resource').equals('resources').toArray()
-        ).map((stored) => stored.entity as ResourceMap['resources'])
-        for (const resource of storedResources) {
-          const key = `masters:${resource.id}`
-          if (await entities.get(key)) continue
-          await entities.put({
-            key,
-            resource: 'masters',
-            entity: resourceMaster(resource),
-          })
-        }
         await metadata.put({ key: 'schemaVersion', value: 10 })
       })
+    this.version(11).stores({ entities: '&key,resource', metadata: '&key' })
     this.entities = this.table<StoredEntity, string>('entities')
     this.metadata = this.table<Metadata, string>('metadata')
   }
@@ -303,26 +286,30 @@ export class WorkspaceDatabase extends Dexie {
       await this.transaction('rw', this.entities, this.metadata, async () => {
         if (await this.metadata.get('initialized')) {
           const schema = (await this.metadata.get('schemaVersion'))?.value
+          if (schema === 11) return
           if (schema !== 9 && schema !== 10)
             throw problem(503, 'indexeddb-schema-incompatible')
-          if (schema === 9) {
-            const storedResources = (
-              await this.entities
-                .where('resource')
-                .equals('resources')
-                .toArray()
-            ).map((stored) => stored.entity as ResourceMap['resources'])
-            for (const resource of storedResources) {
-              const key = `masters:${resource.id}`
-              if (await this.entities.get(key)) continue
-              await this.entities.put({
-                key,
-                resource: 'masters',
-                entity: resourceMaster(resource),
-              })
-            }
-            await this.metadata.put({ key: 'schemaVersion', value: 10 })
+          // Both schema 9 workspaces and early hierarchy drafts used coarse
+          // runtime kinds. Preserve the more precise published master type.
+          for (const resource of await this.all('resources')) {
+            const master = await this.read('masters', resource.id)
+            const type = master?.values.resourceType
+            const legacy: string = resource.kind
+            const kind = isResourceKind(type)
+              ? type
+              : legacy === 'equipment'
+                ? 'machine'
+                : legacy === 'person'
+                  ? 'user'
+                  : legacy === 'team'
+                    ? 'group'
+                    : resource.kind
+            if (kind !== resource.kind)
+              await this.put('resources', { ...resource, kind })
+            if (!master)
+              await this.put('masters', resourceMaster({ ...resource, kind }))
           }
+          await this.metadata.put({ key: 'schemaVersion', value: 11 })
           return
         }
         const seed = seedData()
@@ -338,7 +325,7 @@ export class WorkspaceDatabase extends Dexie {
         await this.metadata.bulkPut([
           { key: 'preferences', value: defaultPreferences },
           { key: 'session', value: true },
-          { key: 'schemaVersion', value: 9 },
+          { key: 'schemaVersion', value: 11 },
           { key: 'initialized', value: true },
         ])
       })

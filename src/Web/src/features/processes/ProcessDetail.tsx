@@ -3,7 +3,12 @@ import { useContext, useEffect, useRef, useState } from 'react'
 import { Circle, Flag, Square } from 'lucide-react'
 import { Controller, useForm } from 'react-hook-form'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useApi, useCollection, invalidateFresh } from '../../shared/api'
+import {
+  useApi,
+  useCollection,
+  useCollectionPages,
+  invalidateFresh,
+} from '../../shared/api'
 import type {
   AttributeValue,
   DuplicateProcessInput,
@@ -82,7 +87,9 @@ export function ProcessDetail({
     projectId: process.projectId,
     includeDeleted: true,
   })
-  const resources = useCollection('resources', { projectId: process.projectId })
+  const resources = useCollectionPages('resources', {
+    projectId: process.projectId,
+  })
   const pendingChanges = useCollection('changes', {
     projectId: process.projectId,
     status: 'pending',
@@ -152,9 +159,7 @@ export function ProcessDetail({
   const displayResources = (ids: string[]) =>
     ids
       .map((id) => {
-        const resource = resources.data?.items.find(
-          (resource) => resource.id === id,
-        )
+        const resource = resources.data?.find((resource) => resource.id === id)
         return (
           resource?.names[locale] ||
           resource?.names.ja ||

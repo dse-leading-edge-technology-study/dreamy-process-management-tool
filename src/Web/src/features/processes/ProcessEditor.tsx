@@ -6,6 +6,7 @@ import {
   inheritedProcessAttributes,
   useApi,
   useCollection,
+  useCollectionPages,
   useEntity,
   invalidateFresh,
 } from '../../shared/api'
@@ -109,7 +110,7 @@ export function ProcessEditor({
   const api = useApi(),
     client = useQueryClient()
   const project = useEntity('projects', projectId)
-  const resources = useCollection('resources', { projectId })
+  const resources = useCollectionPages('resources', { projectId })
   const parents = useCollection('processes', { projectId })
   const sourceWbs = useEntity('wbs', wbsId)
   const metadata = useQuery({
@@ -643,7 +644,7 @@ export function ProcessEditor({
           </fieldset>
           <fieldset disabled={fieldDisabled('resourceIds')}>
             <legend>{t('resources')}</legend>
-            {resources.data?.items.map((resource) => (
+            {resources.data?.map((resource) => (
               <CheckboxField
                 key={resource.id}
                 label={resource.names[locale] || resource.names.ja}

@@ -48,10 +48,14 @@ import type {
   Version,
   Master,
   Resource,
+  ResourceHierarchy,
+  ResourceKind,
   Terminology,
 } from './types'
 import { ApiError, problem } from './errors'
 import { WorkspaceDatabase, touch } from './database'
+import { isResourceKind, machine } from './resourceLevels'
+import { readHierarchy, saveHierarchy } from './resourceSettings'
 import { syntheticUser } from './seed'
 import { defaultTerminology, terminologyLimit } from '../i18n/terminology'
 import { basicRoleDefinitions, masterDefinitions } from './catalog'
@@ -162,6 +166,7 @@ class PersistentWorkspaceApi implements StubApi {
   private discoveredProjectIds = syntheticUser.projectIds
   private masterPermissionRules: ResourceMap['masters'][] = []
   private resourceMasters = new Map<string, ResourceMap['masters']>()
+  private activeProjectIds = new Set<string>()
   private runtimeResources = new Map<string, Resource>()
   constructor(options: StubOptions) {
     this.db = new WorkspaceDatabase(
@@ -191,8 +196,7 @@ class PersistentWorkspaceApi implements StubApi {
           : ['contributor']),
     }
   }
-  private async gate(signal?: AbortSignal, mutation = false) {
-    await this.ready
+  private async refreshAccess() {
     this.runtimeResources = new Map(
       (await this.db.all('resources')).map((resource) => [
         resource.id,
@@ -211,13 +215,21 @@ class PersistentWorkspaceApi implements StubApi {
         master.status === 'published' &&
         !master.deletedAt,
     )
-    this.discoveredProjectIds = (await this.db.all('projects'))
+    const projects = await this.db.all('projects')
+    this.activeProjectIds = new Set(
+      projects.filter((row) => !row.deletedAt).map((row) => row.id),
+    )
+    this.discoveredProjectIds = projects
       .filter(
         (project) =>
           project.ownerId === syntheticUser.id ||
           project.memberIds.includes(syntheticUser.id),
       )
       .map((project) => project.id)
+  }
+  private async gate(signal?: AbortSignal, mutation = false) {
+    await this.ready
+    await this.refreshAccess()
     signal?.throwIfAborted()
     if (this.scenario.delayMs) {
       await new Promise<void>((resolve, reject) => {
@@ -245,7 +257,18 @@ class PersistentWorkspaceApi implements StubApi {
     if (mutation && this.scenario.failure === 'unknown')
       throw problem(503, 'result-unknown')
   }
-  private visible(resource: ResourceName, entity: ResourceMap[ResourceName]) {
+  private canAccessScope(projectId: string | null | undefined) {
+    return (
+      projectId === null ||
+      (projectId !== undefined &&
+        this.activeProjectIds.has(projectId) &&
+        this.user().projectIds.includes(projectId))
+    )
+  }
+  private visible(
+    resource: ResourceName,
+    entity: ResourceMap[ResourceName],
+  ): boolean {
     const user = this.user()
     if (!user.roles.length) return false
     if (resource === 'masters') {
@@ -257,20 +280,28 @@ class PersistentWorkspaceApi implements StubApi {
           new Set(),
           master,
         )
-        if (
-          projectId === undefined ||
-          (projectId !== null && !user.projectIds.includes(projectId))
-        )
-          return false
+        if (!this.canAccessScope(projectId)) return false
       }
       return true
     }
+    if (resource === 'resources')
+      return this.canAccessScope((entity as Resource).projectId)
     if (resource === 'integrations') return !user.roles.includes('guest')
-    if (resource === 'changes' && (entity as Change).kind === 'master')
-      return (
-        !user.roles.includes('guest') &&
-        (user.roles.includes('admin') || user.roles.includes('approver'))
+    if (resource === 'changes' && (entity as Change).kind === 'master') {
+      if (
+        user.roles.includes('guest') ||
+        !(user.roles.includes('admin') || user.roles.includes('approver'))
       )
+        return false
+      // Publication snapshots can include both sides of a scope change.
+      return (entity as Change).diffs.every(
+        (diff) =>
+          (diff.resource !== 'resources' && diff.resource !== 'masters') ||
+          [diff.before, diff.after].every(
+            (row) => !row || this.visible(diff.resource, row),
+          ),
+      )
+    }
     if (resource === 'activities' && field(entity, 'userId') !== user.id)
       return false
     const projectId =
@@ -290,12 +321,15 @@ class PersistentWorkspaceApi implements StubApi {
     if (master.kind !== 'resource') return master
     const schema = (fields: FieldDefinition[]) =>
       fields.map((field) => {
-        if (field.id !== 'parentId') return field
+        if (!['parentId', 'projectId'].includes(field.id)) return field
         const safeField = { ...field }
         delete safeField.options
         return safeField
       })
-    const result = { ...master }
+    const result = {
+      ...master,
+      resourceProjectId: this.resourceMasterProjectId(master.id),
+    }
     if (master.schema) result.schema = schema(master.schema)
     if (master.draft?.schema)
       result.draft = { ...master.draft, schema: schema(master.draft.schema) }
@@ -311,10 +345,11 @@ class PersistentWorkspaceApi implements StubApi {
     if (seen.has(id)) return undefined
     seen.add(id)
     const master =
-      this.resourceMasters.get(id) ??
-      (candidate?.id === id ? candidate : undefined)
+      candidate?.id === id ? candidate : this.resourceMasters.get(id)
     if (!master) return undefined
     const values = master.draft?.values ?? master.draftValues ?? master.values
+    if (typeof values.projectId === 'string' && values.projectId)
+      return values.projectId
     const parentId = values.parentId
     if (typeof parentId !== 'string' || !parentId) return null
     return this.resourceMasterProjectId(parentId, seen)
@@ -1245,6 +1280,25 @@ class PersistentWorkspaceApi implements StubApi {
         : this.require(resource, id)
     if (resource === 'masters') {
       const master = entity as Master
+      if (master.kind === 'resource') {
+        const values =
+          master.draft?.values ?? master.draftValues ?? master.values
+        this.resourceKind(
+          master.id,
+          values.resourceType,
+          await readHierarchy(this.db),
+        )
+        if (
+          typeof values.projectId === 'string' &&
+          values.projectId &&
+          !this.canAccessScope(values.projectId)
+        )
+          throw problem(404, 'not-found')
+        if (typeof values.parentId === 'string' && values.parentId) {
+          const parentScope = this.resourceMasterProjectId(values.parentId)
+          if (!this.canAccessScope(parentScope)) throw problem(404, 'not-found')
+        }
+      }
       validateMasterCollections(
         { ...master, ...master.draft },
         (await this.db.all('masters')).filter(
@@ -2333,7 +2387,13 @@ class PersistentWorkspaceApi implements StubApi {
               throw problem(422, 'has-children')
             if (
               (await this.db.all('processes')).some(
-                (row) => !row.deletedAt && row.resourceIds.includes(id),
+                (row) =>
+                  !row.deletedAt &&
+                  (row.resourceIds.includes(id) ||
+                    row.assigneeIds.includes(id) ||
+                    row.resourceAllocations?.some(
+                      (allocation) => allocation.resourceId === id,
+                    )),
               )
             )
               throw problem(422, 'in-use')
@@ -2365,7 +2425,13 @@ class PersistentWorkspaceApi implements StubApi {
         deleted &&
         resource === 'resources' &&
         (await this.db.all('processes')).some(
-          (row) => !row.deletedAt && row.resourceIds.includes(id),
+          (row) =>
+            !row.deletedAt &&
+            (row.resourceIds.includes(id) ||
+              row.assigneeIds.includes(id) ||
+              row.resourceAllocations?.some(
+                (allocation) => allocation.resourceId === id,
+              )),
         )
       )
         throw problem(422, 'in-use')
@@ -2401,10 +2467,13 @@ class PersistentWorkspaceApi implements StubApi {
             (row) => row.id === id,
           )
           if (resourceRecord)
-            await this.db.put('resources', {
-              ...resourceRecord,
-              deletedAt: deleted ? now() : null,
-            })
+            await this.db.put(
+              'resources',
+              touch({
+                ...resourceRecord,
+                deletedAt: entity.deletedAt,
+              }),
+            )
         }
       }
       if (resource === 'processes') {
@@ -2948,6 +3017,15 @@ class PersistentWorkspaceApi implements StubApi {
     const stored = (await this.db.metadata.get(metadataKey))?.value as
       { fingerprint: string; result: T } | undefined
     if (stored) {
+      if (
+        stored.result &&
+        typeof stored.result === 'object' &&
+        'kind' in stored.result &&
+        stored.result.kind === 'master' &&
+        'diffs' in stored.result &&
+        !this.visible('changes', stored.result as unknown as Change)
+      )
+        throw problem(404, 'not-found')
       if (stored.fingerprint !== fingerprint)
         throw problem(409, 'idempotency-conflict')
       return stored.result
@@ -3058,6 +3136,19 @@ class PersistentWorkspaceApi implements StubApi {
               await this.applicableExceptions(change.projectId, process)
             ).find((exception) => exception.code === change.exceptionCode)
             if (!exception) throw problem(403, 'exception-not-permitted')
+          }
+          if (change.kind === 'master') {
+            const proposed = change.diffs.find(
+              (diff) => diff.resource === 'resources',
+            )?.after as Resource | undefined
+            const master = change.diffs.find(
+              (diff) => diff.resource === 'masters',
+            )?.after as Master | undefined
+            if (proposed && master) {
+              const checked = await this.resourceFromMaster(master)
+              if (checked.projectId !== proposed.projectId)
+                throw problem(409, 'stale-change-set')
+            }
           }
           for (const diff of change.diffs) {
             const current = await this.db.read(diff.resource, diff.entityId)
@@ -4713,7 +4804,7 @@ class PersistentWorkspaceApi implements StubApi {
           names: { ja: this.user().name, en: this.user().name },
         },
         ...resources
-          .filter((resource) => resource.kind === 'person')
+          .filter((resource) => resource.kind === 'user')
           .map((resource) => ({
             id: resource.id,
             names: {
@@ -4962,6 +5053,7 @@ class PersistentWorkspaceApi implements StubApi {
     await this.ready
     if (!(await this.getSession()).authenticated)
       throw problem(401, 'unauthenticated')
+    await this.refreshAccess()
     const stored = (
       await this.db.metadata.get(
         `operation:${this.user().id}:${idempotencyKey}`,
@@ -5117,7 +5209,10 @@ class PersistentWorkspaceApi implements StubApi {
       const master = await this.require('masters', id)
       this.checkMaster(master.kind, 'canEdit')
       requireVersion(master, version)
-      const candidate = { ...master.values, ...(master.draftValues ?? values) }
+      const candidate = {
+        ...master.values,
+        ...(master.draftValues ?? (master.kind === 'resource' ? {} : values)),
+      }
       const errors: Record<string, string[]> = {}
       try {
         await this.validate('masters', {
@@ -5243,6 +5338,11 @@ class PersistentWorkspaceApi implements StubApi {
             published.kind === 'resource'
               ? await this.resourceFromMaster(published)
               : null
+          if (resource)
+            published.values = {
+              ...published.values,
+              projectId: resource.projectId,
+            }
           const change = await this.storePreview(
             '',
             master.version,
@@ -5276,17 +5376,36 @@ class PersistentWorkspaceApi implements StubApi {
       ),
     )
   }
+  private resourceKind(
+    id: string,
+    value: AttributeValue,
+    hierarchy: ResourceHierarchy,
+  ): ResourceKind {
+    const existing = this.resourceMasters.get(id)
+    if (
+      isResourceKind(value) &&
+      (value === 'machine' ||
+        hierarchy.levels.some((level) => level.code === value) ||
+        (hierarchy.retired.some((level) => level.code === value) &&
+          [
+            existing?.values,
+            existing?.draft?.values,
+            existing?.draftValues,
+          ].some((values) => values?.resourceType === value)))
+    )
+      return value
+    throw problem(422, 'validation-failed', {
+      resourceType: ['invalid-option'],
+    })
+  }
   private async resourceFromMaster(master: Master): Promise<Resource> {
     const current = await this.db.read('resources', master.id)
-    const kind = master.values.resourceType
-    if (
-      !['organization', 'group', 'cell', 'machine', 'user'].includes(
-        String(kind),
-      )
+    const hierarchy = await readHierarchy(this.db)
+    const kind = this.resourceKind(
+      master.id,
+      master.values.resourceType,
+      hierarchy,
     )
-      throw problem(422, 'validation-failed', {
-        resourceType: ['invalid-option'],
-      })
     const calendarId =
       typeof master.values.calendarId === 'string'
         ? master.values.calendarId
@@ -5306,18 +5425,52 @@ class PersistentWorkspaceApi implements StubApi {
         ? master.values.parentId
         : null
     const parent = parentId
-      ? await this.db.read('resources', parentId)
+      ? await this.require('resources', parentId)
       : undefined
+    const requested = master.values.projectId
+    const projectId =
+      current &&
+      parent &&
+      current.parentId !== parentId &&
+      hierarchy.move === 'inherit'
+        ? parent.projectId
+        : typeof requested === 'string' && requested
+          ? requested
+          : requested === null
+            ? null
+            : current
+              ? current.projectId
+              : (parent?.projectId ?? null)
+    if (current && projectId && current.projectId !== projectId) {
+      if (
+        (await this.db.all('processes')).some(
+          (row) =>
+            !row.deletedAt &&
+            row.projectId !== projectId &&
+            (row.resourceIds.includes(current.id) ||
+              row.assigneeIds.includes(current.id) ||
+              row.resourceAllocations?.some(
+                (item) => item.resourceId === current.id,
+              )),
+        ) ||
+        (await this.db.all('resources')).some(
+          (row) =>
+            !row.deletedAt &&
+            row.parentId === current.id &&
+            row.projectId !== projectId,
+        )
+      )
+        throw problem(422, 'in-use')
+    }
     const resource: Resource = {
       ...(current ?? entityBase(master.id)),
       name: master.name,
       names: master.names,
       description: master.description,
       code: master.code,
-      projectId: current ? current.projectId : (parent?.projectId ?? null),
+      projectId,
       parentId,
-      kind:
-        kind === 'machine' ? 'equipment' : kind === 'user' ? 'person' : 'team',
+      kind,
       unit:
         typeof master.values.unit === 'string'
           ? master.values.unit
@@ -5567,8 +5720,18 @@ class PersistentWorkspaceApi implements StubApi {
       return result
     })
   }
+  async saveResourceHierarchy(input: ResourceHierarchy) {
+    await this.gate(undefined, true)
+    if (!this.user().roles.includes('admin'))
+      throw problem(403, 'admin-required')
+    this.checkMaster('resource', 'canEdit')
+    return this.write(() =>
+      saveHierarchy(this.db, input, (row) => this.visible('masters', row)),
+    )
+  }
   async getMasterDefinitions(): Promise<MasterDefinition[]> {
     await this.gate()
+    const hierarchy = await readHierarchy(this.db)
     const masters = await this.db.all('masters')
     const exception = masters
       .filter(
@@ -5582,6 +5745,16 @@ class PersistentWorkspaceApi implements StubApi {
       .map((definition) => ({
         ...definition,
         capabilities: this.masterCapabilities(definition.kind),
+        ...(definition.kind === 'resource' && {
+          resourceHierarchy: hierarchy,
+          canConfigureHierarchy:
+            this.user().roles.includes('admin') &&
+            this.masterCapabilities('resource').canEdit,
+          defaults: {
+            ...definition.defaults,
+            resourceType: hierarchy.levels[0].code,
+          },
+        }),
         basicRoles: basicRoleDefinitions,
         users: [{ id: this.user().id, name: this.user().name }],
         exceptionDefaults: exception
@@ -5613,25 +5786,31 @@ class PersistentWorkspaceApi implements StubApi {
               ),
           )
           .map((field) =>
-            definition.kind === 'resource' && field.id === 'calendarId'
+            definition.kind === 'resource' && field.id === 'resourceType'
               ? {
                   ...field,
-                  type: 'select' as const,
-                  required: true,
-                  options: masters
-                    .filter(
-                      (master) =>
-                        master.kind === 'calendar' &&
-                        master.status === 'published' &&
-                        !master.deletedAt &&
-                        this.visible('masters', master),
-                    )
-                    .map((master) => ({
-                      code: master.id,
-                      names: master.names,
-                    })),
+                  options: [...hierarchy.levels, machine],
+                  defaultValue: hierarchy.levels[0].code,
                 }
-              : field,
+              : definition.kind === 'resource' && field.id === 'calendarId'
+                ? {
+                    ...field,
+                    type: 'select' as const,
+                    required: true,
+                    options: masters
+                      .filter(
+                        (master) =>
+                          master.kind === 'calendar' &&
+                          master.status === 'published' &&
+                          !master.deletedAt &&
+                          this.visible('masters', master),
+                      )
+                      .map((master) => ({
+                        code: master.id,
+                        names: master.names,
+                      })),
+                  }
+                : field,
           ),
       }))
       .filter((definition) => definition.capabilities.canRead)

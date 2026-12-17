@@ -68,9 +68,16 @@ export function SchemaFields({
                     ]
                   : (definition.options ?? []).map((option) => ({
                       value: option.code,
-                      label: t(`options.${option.code}`, {
-                        defaultValue: option.names[locale] || option.names.ja,
-                      }),
+                      label: [
+                        'resourceType',
+                        'parentId',
+                        'calendarId',
+                      ].includes(definition.id)
+                        ? option.names[locale] || option.names.ja
+                        : t(`options.${option.code}`, {
+                            defaultValue:
+                              option.names[locale] || option.names.ja,
+                          }),
                     }))
               return (
                 <SelectField

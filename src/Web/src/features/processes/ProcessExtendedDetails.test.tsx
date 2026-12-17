@@ -439,6 +439,7 @@ describe('extended process detail contracts', () => {
     await userEvent.click(
       await screen.findByRole('button', { name: 'Edit process' }),
     )
+    await screen.findByLabelText(/Due date/, { selector: 'input' })
     fill('Due date', '2026-11-23')
     fill('Actual start', '2026-11-20')
     fill('Actual end', '2026-11-21')

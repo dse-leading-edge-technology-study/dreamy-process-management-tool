@@ -5,6 +5,7 @@ import {
   ApiError,
   useApi,
   useCollection,
+  useCollectionPages,
   useEntity,
   invalidateFresh,
 } from '../../shared/api'
@@ -86,7 +87,7 @@ export function ChangeDialog({
     client = useQueryClient()
   const project = useEntity('projects', projectId)
   const related = useCollection('processes', { projectId })
-  const resources = useCollection('resources', { projectId })
+  const resources = useCollectionPages('resources', { projectId })
   const display = useDisplayPreferences()
   const metadata = useQuery({
     queryKey: ['process-metadata', projectId],
@@ -159,7 +160,7 @@ export function ChangeDialog({
         return person?.names[locale] || person?.names.ja || '—'
       }
       if (field === 'resourceIds') {
-        const resource = resources.data?.items.find(
+        const resource = resources.data?.find(
           (resource) => resource.id === value,
         )
         return resource?.names[locale] || resource?.names.ja || '—'
@@ -541,7 +542,7 @@ export function ChangeDialog({
                 <legend>{t('changeValue')}</legend>
                 {(values.patchField === 'assigneeIds'
                   ? (metadata.data?.assignees ?? [])
-                  : (resources.data?.items.map((resource) => ({
+                  : (resources.data?.map((resource) => ({
                       id: resource.id,
                       names: resource.names,
                     })) ?? [])

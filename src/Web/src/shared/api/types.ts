@@ -212,11 +212,31 @@ export interface Wbs extends NamedEntity {
     rounding: { precision: number | null; mode: 'round' | 'floor' | 'ceil' }
   }
 }
+export type ResourceKind =
+  | 'organization'
+  | 'department'
+  | 'group'
+  | 'cell'
+  | 'user'
+  | 'machine'
+  | `level-${string}`
+export interface ResourceLevel {
+  code: Exclude<ResourceKind, 'machine'>
+  names: LocalizedName
+}
+export interface ResourceHierarchy {
+  version: number
+  levels: ResourceLevel[]
+  retired: ResourceLevel[]
+  removal: 'reject' | 'promote' | 'keep'
+  tree: 'shared' | 'separate'
+  move: 'keep' | 'inherit'
+}
 export interface Resource extends NamedEntity {
   projectId: string | null
   code: string
   parentId: string | null
-  kind: 'team' | 'person' | 'equipment'
+  kind: ResourceKind
   unit: string
   capacity: number | null
   calendarId: string
@@ -548,6 +568,7 @@ export type MasterKind =
   | 'version-policy'
   | 'mapping'
 export interface Master extends NamedEntity {
+  resourceProjectId?: string | null
   kind: MasterKind
   code: string
   status: 'draft' | 'published' | 'pending'
@@ -589,6 +610,8 @@ export interface Master extends NamedEntity {
   exceptions?: ConfiguredException[]
 }
 export interface MasterDefinition {
+  resourceHierarchy?: ResourceHierarchy
+  canConfigureHierarchy?: boolean
   kind: MasterKind
   names: LocalizedName
   fields: FieldDefinition[]
@@ -1075,6 +1098,7 @@ export interface WorkspaceApi {
     signal?: AbortSignal,
   ): Promise<ProjectSummary>
   getProcessMetadata(projectId: string): Promise<ProcessMetadata>
+  saveResourceHierarchy(input: ResourceHierarchy): Promise<ResourceHierarchy>
   getMasterDefinitions(): Promise<MasterDefinition[]>
   getWbsMetadata(projectId: string): Promise<WbsMetadata>
   getIntegrationDefinition(): Promise<IntegrationDefinition>

@@ -757,7 +757,7 @@ describe('documented process and configuration extensions', () => {
       reason: 'Reviewed group',
     })
     expect(await api.get('resources', draft.id)).toMatchObject({
-      kind: 'team',
+      kind: 'group',
       calendarId: 'calendar-standard',
       capacity: 8,
       resourceRelations: draft.resourceRelations,

@@ -55,7 +55,7 @@ export function useMasterReferences(kind: MasterKind) {
   const projects = useQuery({
     queryKey: ['workspace', 'admin-references', 'projects'],
     queryFn: ({ signal }) => collect('projects', undefined, signal),
-    enabled: kind === 'approval',
+    enabled: kind === 'approval' || kind === 'resource',
   })
   const queries = [masters, resources, projects].filter(
     (query) => query.isEnabled,

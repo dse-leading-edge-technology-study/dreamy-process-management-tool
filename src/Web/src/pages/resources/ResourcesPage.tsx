@@ -1,25 +1,38 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  ApiError,
   useApi,
   useCollectionPages,
   useDelete,
   type Master,
+  type FieldDefinition,
+  type LocalizedName,
   invalidateFresh,
 } from '../../shared/api'
+import { defaultHierarchy, machine } from '../../shared/api/resourceLevels'
 import { useTranslation } from '../../shared/i18n'
+import { useDisplayPreferences } from '../../shared/hooks'
 import {
   Button,
+  Card,
   ConfirmDialog,
   ErrorState,
   ListPageHeader,
+  MoreMenu,
+  SelectField,
+  Toolbar,
+  TruncatedText,
 } from '../../shared/ui'
 import { MasterEditor } from '../../features/admin/MasterEditor'
-import { buildResourceTree } from './resourceHierarchy'
+import { HierarchySettings } from './HierarchySettings'
+import { buildResourceTree, type ResourceTreeNode } from './resourceHierarchy'
 import styles from '../../features/admin/admin.module.css'
 
 export default function ResourcesPage() {
   const { t, i18n } = useTranslation('admin')
+  const display = useDisplayPreferences()
   const api = useApi()
   const definitions = useQuery({
     queryKey: ['workspace', 'master-definitions'],
@@ -29,6 +42,7 @@ export default function ResourcesPage() {
     includeDeleted: true,
     conditions: [{ field: 'kind', operator: 'eq', value: 'resource' }],
   })
+  const projects = useCollectionPages('projects')
   const remove = useDelete('masters')
   const client = useQueryClient()
   const restore = useMutation({
@@ -39,134 +53,272 @@ export default function ResourcesPage() {
   })
   const [editing, setEditing] = useState<Master | null | undefined>()
   const [removing, setRemoving] = useState<Master | null>(null)
-  const [parentId, setParentId] = useState<string | null>(null)
-
+  const [parent, setParent] = useState<Master | null>(null)
+  const [settings, setSettings] = useState(false)
+  const [scope, setScope] = useState('')
+  const [selectedId, setSelectedId] = useState('')
   const locale = i18n.resolvedLanguage === 'en' ? 'en' : 'ja'
+  const label = (names: LocalizedName) => names[locale] || names.ja
   const definition = definitions.data?.find((item) => item.kind === 'resource')
-  const resources =
-    collection.data?.filter((item) => item.kind === 'resource') ?? []
-  const activeResources = resources.filter((item) => !item.deletedAt)
-  const canCreate = definition?.capabilities?.canCreate ?? false
-  const canEdit = definition?.capabilities?.canEdit ?? false
-  const tree = buildResourceTree(activeResources)
-
-  if (definitions.isPending || collection.isPending)
+  const refresh = () => {
+    void definitions.refetch()
+    void collection.refetch()
+    void projects.refetch()
+  }
+  if (definitions.isPending || collection.isPending || projects.isPending)
     return <p role="status">{t('loading')}</p>
-  if (definitions.isError || collection.isError)
-    return (
-      <ErrorState
-        onRetry={() => {
-          void definitions.refetch()
-          void collection.refetch()
-        }}
-      />
-    )
+  if (definitions.isError || collection.isError || projects.isError)
+    return <ErrorState onRetry={refresh} />
   if (!definition) return <ErrorState title={t('unauthorized')} />
 
-  const openCreate = (selectedParent: string | null) => {
-    setParentId(selectedParent)
+  const hierarchy = definition.resourceHierarchy ?? defaultHierarchy
+  const types = [...hierarchy.levels, ...hierarchy.retired, machine]
+  const typeLabel = (item: Master) => {
+    const type = types.find((type) => type.code === item.values.resourceType)
+    return type ? label(type.names) : t('none')
+  }
+  const locations = [
+    { value: '', label: t('hierarchy.shared') },
+    ...projects.data.map((project) => ({
+      value: project.id,
+      label: label(project.names),
+    })),
+  ]
+  const location =
+    hierarchy.tree === 'separate' &&
+    locations.some((item) => item.value === scope)
+      ? scope
+      : ''
+  const resources = collection.data.filter(
+    (item) =>
+      item.kind === 'resource' &&
+      (hierarchy.tree === 'shared' ||
+        (item.resourceProjectId ?? '') === location),
+  )
+  const active = resources.filter((item) => !item.deletedAt)
+  const deleted = resources.filter((item) => item.deletedAt)
+  const tree = buildResourceTree(active)
+  const selected =
+    active.find((item) => item.id === selectedId) ?? tree[0]?.master
+  const canCreate = definition.capabilities?.canCreate ?? false
+  const canEdit = definition.capabilities?.canEdit ?? false
+  const permission = t('common:disabledReasons.permission')
+  const openCreate = (item: Master | null) => {
+    setParent(item)
     setEditing(null)
   }
+  const parentIndex = hierarchy.levels.findIndex(
+    (level) => level.code === parent?.values.resourceType,
+  )
+  const defaultType = hierarchy.levels[parentIndex + 1] ?? machine
 
-  const renderNode = (
-    node: ReturnType<typeof buildResourceTree>[number],
-    depth = 0,
-  ) => (
-    <li key={node.master.id}>
+  const failure = (error: unknown) => {
+    const code = error instanceof ApiError ? error.problem.code : ''
+    if (code === 'has-children' || code === 'in-use')
+      return t('hierarchy.blocked')
+    if (code === 'invalid-parent') return t('hierarchy.invalidParent')
+    if (code === 'version-conflict') return t('conflict')
+    return t('error')
+  }
+  const detail = (item: Master, field: FieldDefinition) => {
+    const value = item.values[field.id]
+    if (field.id === 'resourceType') return typeLabel(item)
+    if (field.id === 'parentId') {
+      const row = collection.data.find((parent) => parent.id === value)
+      return row ? label(row.names) : '—'
+    }
+    if (field.type === 'select') {
+      const option = field.options?.find((option) => option.code === value)
+      return option ? label(option.names) : '—'
+    }
+    if (typeof value === 'number') return display.formatNumber(value)
+    if (field.type === 'date' && typeof value === 'string' && value)
+      return display.formatDate(value)
+    return value || '—'
+  }
+  const renderNode = ({ master, children }: ResourceTreeNode, depth = 0) => (
+    <li key={master.id}>
       <div
         className={styles.resourceRow}
-        style={{ paddingInlineStart: `${depth * 20}px` }}
+        data-selected={selected?.id === master.id}
       >
         <Button
           variant="ghost"
-          onClick={() => setEditing(node.master)}
-          aria-label={`${t('edit')}: ${node.master.names[locale] || node.master.names.ja}`}
+          className={styles.resourceName}
+          style={{ marginInlineStart: depth * 16 }}
+          aria-pressed={selected?.id === master.id}
+          onClick={() => setSelectedId(master.id)}
         >
-          {node.master.names[locale] || node.master.names.ja}
+          <span>{label(master.names)}</span>
         </Button>
-        <span>
-          {String(node.master.values.resourceType ?? node.master.code)}
-        </span>
+        <TruncatedText text={typeLabel(master)} />
         <Button
-          disabled={!canCreate || node.master.status !== 'published'}
+          size="sm"
+          disabled={!canCreate || master.status !== 'published'}
           disabledReason={
-            !canCreate
-              ? t('common:disabledReasons.permission')
-              : t('resourceParentMustBePublished')
+            !canCreate ? permission : t('resourceParentMustBePublished')
           }
-          onClick={() => openCreate(node.master.id)}
+          onClick={() => openCreate(master)}
         >
-          {t('addChild')}
-        </Button>
-        <Button
-          variant="danger"
-          disabled={!canEdit}
-          disabledReason={t('common:disabledReasons.permission')}
-          onClick={() => {
-            remove.reset()
-            setRemoving(node.master)
-          }}
-        >
-          {t('delete')}
+          {t('hierarchy.child')}
         </Button>
       </div>
-      {node.children.length > 0 && (
+      {children.length > 0 && (
         <ul className={styles.resourceTree}>
-          {node.children.map((child) => renderNode(child, depth + 1))}
+          {children.map((child) => renderNode(child, depth + 1))}
         </ul>
       )}
     </li>
   )
-
   return (
     <div className={styles.page}>
       <ListPageHeader
-        title={locale === 'en' ? 'Resources' : '資源'}
-        onRefresh={() => void collection.refetch()}
+        title={t('hierarchy.resources')}
+        onRefresh={refresh}
+        filters={
+          hierarchy.tree === 'separate' && (
+            <SelectField
+              native
+              label={t('hierarchy.location')}
+              value={location}
+              options={locations}
+              onChange={(value) => {
+                setScope(value)
+                setSelectedId('')
+              }}
+            />
+          )
+        }
+        actions={
+          <>
+            {definitions.data.some(
+              (item) => item.kind === 'calendar' && item.capabilities?.canEdit,
+            ) && (
+              <Link to="/admin?kind=calendar">{t('hierarchy.calendar')}</Link>
+            )}
+            {definition.canConfigureHierarchy && (
+              <Button onClick={() => setSettings(true)}>
+                {t('hierarchy.title')}
+              </Button>
+            )}
+          </>
+        }
         primaryAction={
           <Button
             variant="primary"
             disabled={!canCreate}
-            disabledReason={t('common:disabledReasons.permission')}
+            disabledReason={permission}
             onClick={() => openCreate(null)}
           >
-            {locale === 'en' ? 'Add resource' : '資源を追加'}
+            {t('hierarchy.add')}
           </Button>
         }
       />
-      {tree.length === 0 ? (
-        <p>{t('empty')}</p>
-      ) : (
-        <ul className={styles.resourceTree}>
-          {tree.map((node) => renderNode(node))}
-        </ul>
-      )}
-      {resources.some((resource) => Boolean(resource.deletedAt)) && (
-        <section>
-          <h2>{t('deleted')}</h2>
-          {resources
-            .filter((resource) => Boolean(resource.deletedAt))
-            .map((resource) => (
-              <div className={styles.resourceRow} key={resource.id}>
-                <span>{resource.names[locale] || resource.names.ja}</span>
+      <div className={styles.resources}>
+        <div className={styles.resourceList}>
+          {tree.length ? (
+            <ul className={styles.resourceTree}>
+              {tree.map((node) => renderNode(node))}
+            </ul>
+          ) : (
+            <p>{t('hierarchy.empty')}</p>
+          )}
+          {deleted.length > 0 && (
+            <section>
+              <h2>{t('deleted')}</h2>
+              {deleted.map((item) => (
+                <div key={item.id}>
+                  <Toolbar>
+                    <TruncatedText text={label(item.names)} />
+                    <Button
+                      disabled={!canEdit || restore.isPending}
+                      disabledReason={
+                        canEdit
+                          ? t('common:disabledReasons.pending')
+                          : permission
+                      }
+                      pending={
+                        restore.isPending && restore.variables.id === item.id
+                      }
+                      onClick={() => restore.mutate(item)}
+                    >
+                      {t('restore')}
+                    </Button>
+                  </Toolbar>
+                  {restore.error && restore.variables.id === item.id && (
+                    <p role="alert">{failure(restore.error)}</p>
+                  )}
+                </div>
+              ))}
+            </section>
+          )}
+        </div>
+        {selected && (
+          <Card
+            className={styles.resourceDetail}
+            title={label(selected.names)}
+            actions={
+              <Toolbar>
                 <Button
+                  onClick={() => setEditing(selected)}
                   disabled={!canEdit}
-                  disabledReason={t('common:disabledReasons.permission')}
-                  pending={restore.isPending}
-                  onClick={() => restore.mutate(resource)}
+                  disabledReason={permission}
                 >
-                  {t('restore')}
+                  {t('edit')}
                 </Button>
-                {restore.error && (
-                  <p role="alert">
-                    {restore.error instanceof Error
-                      ? restore.error.message
-                      : t('error')}
-                  </p>
+                {canEdit && (
+                  <MoreMenu
+                    label={t('hierarchy.actions', {
+                      name: label(selected.names),
+                    })}
+                  >
+                    <Button
+                      variant="danger"
+                      onClick={() => {
+                        remove.reset()
+                        setRemoving(selected)
+                      }}
+                    >
+                      {t('delete')}
+                    </Button>
+                  </MoreMenu>
                 )}
+              </Toolbar>
+            }
+          >
+            {(selected.status !== 'published' || selected.draft) && (
+              <p>
+                {t('hierarchy.draft')} · {t('hierarchy.publication')}
+              </p>
+            )}
+            <dl>
+              <div>
+                <dt>{t('code')}</dt>
+                <dd>{selected.code}</dd>
               </div>
-            ))}
-        </section>
+              <div>
+                <dt>{t('hierarchy.scope')}</dt>
+                <dd>
+                  {locations.find(
+                    (item) => item.value === (selected.resourceProjectId ?? ''),
+                  )?.label ?? '—'}
+                </dd>
+              </div>
+              {definition.fields.map((field) => (
+                <div key={field.id}>
+                  <dt>{label(field.names)}</dt>
+                  <dd>{detail(selected, field)}</dd>
+                </div>
+              ))}
+            </dl>
+          </Card>
+        )}
+      </div>
+      {settings && definition.canConfigureHierarchy && (
+        <HierarchySettings
+          initial={hierarchy}
+          onClose={() => setSettings(false)}
+        />
       )}
       {editing !== undefined && (
         <MasterEditor
@@ -175,14 +327,15 @@ export default function ResourcesPage() {
           initialValues={
             editing === null
               ? {
-                  parentId: parentId ?? '',
-                  resourceType: 'organization',
+                  parentId: parent?.id ?? '',
+                  projectId: parent?.resourceProjectId ?? location,
+                  resourceType: defaultType.code,
                 }
               : undefined
           }
           onClose={() => {
             setEditing(undefined)
-            setParentId(null)
+            setParent(null)
           }}
         />
       )}
@@ -193,29 +346,15 @@ export default function ResourcesPage() {
           onClose={() => setRemoving(null)}
           danger
           pending={remove.isPending}
-          onConfirm={() => {
-            void remove
-              .mutateAsync({ id: removing.id, version: removing.version })
-              .then(() => setRemoving(null))
-              .catch(() => undefined)
-          }}
+          onConfirm={() =>
+            remove.mutate(
+              { id: removing.id, version: removing.version },
+              { onSuccess: () => setRemoving(null) },
+            )
+          }
         >
-          {remove.error && (
-            <p role="alert">
-              {remove.error instanceof Error
-                ? remove.error.message
-                : t('error')}
-            </p>
-          )}
-          {resources.some(
-            (resource) =>
-              typeof resource.values.parentId === 'string' &&
-              resource.values.parentId === removing.id,
-          )
-            ? locale === 'en'
-              ? 'This resource has children or assignments. Confirm the impact before deletion.'
-              : 'この資源には子資源または割当があります。影響を確認してから削除してください。'
-            : t('deleteBody')}
+          {remove.error && <p role="alert">{failure(remove.error)}</p>}
+          {t('hierarchy.delete', { name: label(removing.names) })}
         </ConfirmDialog>
       )}
     </div>

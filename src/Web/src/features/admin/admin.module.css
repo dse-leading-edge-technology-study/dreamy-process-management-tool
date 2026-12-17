@@ -71,11 +71,70 @@
   margin: 0;
   padding: 0;
 }
+.resources {
+  display: grid;
+  min-height: 0;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: var(--space-3);
+  flex: 1;
+}
+.resourceList,
+.resourceDetail {
+  overflow: auto;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.resourceList {
+  padding-inline: var(--space-2);
+}
 .resourceRow {
   display: grid;
-  grid-template-columns: minmax(180px, 1fr) minmax(100px, 180px) auto auto;
+  grid-template-columns: minmax(8rem, 1fr) minmax(5rem, 30%) auto;
   align-items: center;
-  gap: var(--space-2, 8px);
-  min-height: 44px;
+  gap: var(--space-2);
+  min-height: var(--control-standard);
   border-bottom: 1px solid var(--border);
+}
+.resourceRow[data-selected='true'] {
+  background: var(--hover);
+  box-shadow: inset 3px 0 var(--primary);
+}
+.resourceRow .resourceName {
+  justify-content: start;
+  min-width: 0;
+}
+.resourceName span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.resourceDetail dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: var(--space-4);
+}
+.resourceDetail dt {
+  font-size: var(--font-sm);
+  color: var(--muted);
+}
+.resourceDetail dd {
+  margin: var(--space-1) 0 0;
+}
+.levelRow {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) repeat(
+      2,
+      var(--control-standard)
+    );
+  gap: var(--space-2);
+  align-items: end;
+}
+
+.levelRow button {
+  padding-inline: var(--space-1);
+}
+.hierarchyFields {
+  gap: var(--space-2);
 }

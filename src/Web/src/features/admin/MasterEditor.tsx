@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { useForm } from 'react-hook-form'
+import { useForm, useWatch } from 'react-hook-form'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import {
@@ -20,6 +20,7 @@ import {
   Dialog,
   ErrorState,
   Field,
+  SelectField,
   TextAreaField,
   Toolbar,
   DataTable,
@@ -38,6 +39,7 @@ import { SchemaFields } from './SchemaFields'
 import { useDisplayPreferences } from '../../shared/hooks'
 import {
   fieldInputs,
+  fieldKey,
   fieldStrings,
   parseTypedValue,
   typedValues,
@@ -135,16 +137,27 @@ export function MasterEditor({
   const currentResource = base
     ? references.resources.find((resource) => resource.id === base.id)
     : undefined
-  const currentResourceScope =
-    definition.kind === 'resource' ? currentResource?.projectId : null
+  const hierarchy = definition.resourceHierarchy
+  const [scope, setScope] = useState(
+    String(
+      initial?.values.projectId === null
+        ? ''
+        : (initial?.values.projectId ??
+            master?.resourceProjectId ??
+            initialValues?.projectId ??
+            ''),
+    ),
+  )
   const eligibleResourceParentIds = new Set(
     references.resources
       .filter(
         (resource) =>
           !base ||
           !currentResource ||
+          hierarchy?.move === 'inherit' ||
           resource.projectId == null ||
-          resource.projectId === currentResourceScope,
+          resource.projectId ===
+            (hierarchy ? scope : currentResource.projectId),
       )
       .map((resource) => resource.id),
   )
@@ -170,9 +183,22 @@ export function MasterEditor({
       }
     }
   }
-  const fields = rawFields.map((field) =>
-    (field.id === 'roleCode' || field.id === 'roleId') &&
-    definition.basicRoles?.length
+  const fields = rawFields.map((field) => {
+    if (
+      definition.kind === 'resource' &&
+      ['resourceType', 'calendarId'].includes(field.id)
+    ) {
+      const live =
+        definition.fields.find((item) => item.id === field.id) ?? field
+      const retired = hierarchy?.retired.find(
+        (level) => level.code === initial?.values.resourceType,
+      )
+      return field.id === 'resourceType' && retired
+        ? { ...live, options: [...(live.options ?? []), retired] }
+        : live
+    }
+    return (field.id === 'roleCode' || field.id === 'roleId') &&
+      definition.basicRoles?.length
       ? {
           ...field,
           type: 'select' as const,
@@ -186,7 +212,6 @@ export function MasterEditor({
             ...field,
             type: 'select' as const,
             options: [
-              { code: '', names: { ja: 'なし（最上位）', en: 'None (root)' } },
               ...references.masters
                 .filter(
                   (resource) =>
@@ -200,8 +225,8 @@ export function MasterEditor({
             ],
             defaultValue: null,
           }
-        : field,
-  )
+        : field
+  })
   const hidden =
     definition.kind === 'template'
       ? ['childDefinitions']
@@ -223,6 +248,18 @@ export function MasterEditor({
       }),
     },
   })
+  const parentId = useWatch({
+    control: form.control,
+    name: `values.${fieldKey('parentId')}`,
+  })
+  const parent = references.resources.find((row) => row.id === parentId)
+  const followsParent =
+    !!parent &&
+    !!currentResource &&
+    hierarchy?.move === 'inherit' &&
+    parentId !== currentResource.parentId
+  const fixedScope = followsParent || !!parent?.projectId
+  const projectId = fixedScope ? (parent?.projectId ?? '') : scope
   const trialForm = useForm<ValueForm>({
     defaultValues: {
       values: fieldStrings(
@@ -233,9 +270,9 @@ export function MasterEditor({
     },
   })
   const invalidate = () => invalidateFresh(client, { queryKey: ['workspace'] })
-  // Attribute definitions have no effort calculation, so their trial only
-  // reports validation results (#94).
-  const validationOnly = definition.kind === 'attribute'
+  // Attributes and resources have no effort formula to simulate.
+  const validationOnly =
+    definition.kind === 'attribute' || definition.kind === 'resource'
   const runTrial = useMutation({
     mutationFn: async () => {
       if (!editable) throw new Error(t('unauthorized'))
@@ -396,6 +433,7 @@ export function MasterEditor({
           ...base?.draft?.values,
           ...base?.draftValues,
           ...typedValues(fields, values.values),
+          ...(hierarchy && { projectId: projectId || null }),
         },
         schema: fields.map((field) => {
           if (field.id !== 'parentId' || definition.kind !== 'resource')
@@ -428,7 +466,8 @@ export function MasterEditor({
       setError(failure)
     }
   })
-  const conflict = error instanceof ApiError && error.problem.status === 409
+  const conflict =
+    error instanceof ApiError && [409, 412].includes(error.problem.status)
   const standardFieldErrorDetails = standardFieldErrorIndexes.flatMap(
     (index) => {
       const field = definitions[index]
@@ -446,20 +485,34 @@ export function MasterEditor({
     },
   )
   const errorDescription =
-    error instanceof ApiError
-      ? [
-          `${t(`errorCodes.${error.problem.code}`, { defaultValue: error.problem.title })}${error.problem.detail ? `: ${error.problem.detail}` : ''}`,
-          ...Object.entries(error.problem.errors ?? {}).map(
-            ([path, messages]) => `${path}: ${messages.join(', ')}`,
-          ),
-          `(${error.problem.correlationId})`,
-        ].join(' · ')
-      : error instanceof Error
-        ? [error.message, ...standardFieldErrorDetails].join(' · ')
-        : undefined
+    hierarchy && error instanceof ApiError
+      ? t(
+          error.problem.code === 'in-use'
+            ? 'hierarchy.blocked'
+            : error.problem.status === 422
+              ? 'hierarchy.invalid'
+              : 'error',
+        )
+      : error instanceof ApiError
+        ? [
+            `${t(`errorCodes.${error.problem.code}`, { defaultValue: error.problem.title })}${error.problem.detail ? `: ${error.problem.detail}` : ''}`,
+            ...Object.entries(error.problem.errors ?? {}).map(
+              ([path, messages]) => `${path}: ${messages.join(', ')}`,
+            ),
+            `(${error.problem.correlationId})`,
+          ].join(' · ')
+        : error instanceof Error
+          ? [error.message, ...standardFieldErrorDetails].join(' · ')
+          : undefined
   const trialValidationDetails = trial
-    ? Object.entries(trial.errors).map(
-        ([key, messages]) => `${key}: ${messages.join(', ')}`,
+    ? Object.entries(trial.errors).map(([key, messages]) =>
+        hierarchy
+          ? t(
+              messages.includes('in-use')
+                ? 'hierarchy.blocked'
+                : 'hierarchy.invalid',
+            )
+          : `${key}: ${messages.join(', ')}`,
       )
     : []
   const trialValidationAlert =
@@ -520,6 +573,7 @@ export function MasterEditor({
       title={master ? t('edit') : t('create')}
       onClose={onClose}
       dirty={dirty || form.formState.isDirty}
+      pending={busy}
       footer={
         <div className={styles.footerContent}>
           {renderFooterErrors()}
@@ -587,6 +641,9 @@ export function MasterEditor({
       }
     >
       <div className={styles.form}>
+        {hierarchy && editable && (
+          <p className={styles.hint}>{t('hierarchy.publication')}</p>
+        )}
         {notice && <p role="status">{notice}</p>}
         {references.isPending && <p role="status">{t('loading')}</p>}
         {references.error !== null && (
@@ -660,6 +717,26 @@ export function MasterEditor({
           </div>
           <Card title={t('settings')}>
             <div className={styles.grid}>
+              {hierarchy && (
+                <SelectField
+                  label={t('hierarchy.scope')}
+                  native
+                  value={projectId}
+                  disabled={locked || fixedScope}
+                  onChange={(value) => {
+                    setScope(value)
+                    changed()
+                  }}
+                  options={[
+                    { value: '', label: t('hierarchy.shared') },
+                    ...references.projects.map((project) => ({
+                      value: project.id,
+                      label:
+                        project.names[display.language] || project.names.ja,
+                    })),
+                  ]}
+                />
+              )}
               <SchemaFields
                 fields={visibleFields}
                 control={form.control}
@@ -821,7 +898,9 @@ export function MasterEditor({
           </div>
         }
       >
-        {validationOnly && <p>{t('trialValidationOnly')}</p>}
+        {validationOnly && (
+          <p>{t(hierarchy ? 'hierarchy.trial' : 'trialValidationOnly')}</p>
+        )}
         {!validationOnly && inputDefinitions.length > 0 && (
           <div className={styles.grid}>
             <SchemaFields
