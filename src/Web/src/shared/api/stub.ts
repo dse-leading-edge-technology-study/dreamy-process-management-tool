@@ -319,6 +319,13 @@ class PersistentWorkspaceApi implements StubApi {
   }
   private masterForRead(master: Master): Master {
     if (master.kind !== 'resource') return master
+    return {
+      ...this.withoutResourceChoices(master),
+      resourceProjectId: this.resourceMasterProjectId(master.id),
+    }
+  }
+  private withoutResourceChoices(master: Master): Master {
+    if (master.kind !== 'resource') return master
     const schema = (fields: FieldDefinition[]) =>
       fields.map((field) => {
         if (!['parentId', 'projectId'].includes(field.id)) return field
@@ -326,14 +333,31 @@ class PersistentWorkspaceApi implements StubApi {
         delete safeField.options
         return safeField
       })
-    const result = {
-      ...master,
-      resourceProjectId: this.resourceMasterProjectId(master.id),
-    }
+    const result = { ...master }
     if (master.schema) result.schema = schema(master.schema)
     if (master.draft?.schema)
       result.draft = { ...master.draft, schema: schema(master.draft.schema) }
     return result
+  }
+  private changeForRead(change: Change): Change {
+    if (change.kind !== 'master') return change
+    // Earlier workspaces saved user-specific choices inside publication history.
+    // Keep snapshot values intact without adding the resource's current scope.
+    return {
+      ...change,
+      diffs: change.diffs.map((diff) =>
+        diff.resource === 'masters'
+          ? {
+              ...diff,
+              before:
+                diff.before &&
+                this.withoutResourceChoices(diff.before as Master),
+              after:
+                diff.after && this.withoutResourceChoices(diff.after as Master),
+            }
+          : diff,
+      ),
+    }
   }
   private resourceMasterProjectId(
     id: string,
@@ -611,7 +635,7 @@ class PersistentWorkspaceApi implements StubApi {
       } as ResourceMap[K]
     }
     if (resource === 'changes') {
-      const change = entity as Change
+      const change = this.changeForRead(entity as Change)
       const subjectEntity = change.diffs.find(
         (diff) => diff.after && 'names' in diff.after,
       )?.after
@@ -3022,10 +3046,12 @@ class PersistentWorkspaceApi implements StubApi {
         typeof stored.result === 'object' &&
         'kind' in stored.result &&
         stored.result.kind === 'master' &&
-        'diffs' in stored.result &&
-        !this.visible('changes', stored.result as unknown as Change)
-      )
-        throw problem(404, 'not-found')
+        'diffs' in stored.result
+      ) {
+        const change = stored.result as unknown as Change
+        if (!this.visible('changes', change)) throw problem(404, 'not-found')
+        stored.result = this.changeForRead(change) as T
+      }
       if (stored.fingerprint !== fingerprint)
         throw problem(409, 'idempotency-conflict')
       return stored.result
@@ -5072,7 +5098,13 @@ class PersistentWorkspaceApi implements StubApi {
     )
       throw problem(404, 'not-found')
     return stored
-      ? { status: 'accepted', result: stored.result }
+      ? {
+          status: 'accepted',
+          result:
+            'diffs' in stored.result
+              ? this.changeForRead(stored.result)
+              : stored.result,
+        }
       : {
           status: this.scenario.failure === 'unknown' ? 'unknown' : 'not-found',
           result: null,
@@ -5310,7 +5342,9 @@ class PersistentWorkspaceApi implements StubApi {
         input.idempotencyKey,
         { operation: 'master-publication', ...input },
         async () => {
-          const master = await this.require('masters', input.masterId)
+          const master = this.withoutResourceChoices(
+            await this.require('masters', input.masterId),
+          )
           this.checkMaster(master.kind, 'canPublish')
           requireVersion(master, input.version)
           const trial = (

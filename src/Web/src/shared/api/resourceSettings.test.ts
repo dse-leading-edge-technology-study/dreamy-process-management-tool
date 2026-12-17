@@ -3,23 +3,30 @@ import { afterEach, beforeEach, expect, it } from 'vitest'
 import { createStubApi, type StubApi } from './stub'
 import type { Master, ResourceKind } from './types'
 import { defaultHierarchy } from './resourceLevels'
+import { WorkspaceDatabase } from './database'
+import { syntheticUser } from './seed'
 
 let api: StubApi
+let databaseName: string
 beforeEach(() => {
-  api = createStubApi({ databaseName: crypto.randomUUID() })
+  databaseName = crypto.randomUUID()
+  api = createStubApi({ databaseName })
 })
 afterEach(() => api.dispose())
 
-async function request(master: Master) {
+async function publicationInput(master: Master) {
   const trial = await api.trialMaster(master.id, master.version, {})
   expect(trial.errors).toEqual({})
-  return api.requestMasterPublication({
+  return {
     masterId: master.id,
     version: master.version,
     trialId: trial.id,
     reason: 'Publish',
     idempotencyKey: crypto.randomUUID(),
-  })
+  }
+}
+async function request(master: Master) {
+  return api.requestMasterPublication(await publicationInput(master))
 }
 async function publish(master: Master) {
   const change = await request(master)
@@ -199,29 +206,144 @@ it('checks both scopes on publication and inherits access only on a move', async
   ).toBeNull()
 })
 
-it('does not expose private publication requests or resources of deleted projects and bumps runtime versions', async () => {
-  const master = await create('private', 'group', null, 'project-1')
-  const pending = await request(master)
-  api.setScenario({ projectIds: ['project-2'] })
+it('restricts publication lists, reads, decisions and retries to the resource project', async () => {
+  const input = await publicationInput(
+    await create('private', 'group', null, 'project-2'),
+  )
+  const pending = await api.requestMasterPublication(input)
+  const shared = await request(await create('shared', 'group'))
+  const decision = {
+    changeId: pending.id,
+    version: pending.version,
+    decision: 'approve' as const,
+    reason: 'Approved',
+  }
+  const notFound = { problem: { status: 404 } }
+  api.setScenario({ roles: ['approver'], projectIds: ['project-1'] })
+  const ids = (await api.list('changes')).items.map((row) => row.id)
+  expect(ids).toContain(shared.id)
+  expect(ids).not.toContain(pending.id)
+  await expect(api.get('changes', pending.id)).rejects.toMatchObject(notFound)
+  await expect(api.decideChange(decision)).rejects.toMatchObject(notFound)
+  await expect(
+    api.getOperationReceipt(input.idempotencyKey),
+  ).rejects.toMatchObject(notFound)
+  api.setScenario({ roles: ['admin'], projectIds: ['project-1'] })
+  await expect(api.requestMasterPublication(input)).rejects.toMatchObject(
+    notFound,
+  )
+
+  api.setScenario({ roles: ['approver'], projectIds: ['project-2'] })
+  expect((await api.get('changes', pending.id)).status).toBe('pending')
+  expect((await api.decideChange(decision)).status).toBe('approved')
+})
+
+it('keeps saved project-specific choices out of shared publication snapshots', async () => {
+  const shared = await api.get('masters', 'resource-person-1')
+  const parent = (await definition()).fields.find(
+    (field) => field.id === 'parentId',
+  )!
+  const draft = await api.update('masters', shared.id, {
+    version: shared.version,
+    schema: [
+      {
+        ...parent,
+        type: 'select',
+        options: [
+          {
+            code: 'resource-2',
+            names: { ja: '他案件の班', en: 'Private team' },
+          },
+        ],
+      },
+    ],
+  })
+  const input = await publicationInput(draft)
+  const pending = await api.requestMasterPublication(input)
+  expect(pending.diffs).toHaveLength(2)
+  expect(JSON.stringify(pending.diffs)).not.toContain('Private team')
+
+  // Older databases contain the original form choices in both copies.
+  const legacy = structuredClone(pending)
+  const diff = legacy.diffs.find((item) => item.resource === 'masters')!
+  diff.before = draft
+  diff.after = { ...(diff.after as Master), schema: draft.draft!.schema }
+  const db = new WorkspaceDatabase(databaseName)
+  try {
+    await db.put('changes', legacy)
+    const key = `operation:${syntheticUser.id}:${input.idempotencyKey}`
+    const stored = (await db.metadata.get(key))!.value as {
+      fingerprint: string
+    }
+    await db.metadata.put({ key, value: { ...stored, result: legacy } })
+  } finally {
+    db.close()
+  }
+
+  api.setScenario({ roles: ['approver'], projectIds: ['project-1'] })
+  const change = await api.get('changes', pending.id)
+  expect(change.diffs).toEqual(pending.diffs)
+  const listed = (await api.list('changes')).items.find(
+    (item) => item.id === pending.id,
+  )
+  expect(listed?.diffs).toEqual(pending.diffs)
+  const receipt = await api.getOperationReceipt(input.idempotencyKey)
+  expect(receipt.result).toEqual(pending)
+  api.setScenario({ roles: ['admin'], projectIds: ['project-1'] })
+  expect(await api.requestMasterPublication(input)).toEqual(pending)
+})
+
+it('rejects stale runtime restores and deletes after the corresponding master changes', async () => {
+  const published = await publish(await create('line', 'group'))
+  const row = await api.get('masters', published.id)
+  const removed = await api.delete('masters', row.id, row.version)
+  const deleted = (
+    await api.list('resources', { includeDeleted: true })
+  ).items.find((item) => item.id === row.id)!
+  expect(deleted).toMatchObject({
+    version: published.version + 1,
+    deletedAt: removed.deletedAt,
+  })
+  const conflict = { problem: { status: 412, code: 'version-conflict' } }
+  await expect(
+    api.restore('resources', row.id, published.version),
+  ).rejects.toMatchObject(conflict)
+  await expect(api.get('resources', row.id)).rejects.toMatchObject({
+    problem: { status: 404 },
+  })
+  await api.restore('masters', row.id, removed.version)
+  await expect(
+    api.delete('resources', row.id, deleted.version),
+  ).rejects.toMatchObject(conflict)
+  expect(await api.get('resources', row.id)).toMatchObject({
+    version: deleted.version + 1,
+    deletedAt: null,
+  })
+})
+
+it('hides masters, inherited drafts and publication requests while their project is deleted', async () => {
+  const project = await api.get('projects', 'project-1')
+  const child = await create('draft-child', 'cell', 'resource-1')
+  const nested = await create('draft-nested', 'user', child.id)
+  const pending = await request(child)
+  const ids = ['resource-1', child.id, nested.id]
+  api.setScenario({ projectIds: [project.id] })
+  const deleted = await api.delete('projects', project.id, project.version)
+  const listed = (
+    await api.list('masters', { includeDeleted: true })
+  ).items.map((row) => row.id)
+  expect(listed).toContain('resource-person-1')
+  for (const id of ids) {
+    expect(listed).not.toContain(id)
+    await expect(api.get('masters', id)).rejects.toMatchObject({
+      problem: { status: 404 },
+    })
+  }
   await expect(api.get('changes', pending.id)).rejects.toMatchObject({
     problem: { status: 404 },
   })
-  api.setScenario({})
-  const published = await publish(await create('line', 'group'))
-  const row = await api.get('masters', 'line')
-  await api.delete('masters', row.id, row.version)
-  const deleted = await api.list('masters', { includeDeleted: true })
-  await api.restore(
-    'masters',
-    row.id,
-    deleted.items.find((item) => item.id === row.id)!.version,
-  )
-  expect((await api.get('resources', row.id)).version).toBe(
-    published.version + 2,
-  )
-  const project = await api.get('projects', 'project-1')
-  await api.delete('projects', project.id, project.version)
-  await expect(api.get('masters', 'resource-1')).rejects.toMatchObject({
-    problem: { status: 404 },
-  })
+  await api.restore('projects', project.id, deleted.version)
+  for (const id of ids)
+    expect((await api.get('masters', id)).resourceProjectId).toBe(project.id)
+  expect((await api.get('changes', pending.id)).status).toBe('pending')
 })
