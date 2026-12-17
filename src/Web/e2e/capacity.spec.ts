@@ -17,7 +17,9 @@ test('keeps the timeline usable when the chart contains many warnings', async ({
   await page.getByRole('button', { name: /グラフ形式/ }).click()
   await page.getByRole('option', { name: '負荷率' }).click()
   const chart = page.getByRole('region', { name: '負荷率' })
-  await expect(chart.getByRole('img')).toBeVisible()
+  await expect(
+    chart.getByRole('img', { name: '作業班 2 · 負荷率 (%)' }),
+  ).toBeVisible()
   await chart.evaluate((element) => {
     const figure = element.querySelector('figure')
     if (!figure) throw new Error('chart figure is missing')
@@ -62,7 +64,11 @@ test('opens the contributing processes from the capacity timeline', async ({
   await details.getByRole('button', { name: '閉じる' }).click()
   await expect(cell).toBeFocused()
   await cell.press('Enter')
-  await details.getByRole('button', { name: 'PJ-2026-002-4' }).click()
+  await details
+    .getByRole('row')
+    .filter({ hasText: 'PJ-2026-002-4' })
+    .getByRole('button', { name: '物流ライン構築' })
+    .click()
   await expect(page).toHaveURL(/\/projects\/project-2\/processes\/process-2-4$/)
 })
 
