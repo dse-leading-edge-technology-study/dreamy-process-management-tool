@@ -99,6 +99,10 @@ for (const viewport of [
       for (const layout of layouts)
         expect(layout).toEqual({ lineCount: 1, fits: true })
 
+      const root = table.locator('a[href$="/processes/process-1-1"]')
+      const left = async (element: typeof link) =>
+        element.evaluate((node) => node.getBoundingClientRect().left)
+      expect((await left(link)) - (await left(root))).toBe(16)
       await expect(link).toHaveCSS('text-overflow', 'ellipsis')
       expect(await link.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(
         true,
