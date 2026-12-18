@@ -1,4 +1,11 @@
-import { useEffect, useId, useRef, useState, type CSSProperties } from 'react'
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from 'react'
 import { createPortal } from 'react-dom'
 import { RefreshCw } from 'lucide-react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -12,10 +19,12 @@ import {
 } from '../../shared/api'
 import { useTranslation } from '../../shared/i18n'
 import { useDisplayPreferences } from '../../shared/hooks'
+import { resourceOptions } from '../../shared/lib/resourceHierarchy'
 import { addDays, toDateOnly } from '../../shared/lib/dateOnly'
 import {
   Button,
   Card,
+  ComboBoxField,
   DataTable,
   Drawer,
   EmptyState,
@@ -268,6 +277,15 @@ export default function CapacityPage() {
       setRefreshing(false)
     }
   }
+  const locale = i18n.resolvedLanguage === 'en' ? 'en' : 'ja'
+  const resourceChoices = useMemo(
+    () =>
+      resourceOptions(resources.data ?? []).map(({ code, names }) => ({
+        value: code,
+        label: names[locale],
+      })),
+    [resources.data, locale],
+  )
   const activeResources = resources.data ?? []
   const scope = resourceId ? resourceScope(activeResources, resourceId) : null
   const weekStartsOn = query.data?.policy?.weekStartsOn ?? display.weekStartsOn
@@ -313,7 +331,7 @@ export default function CapacityPage() {
     else childrenByParent.set(parent, [resource])
   }
   const localeName = (entity: Pick<Resource, 'name' | 'names'>) =>
-    entity.names?.[i18n.resolvedLanguage === 'en' ? 'en' : 'ja'] || entity.name
+    entity.names?.[locale] || entity.name
   const branch = (
     parent: string | null,
     depth: number,
@@ -382,19 +400,12 @@ export default function CapacityPage() {
                 })),
               ]}
             />
-            <SelectField
+            <ComboBoxField
               label={t('resource')}
-              value={resourceId || 'all'}
-              onChange={(value) =>
-                setFilter('selected', value === 'all' ? '' : value)
-              }
-              options={[
-                { value: 'all', label: t('all') },
-                ...activeResources.map((resource) => ({
-                  value: resource.id,
-                  label: localeName(resource),
-                })),
-              ]}
+              value={resourceId}
+              emptyLabel={t('all')}
+              onChange={(value) => setFilter('selected', value)}
+              options={resourceChoices}
             />
             <SelectField
               className={styles.scale}

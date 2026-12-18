@@ -8,6 +8,7 @@ import {
   within,
 } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, expect, it, vi } from 'vitest'
 import {
@@ -268,18 +269,21 @@ it('limits resource parent options to shared and same-project resources', async 
       },
     },
   )
-  const parentOption = await screen.findByRole('option', {
-    name: 'Shared parent',
-  })
-  const parentSelect = parentOption.closest('select')!
-  expect(parentSelect).toBeInTheDocument()
+  await userEvent.click(
+    await screen.findByRole('combobox', { name: 'Parent resource' }),
+  )
   expect(
-    within(parentSelect).getByRole('option', { name: 'Same project parent' }),
-  ).toBeInTheDocument()
+    await screen.findByRole('option', { name: 'Shared parent' }),
+  ).toBeVisible()
+  const options = within(screen.getByRole('listbox'))
   expect(
-    within(parentSelect).queryByRole('option', {
-      name: 'Other project parent',
-    }),
+    options.getByRole('option', { name: 'Same project parent' }),
+  ).toBeVisible()
+  expect(
+    options.queryByRole('option', { name: 'Other project parent' }),
+  ).not.toBeInTheDocument()
+  expect(
+    options.queryByRole('option', { name: 'Child' }),
   ).not.toBeInTheDocument()
 })
 it('keeps project parents available when editing an unpublished resource draft', async () => {
@@ -326,6 +330,9 @@ it('keeps project parents available when editing an unpublished resource draft',
     },
   )
 
+  await userEvent.click(
+    await screen.findByRole('combobox', { name: 'parentId' }),
+  )
   const option = await screen.findByRole('option', { name: 'Project parent' })
   expect(option).toBeInTheDocument()
 })
@@ -372,13 +379,16 @@ it('does not persist dynamic parent options in a resource schema', async () => {
       },
     },
   )
-  const option = await screen.findByRole('option', { name: 'Shared parent' })
-  fireEvent.change(option.closest('select')!, {
-    target: { value: 'shared-parent' },
-  })
+  const input = await screen.findByRole('combobox', { name: 'parentId' })
+  await userEvent.type(input, 'shared')
+  await userEvent.click(
+    await screen.findByRole('option', { name: 'Shared parent' }),
+  )
+  expect(input).toHaveValue('Shared parent')
   fireEvent.click(screen.getByRole('button', { name: 'Save draft' }))
 
   await waitFor(() => expect(api.update).toHaveBeenCalled())
+  expect(api.update.mock.calls[0][2].values?.parentId).toBe('shared-parent')
   const savedSchema = api.update.mock.calls[0][2].schema
   expect(
     savedSchema?.find((item) => item.id === 'parentId'),

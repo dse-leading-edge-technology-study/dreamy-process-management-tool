@@ -27,7 +27,10 @@ import {
 } from '../../shared/ui'
 import { MasterEditor } from '../../features/admin/MasterEditor'
 import { HierarchySettings } from './HierarchySettings'
-import { buildResourceTree, type ResourceTreeNode } from './resourceHierarchy'
+import {
+  buildResourceTree,
+  type ResourceTreeNode,
+} from '../../shared/lib/resourceHierarchy'
 import styles from '../../features/admin/admin.module.css'
 
 export default function ResourcesPage() {
@@ -99,7 +102,7 @@ export default function ResourcesPage() {
   const deleted = resources.filter((item) => item.deletedAt)
   const tree = buildResourceTree(active)
   const selected =
-    active.find((item) => item.id === selectedId) ?? tree[0]?.master
+    active.find((item) => item.id === selectedId) ?? tree[0]?.resource
   const canCreate = definition.capabilities?.canCreate ?? false
   const canEdit = definition.capabilities?.canEdit ?? false
   const permission = t('common:disabledReasons.permission')
@@ -136,7 +139,10 @@ export default function ResourcesPage() {
       return display.formatDate(value)
     return value || '—'
   }
-  const renderNode = ({ master, children }: ResourceTreeNode, depth = 0) => (
+  const renderNode = (
+    { resource: master, children }: ResourceTreeNode,
+    depth = 0,
+  ) => (
     <li key={master.id}>
       <div
         className={styles.resourceRow}

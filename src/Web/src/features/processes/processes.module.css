@@ -216,6 +216,20 @@
 .wide {
   grid-column: 1 / -1;
 }
+.resourceAssignments {
+  min-width: 0;
+}
+.resourceChoices {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(7 * var(--density-checkbox-height) + 2 * var(--space-1));
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding: var(--space-1);
+}
+.resourceChoices > label {
+  flex-shrink: 0;
+}
 .targetList {
   display: flex;
   flex-wrap: wrap;

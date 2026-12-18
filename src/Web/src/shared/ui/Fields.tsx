@@ -314,6 +314,11 @@ export function SelectField({
   )
 }
 export interface ComboBoxFieldProps {
+  name?: string
+  disabled?: boolean
+  required?: boolean
+  error?: string
+  emptyLabel?: string
   label: string
   value: string
   onChange: (value: string) => void
@@ -322,6 +327,11 @@ export interface ComboBoxFieldProps {
   className?: string
 }
 export function ComboBoxField({
+  name,
+  disabled,
+  required,
+  error,
+  emptyLabel,
   label,
   value,
   onChange,
@@ -331,15 +341,51 @@ export function ComboBoxField({
 }: ComboBoxFieldProps) {
   return (
     <ComboBox
+      name={name}
+      isRequired={required}
+      isDisabled={disabled}
+      isInvalid={!!error}
       className={`${styles.field} ${className}`}
       selectedKey={value || null}
-      onSelectionChange={(key) => onChange(key === null ? '' : String(key))}
+      onSelectionChange={(key) => {
+        // With an explicit empty option, clearing the search text alone must
+        // not change the saved selection.
+        if (key !== null || !emptyLabel)
+          onChange(key === null ? '' : String(key))
+      }}
       menuTrigger="focus"
     >
-      <Label>{label}</Label>
-      <Input className={styles.input} placeholder={placeholder} />
-      <Popover className={styles.popover}>
+      <Label>
+        {label}
+        {required && <span aria-hidden="true"> *</span>}
+      </Label>
+      <div className={styles.comboInput}>
+        <Input
+          className={styles.input}
+          placeholder={placeholder ?? (value ? undefined : emptyLabel)}
+          title={options.find((item) => item.value === value)?.label}
+          onFocus={
+            emptyLabel ? (event) => event.currentTarget.select() : undefined
+          }
+        />
+        {emptyLabel && (
+          <Button className={styles.comboToggle}>
+            <ChevronDown size={16} aria-hidden="true" />
+          </Button>
+        )}
+      </div>
+      {error && (
+        <Text slot="description" className={styles.error}>
+          {error}
+        </Text>
+      )}
+      <Popover className={`${styles.popover} ${styles.comboPopover}`}>
         <ListBox className={styles.listbox}>
+          {emptyLabel && (
+            <ListBoxItem id="" textValue={emptyLabel} className={styles.option}>
+              {emptyLabel}
+            </ListBoxItem>
+          )}
           {options.map((option) => (
             <ListBoxItem
               id={option.value}
