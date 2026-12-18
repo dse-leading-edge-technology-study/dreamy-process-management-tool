@@ -106,6 +106,7 @@ const defaultTimelineColumns = ['code', 'name', 'progress']
 const detailPanelWidth = 520
 const detailPanelTop = 130
 const hierarchyBatchSize = 20
+const processIndentStep = 16
 const minListPaneRatio = 20
 const maxListPaneRatio = 80
 const minListPaneWidth = 240
@@ -492,6 +493,11 @@ export default function ProcessesPage() {
   )
   const visible = state.expandedIds.length ? tree : rows
   const depths = useMemo(() => getProcessDepths(rows), [rows])
+  const maxDepth = useMemo(() => {
+    let max = 0
+    for (const depth of depths.values()) max = Math.max(max, depth)
+    return max
+  }, [depths])
   const parentIds = new Set(
     rows
       .map((process) => process.parentId)
@@ -785,6 +791,7 @@ export default function ProcessesPage() {
       label: t('name'),
       kind: 'name',
       width: 180,
+      minWidth: columnMinWidth({ kind: 'name' }) + maxDepth * processIndentStep,
       grow: true,
       pinned: true,
       render: (row) => {
@@ -808,7 +815,7 @@ export default function ProcessesPage() {
             <span
               aria-hidden="true"
               className={styles.treeIndent}
-              style={{ flex: `0 1 ${depth * 16}px` }}
+              style={{ flex: `0 0 ${depth * processIndentStep}px` }}
             />
             <span className={styles.treeToggle}>
               {hasChildren && (

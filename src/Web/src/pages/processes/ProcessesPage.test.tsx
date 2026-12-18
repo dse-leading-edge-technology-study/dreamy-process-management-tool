@@ -259,13 +259,13 @@ describe('integrated process workspace', () => {
     const nameColumn = list.getByRole('separator', { name: /name/i })
     fireEvent.keyDown(nameColumn, { key: 'Home' })
 
-    expect(nameColumn).toHaveAttribute('aria-valuenow', '120')
+    expect(nameColumn).toHaveAttribute('aria-valuenow', '184')
     const nameButton = await list.findByRole('button', { name: deepest.name })
     expect(nameButton).toHaveStyle({ flex: '1 1 52px', minWidth: '52px' })
     const nameCell = nameButton.closest<HTMLElement>('[style*="--tree-depth"]')!
     const indent = nameCell.querySelector('[aria-hidden="true"]')
     expect(nameCell.style.getPropertyValue('--tree-depth')).toBe('4')
-    expect(indent).toHaveStyle({ flexShrink: '1', flexBasis: '64px' })
+    expect(indent).toHaveStyle({ flexShrink: '0', flexBasis: '64px' })
     expect(nameButton).toHaveAttribute('title', deepest.name)
   })
 

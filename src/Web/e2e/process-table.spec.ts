@@ -108,9 +108,75 @@ test('ellipsizes long process names when the name column is narrowed', async ({
   await expect(resizeHandle).toBeVisible()
   await resizeHandle.focus()
   await page.keyboard.press('Home')
-  await expect(resizeHandle).toHaveAttribute('aria-valuenow', '120')
+  await expect(resizeHandle).toHaveAttribute('aria-valuenow', '136')
   await expectLongProcessNameEllipsis(page)
 })
+
+for (const width of [1024, 1440]) {
+  test(`preserves each tree level and readable text at minimum width (${width}px)`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: width === 1024 ? 768 : 749 })
+    await page.goto('/projects/project-1/processes')
+    await expect(page.locator('main tbody tr').first()).toBeVisible()
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve, reject) => {
+          const open = indexedDB.open('process-workspace-v1')
+          open.onerror = () => reject(open.error)
+          open.onsuccess = () => {
+            const db = open.result
+            const tx = db.transaction('entities', 'readwrite')
+            const store = tx.objectStore('entities')
+            for (let i = 1; i <= 5; i++) {
+              const read = store.get('processes:process-1-' + i)
+              read.onsuccess = () => {
+                const process = read.result.entity
+                process.parentId = i === 1 ? null : 'process-1-' + (i - 1)
+                process.name = '階層' + i + 'の長い工程名'.repeat(5)
+                process.names = { ja: process.name, en: process.name }
+                store.put(read.result)
+              }
+            }
+            tx.oncomplete = () => {
+              db.close()
+              resolve()
+            }
+            tx.onerror = () => reject(tx.error)
+          }
+        }),
+    )
+    await page.reload()
+    const handle = page
+      .locator('main th[data-kind=name]')
+      .getByRole('separator')
+    await handle.press('Home')
+    const names = page
+      .locator('main td[data-kind=name] button > span')
+      .filter({ hasText: '階層' })
+    await expect(names).toHaveCount(5)
+    const metrics = await names.evaluateAll((elements) =>
+      elements
+        .map((el) => ({
+          name: el.textContent,
+          left: el.getBoundingClientRect().left,
+          width: el.clientWidth,
+          clipped:
+            el.scrollWidth > el.clientWidth &&
+            getComputedStyle(el).textOverflow === 'ellipsis',
+          inside:
+            el.getBoundingClientRect().right <=
+            el.closest('td')!.getBoundingClientRect().right,
+        }))
+        .sort((a, b) => a.name!.localeCompare(b.name!)),
+    )
+    for (const [depth, metric] of metrics.entries()) {
+      expect(metric.left - metrics[0].left).toBeCloseTo(depth * 16, 0)
+      expect(metric.width).toBeGreaterThanOrEqual(44)
+      expect(metric.inside && metric.clipped).toBe(true)
+    }
+  })
+}
 
 test('indents child process names to the right of their parent', async ({
   page,
