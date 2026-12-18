@@ -110,6 +110,29 @@
   border: 1px solid var(--control-border);
   border-radius: 6px;
 }
+.comboInput {
+  position: relative;
+}
+.comboInput:has(.comboToggle) > input {
+  padding-inline-end: var(--control-standard);
+  text-overflow: ellipsis;
+}
+.comboToggle {
+  position: absolute;
+  inset-block: 1px;
+  inset-inline-end: 1px;
+  width: var(--control-standard);
+  display: grid;
+  place-items: center;
+  border: none;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.comboPopover {
+  max-width: calc(100vw - 2 * var(--space-4));
+  overflow-wrap: anywhere;
+}
 .input[aria-invalid='true'] {
   border-color: var(--danger);
 }

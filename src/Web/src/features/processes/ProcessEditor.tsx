@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Controller, useForm, useWatch } from 'react-hook-form'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
@@ -25,10 +25,12 @@ import {
   ConfirmDialog,
   DataTable,
   Dialog,
+  ErrorState,
   Field,
   SelectField,
   TextAreaField,
 } from '../../shared/ui'
+import { resourceOptions } from '../../shared/lib/resourceHierarchy'
 import { validateDates } from './workspace'
 import { ChangeDialog } from './ChangeDialog'
 import { ApiFeedback } from './ApiFeedback'
@@ -111,6 +113,15 @@ export function ProcessEditor({
     client = useQueryClient()
   const project = useEntity('projects', projectId)
   const resources = useCollectionPages('resources', { projectId })
+  const [resourceSearch, setResourceSearch] = useState('')
+  const resourceChoices = useMemo(
+    () => resourceOptions(resources.data ?? []),
+    [resources.data],
+  )
+  const search = resourceSearch.trim().toLocaleLowerCase()
+  const matchingResources = resourceChoices.filter(({ names }) =>
+    names[locale].toLocaleLowerCase().includes(search),
+  )
   const parents = useCollection('processes', { projectId })
   const sourceWbs = useEntity('wbs', wbsId)
   const metadata = useQuery({
@@ -642,24 +653,51 @@ export function ProcessEditor({
               />
             ))}
           </fieldset>
-          <fieldset disabled={fieldDisabled('resourceIds')}>
+          <fieldset
+            className={styles.resourceAssignments}
+            disabled={fieldDisabled('resourceIds')}
+          >
             <legend>{t('resources')}</legend>
-            {resources.data?.map((resource) => (
-              <CheckboxField
-                key={resource.id}
-                label={resource.names[locale] || resource.names.ja}
-                checked={values.resourceIds.includes(resource.id)}
-                onChange={(checked) =>
-                  setValue(
-                    'resourceIds',
-                    checked
-                      ? [...values.resourceIds, resource.id]
-                      : values.resourceIds.filter((id) => id !== resource.id),
-                    { shouldDirty: true },
-                  )
-                }
-              />
-            ))}
+            {resources.isError ? (
+              <ErrorState onRetry={() => void resources.refetch()} />
+            ) : resources.isPending ? (
+              <p role="status">{t('loading')}</p>
+            ) : (
+              <>
+                <Field
+                  type="search"
+                  label={t('resourceSearch')}
+                  value={resourceSearch}
+                  onChange={setResourceSearch}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') event.preventDefault()
+                  }}
+                />
+                <div className={styles.resourceChoices}>
+                  {matchingResources.length === 0 && (
+                    <span role="status">{t('common:empty')}</span>
+                  )}
+                  {matchingResources.map(({ code: id, names }) => (
+                    <CheckboxField
+                      key={id}
+                      label={names[locale]}
+                      checked={values.resourceIds.includes(id)}
+                      onChange={(checked) =>
+                        setValue(
+                          'resourceIds',
+                          checked
+                            ? [...values.resourceIds, id]
+                            : values.resourceIds.filter(
+                                (current) => current !== id,
+                              ),
+                          { shouldDirty: true },
+                        )
+                      }
+                    />
+                  ))}
+                </div>
+              </>
+            )}
           </fieldset>
           <Controller
             name="fixed"

@@ -1811,6 +1811,64 @@ describe('persistent workspace adapter', () => {
     expect((await migrated.list('processes')).items).toHaveLength(0)
     expect((await migrated.list('jobs')).items).toHaveLength(0)
   })
+  it.each([9, 10, 11])(
+    'retires the legacy resource placeholder once from schema %i',
+    async (schema) => {
+      const db = new WorkspaceDatabase(crypto.randomUUID())
+      try {
+        await db.initialize()
+        const seed = seedData()
+        const placeholder = {
+          ...seed.masters.find((row) => row.kind === 'resource')!,
+          id: 'master-resource',
+          name: '資源',
+          names: { ja: '資源', en: 'Resources' },
+          code: 'RESOURCE',
+        }
+        const other = { ...placeholder, id: 'custom' }
+        await db.put('masters', other)
+        await db.put('masters', placeholder)
+        if (schema !== 9)
+          await db.put('resources', {
+            ...seed.resources[0],
+            id: placeholder.id,
+            name: placeholder.name,
+            names: placeholder.names,
+            code: placeholder.code,
+          })
+        await db.metadata.put({ key: 'schemaVersion', value: schema })
+        await db.initialize()
+        const master = await db.read('masters', placeholder.id)
+        expect(master?.deletedAt).toBeTruthy()
+        expect((await db.read('resources', placeholder.id))?.deletedAt).toBe(
+          schema === 9 ? undefined : master?.deletedAt,
+        )
+        expect(await db.read('masters', other.id)).toEqual(other)
+        await db.initialize()
+        expect(await db.read('masters', placeholder.id)).toEqual(master)
+      } finally {
+        await db.delete()
+      }
+    },
+  )
+  it('keeps a user-edited resource with the old placeholder ID', async () => {
+    const db = new WorkspaceDatabase(crypto.randomUUID())
+    try {
+      await db.initialize()
+      const edited = {
+        ...seedData().masters.find((row) => row.kind === 'resource')!,
+        id: 'master-resource',
+        code: 'RESOURCE',
+        version: 2,
+      }
+      await db.put('masters', edited)
+      await db.metadata.put({ key: 'schemaVersion', value: 11 })
+      await db.initialize()
+      expect(await db.read('masters', edited.id)).toEqual(edited)
+    } finally {
+      await db.delete()
+    }
+  })
   it.each(['upgrade', 'fallback'] as const)(
     'migrates resource parents only into master values via %s',
     async (mode) => {

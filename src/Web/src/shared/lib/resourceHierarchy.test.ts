@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import type { Master } from '../../shared/api'
+import type { Master } from '../api'
 import {
   buildResourceTree,
+  resourceOptions,
   wouldCreateResourceCycle,
 } from './resourceHierarchy'
 
@@ -35,11 +36,44 @@ describe('resource hierarchy', () => {
       resource('machine', 'group', 'machine'),
     ])
 
-    expect(tree.map((node) => node.master.id)).toEqual(['company'])
-    expect(tree[0].children.map((node) => node.master.id)).toEqual(['group'])
-    expect(tree[0].children[0].children.map((node) => node.master.id)).toEqual([
-      'machine',
+    expect(tree.map((node) => node.resource.id)).toEqual(['company'])
+    expect(tree[0].children.map((node) => node.resource.id)).toEqual(['group'])
+    expect(
+      tree[0].children[0].children.map((node) => node.resource.id),
+    ).toEqual(['machine'])
+  })
+
+  it('keeps tree order and distinguishes duplicate paths without exposing missing parents', () => {
+    const person = (id: string, parent: string) => ({
+      ...resource(id, parent, 'user'),
+      names: { ja: '佐藤', en: 'Sato' },
+      code: 'STAFF-' + id,
+    })
+    const options = resourceOptions([
+      person('1', 'B'),
+      resource('A', null),
+      person('2', 'A'),
+      resource('B', null),
+      person('3', 'B'),
+      person('4', 'hidden'),
     ])
+    expect(options.map((item) => item.code)).toEqual([
+      'A',
+      '2',
+      'B',
+      '1',
+      '3',
+      '4',
+    ])
+    expect(options.map((item) => item.names.ja)).toEqual([
+      'A',
+      'A › 佐藤',
+      'B',
+      'B › 佐藤 (STAFF-1)',
+      'B › 佐藤 (STAFF-3)',
+      '佐藤',
+    ])
+    expect(options[3].names.en).toBe('B › Sato (STAFF-1)')
   })
 
   it('detects direct and descendant cycles before moving a resource', () => {

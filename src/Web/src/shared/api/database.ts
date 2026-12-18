@@ -277,6 +277,7 @@ export class WorkspaceDatabase extends Dexie {
         await metadata.put({ key: 'schemaVersion', value: 10 })
       })
     this.version(11).stores({ entities: '&key,resource', metadata: '&key' })
+    this.version(12).stores({ entities: '&key,resource', metadata: '&key' })
     this.entities = this.table<StoredEntity, string>('entities')
     this.metadata = this.table<Metadata, string>('metadata')
   }
@@ -286,30 +287,12 @@ export class WorkspaceDatabase extends Dexie {
       await this.transaction('rw', this.entities, this.metadata, async () => {
         if (await this.metadata.get('initialized')) {
           const schema = (await this.metadata.get('schemaVersion'))?.value
-          if (schema === 11) return
-          if (schema !== 9 && schema !== 10)
+          if (schema === 12) return
+          if (schema !== 9 && schema !== 10 && schema !== 11)
             throw problem(503, 'indexeddb-schema-incompatible')
-          // Both schema 9 workspaces and early hierarchy drafts used coarse
-          // runtime kinds. Preserve the more precise published master type.
-          for (const resource of await this.all('resources')) {
-            const master = await this.read('masters', resource.id)
-            const type = master?.values.resourceType
-            const legacy: string = resource.kind
-            const kind = isResourceKind(type)
-              ? type
-              : legacy === 'equipment'
-                ? 'machine'
-                : legacy === 'person'
-                  ? 'user'
-                  : legacy === 'team'
-                    ? 'group'
-                    : resource.kind
-            if (kind !== resource.kind)
-              await this.put('resources', { ...resource, kind })
-            if (!master)
-              await this.put('masters', resourceMaster({ ...resource, kind }))
-          }
-          await this.metadata.put({ key: 'schemaVersion', value: 11 })
+          if (schema !== 11) await this.migrateResourceKinds()
+          await this.retireResourcePlaceholder()
+          await this.metadata.put({ key: 'schemaVersion', value: 12 })
           return
         }
         const seed = seedData()
@@ -325,7 +308,7 @@ export class WorkspaceDatabase extends Dexie {
         await this.metadata.bulkPut([
           { key: 'preferences', value: defaultPreferences },
           { key: 'session', value: true },
-          { key: 'schemaVersion', value: 11 },
+          { key: 'schemaVersion', value: 12 },
           { key: 'initialized', value: true },
         ])
       })
@@ -333,6 +316,57 @@ export class WorkspaceDatabase extends Dexie {
       if (error instanceof ApiError) throw error
       throw problem(503, 'indexeddb-initialization-failed')
     }
+  }
+  private async migrateResourceKinds() {
+    // Both schema 9 workspaces and early hierarchy drafts used coarse
+    // runtime kinds. Preserve the more precise published master type.
+    for (const resource of await this.all('resources')) {
+      const master = await this.read('masters', resource.id)
+      const type = master?.values.resourceType
+      const legacy: string = resource.kind
+      const kind = isResourceKind(type)
+        ? type
+        : legacy === 'equipment'
+          ? 'machine'
+          : legacy === 'person'
+            ? 'user'
+            : legacy === 'team'
+              ? 'group'
+              : resource.kind
+      if (kind !== resource.kind)
+        await this.put('resources', { ...resource, kind })
+      if (!master)
+        await this.put('masters', resourceMaster({ ...resource, kind }))
+    }
+  }
+  private async retireResourcePlaceholder() {
+    // Old seeds created a master for every kind. Leave edited or repurposed
+    // records alone, including any draft awaiting publication.
+    const id = 'master-resource'
+    const master = await this.read('masters', id)
+    if (
+      master?.kind !== 'resource' ||
+      master.code !== 'RESOURCE' ||
+      master.version !== 1 ||
+      master.name !== '資源' ||
+      master.deletedAt ||
+      master.status !== 'published' ||
+      master.draft ||
+      master.draftValues
+    )
+      return
+    const resource = await this.read('resources', id)
+    if (
+      resource &&
+      (resource.code !== master.code ||
+        resource.name !== master.name ||
+        resource.version !== 1)
+    )
+      return
+    const deletedAt = new Date().toISOString()
+    await this.put('masters', touch({ ...master, deletedAt }))
+    if (resource && !resource.deletedAt)
+      await this.put('resources', touch({ ...resource, deletedAt }))
   }
   async read<K extends ResourceName>(
     resource: K,

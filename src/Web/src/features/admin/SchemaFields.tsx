@@ -1,18 +1,25 @@
 import { Controller, type Control } from 'react-hook-form'
 import type { FieldDefinition } from '../../shared/api'
 import { useTranslation } from '../../shared/i18n'
-import { Field, SelectField, TextAreaField } from '../../shared/ui'
+import {
+  ComboBoxField,
+  Field,
+  SelectField,
+  TextAreaField,
+} from '../../shared/ui'
 import { fieldKey, parseTypedValue, type ValueForm } from './schema'
 export function SchemaFields({
   fields,
   control,
   disabled = false,
   controlScope = 'admin',
+  resourceParent = false,
 }: {
   fields: readonly FieldDefinition[]
   control: Control<ValueForm>
   disabled?: boolean
   controlScope?: 'admin' | 'integrations'
+  resourceParent?: boolean
 }) {
   const { t, i18n } = useTranslation('admin')
   const locale = i18n.resolvedLanguage === 'en' ? 'en' : 'ja'
@@ -79,6 +86,15 @@ export function SchemaFields({
                               option.names[locale] || option.names.ja,
                           }),
                     }))
+              if (resourceParent && definition.id === 'parentId') {
+                return (
+                  <ComboBoxField
+                    {...props}
+                    options={options}
+                    emptyLabel={t('none')}
+                  />
+                )
+              }
               return (
                 <SelectField
                   {...props}

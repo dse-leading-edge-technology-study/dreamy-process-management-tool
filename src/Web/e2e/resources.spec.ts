@@ -68,8 +68,11 @@ for (const width of [1024, 1280, 1440]) {
         : ['未設定', '会社', '部署', name, '人', '機械'],
     )
     await expect(
-      dialog.getByLabel(en ? 'Parent' : '所属', { exact: true }),
-    ).toHaveValue('resource-1')
+      dialog.getByRole('combobox', {
+        name: en ? 'Parent' : '所属',
+        exact: true,
+      }),
+    ).toHaveValue(en ? 'Team 1' : '作業班 1')
     await page.keyboard.press('Escape')
     await expect(dialog).toBeHidden()
   })
@@ -139,4 +142,93 @@ test('removing a resource requires confirmation and allows restoration', async (
   await expect(resource).toHaveCount(0)
   await page.getByRole('button', { name: '復元', exact: true }).click()
   await expect(resource).toBeVisible()
+})
+
+test('resource pickers keep tree order, identify namesakes and retain filtered assignments', async ({
+  page,
+}) => {
+  test.slow()
+  await page.setViewportSize({ width: 1024, height: 768 })
+  await page.goto('/resources')
+  await expect(
+    page.getByRole('button', { name: '作業班 1', exact: true }),
+  ).toBeVisible()
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        const open = indexedDB.open('process-workspace-v1')
+        open.onerror = () => reject(open.error)
+        open.onsuccess = () => {
+          const db = open.result
+          const tx = db.transaction('entities', 'readwrite')
+          const store = tx.objectStore('entities')
+          for (const kind of ['masters', 'resources']) {
+            const read = store.get(kind + ':resource-1')
+            read.onsuccess = () => {
+              // Reverse the ID order of the children relative to their parents.
+              for (const [id, name, parentId] of [
+                ['tree-c', '検査部', null],
+                ['tree-d', '製造部', null],
+                ['tree-b', '担当班', 'tree-c'],
+                ['tree-a', '担当班', 'tree-d'],
+              ]) {
+                const entity = {
+                  ...read.result.entity,
+                  id,
+                  code: id,
+                  name,
+                  names: { ja: name, en: name },
+                }
+                if (kind === 'masters')
+                  entity.values = { ...entity.values, parentId }
+                else entity.parentId = parentId
+                store.put({ key: kind + ':' + id, resource: kind, entity })
+              }
+            }
+          }
+          tx.oncomplete = () => {
+            db.close()
+            resolve()
+          }
+          tx.onerror = () => reject(tx.error)
+        }
+      }),
+  )
+  const paths = ['検査部 › 担当班', '製造部 › 担当班']
+  await page.reload()
+  await page.getByRole('button', { name: '資源を追加', exact: true }).click()
+  const parent = page.getByRole('combobox', { name: '所属', exact: true })
+  await parent.fill('担当班')
+  await expect(page.getByRole('option')).toHaveText(paths)
+  await parent.press('ArrowDown')
+  await parent.press('Enter')
+  await expect(parent).toHaveValue(paths[0])
+  await parent.fill('見つからない')
+  await parent.press('Tab')
+  await expect(parent).toHaveValue(paths[0])
+
+  await page.goto('/projects/project-1/processes/new')
+  const search = page.getByRole('searchbox', { name: '資源名・所属で絞り込み' })
+  await search.fill('担当班')
+  const assignments = page.getByRole('group', { name: '資源割当' })
+  await expect(
+    assignments.locator('label:has(input[type=checkbox])'),
+  ).toHaveText(paths)
+  const choice = assignments.getByRole('checkbox', { name: paths[1] })
+  await choice.check()
+  await search.fill('検査部')
+  await expect(choice).toHaveCount(0)
+  await search.clear()
+  await expect(choice).toBeChecked()
+
+  await page.goto('/capacity')
+  const filter = page.getByRole('combobox', { name: '資源', exact: true })
+  await filter.fill('担当班')
+  await expect(page.getByRole('option')).toHaveText(paths)
+  await page.getByRole('option', { name: paths[1] }).click()
+  await expect(page).toHaveURL(/selected=tree-a/)
+  await expect(filter).toHaveValue(paths[1])
+  await filter.fill('すべて')
+  await page.getByRole('option', { name: 'すべての資源' }).click()
+  await expect(page).toHaveURL(/\/capacity$/)
 })

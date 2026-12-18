@@ -34,6 +34,7 @@ import {
   ResourceRelationsEditor,
 } from './MasterRelations'
 import { ConfiguredExceptionsEditor } from './ConfiguredExceptions'
+import { resourceOptions } from '../../shared/lib/resourceHierarchy'
 import { useMasterReferences } from './useMasterReferences'
 import { SchemaFields } from './SchemaFields'
 import { useDisplayPreferences } from '../../shared/hooks'
@@ -211,18 +212,13 @@ export function MasterEditor({
         ? {
             ...field,
             type: 'select' as const,
-            options: [
-              ...references.masters
-                .filter(
-                  (resource) =>
-                    !forbiddenResourceIds.has(resource.id) &&
-                    eligibleResourceParentIds.has(resource.id),
-                )
-                .map((resource) => ({
-                  code: resource.id,
-                  names: resource.names,
-                })),
-            ],
+            options: resourceOptions(
+              references.masters.filter(
+                (resource) =>
+                  !forbiddenResourceIds.has(resource.id) &&
+                  eligibleResourceParentIds.has(resource.id),
+              ),
+            ),
             defaultValue: null,
           }
         : field
@@ -739,6 +735,7 @@ export function MasterEditor({
               )}
               <SchemaFields
                 fields={visibleFields}
+                resourceParent={definition.kind === 'resource'}
                 control={form.control}
                 disabled={busy}
               />

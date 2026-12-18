@@ -216,8 +216,10 @@ describe('CapacityPage', () => {
             name: /設計.*2026-11-26.*2026-11-28.*70%/,
           }),
         ).toBeVisible()
-        await user.click(screen.getByRole('button', { name: /すべての資源/ }))
-        await user.click(await screen.findByRole('option', { name: '設計班' }))
+        await user.type(screen.getByRole('combobox', { name: '資源' }), '班')
+        await user.click(
+          await screen.findByRole('option', { name: '設計 › 設計班' }),
+        )
         expect(
           screen.getByRole('button', { name: /設計班.*150%/ }),
         ).toBeVisible()
