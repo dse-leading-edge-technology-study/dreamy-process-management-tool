@@ -68,7 +68,10 @@ for (const width of [1024, 1280, 1440]) {
         : ['未設定', '会社', '部署', name, '人', '機械'],
     )
     await expect(
-      dialog.getByLabel(en ? 'Parent' : '所属', { exact: true }),
+      dialog.getByRole('combobox', {
+        name: en ? 'Parent' : '所属',
+        exact: true,
+      }),
     ).toHaveValue(en ? 'Team 1' : '作業班 1')
     await page.keyboard.press('Escape')
     await expect(dialog).toBeHidden()
