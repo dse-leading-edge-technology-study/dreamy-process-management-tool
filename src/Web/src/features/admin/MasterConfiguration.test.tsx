@@ -104,6 +104,7 @@ function setup(
       })
     return {
       id: 'trial1',
+      values: master.draftValues ?? master.values,
       errors: trialInvalid ? { field: ['Fix this value'] } : {},
       results: {},
     }
@@ -206,6 +207,33 @@ it.each([
     expect(api.update).not.toHaveBeenCalled()
   },
 )
+it.each([null, 0, 8])(
+  'explains missing capacity without blocking a resource trial (draft %s)',
+  async (capacity) => {
+    await i18n.changeLanguage('en')
+    setup(
+      'resource',
+      {},
+      { values: { capacity: 4 }, draftValues: { capacity } },
+    )
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'Trial' }))
+    const trial = within(screen.getByRole('dialog', { name: 'Trial' }))
+    await user.click(trial.getByRole('button', { name: 'Run trial' }))
+    const result = await trial.findByRole('status')
+    if (capacity === null) {
+      expect(result).toHaveTextContent('Capacity is not set')
+      expect(result).toHaveTextContent('Close the trial')
+    } else {
+      expect(result).not.toHaveTextContent('Capacity is not set')
+    }
+    await user.keyboard('{Escape}')
+    expect(
+      screen.getByRole('button', { name: 'Request publication' }),
+    ).toBeEnabled()
+  },
+)
+
 it('limits resource parent options to shared and same-project resources', async () => {
   await i18n.changeLanguage('en')
   const runtimeResource = (id: string, projectId: string | null): Resource => ({

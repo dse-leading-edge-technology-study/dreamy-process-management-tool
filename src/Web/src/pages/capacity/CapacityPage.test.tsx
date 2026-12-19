@@ -24,11 +24,27 @@ vi.mock('chart.js/auto', () => ({
 registerNamespace(messages.namespace, messages)
 describe('CapacityPage', () => {
   it.each([
-    { demand: 4, status: '能力なし', englishStatus: 'No capacity' },
-    { demand: null, status: '未設定', englishStatus: 'Not configured' },
+    {
+      demand: 4,
+      capacity: 0,
+      status: '能力なし',
+      englishStatus: 'No capacity',
+    },
+    {
+      demand: null,
+      capacity: 0,
+      status: '未設定',
+      englishStatus: 'Not configured',
+    },
+    {
+      demand: 1.77,
+      capacity: null,
+      status: '未設定',
+      englishStatus: 'Not configured',
+    },
   ])(
-    'loads authorized demand $demand without manufacturing known values, expands contribution and recalculates through API',
-    async ({ demand, status, englishStatus }) => {
+    'loads demand $demand with capacity $capacity without manufacturing known values, expands contribution and recalculates through API',
+    async ({ demand, capacity, status, englishStatus }) => {
       const getCapacity = vi.fn().mockResolvedValue({
         calculatedAt: '2026-11-26T00:00:00Z',
         policy: {
@@ -40,9 +56,9 @@ describe('CapacityPage', () => {
           {
             resourceId: 'r1',
             date: '2026-11-26',
-            capacity: 0,
+            capacity,
             demand,
-            remaining: demand === null ? null : -demand,
+            remaining: demand === null || capacity === null ? null : -demand,
             unit: 'h',
             processIds: ['p1'],
           },
@@ -157,6 +173,17 @@ describe('CapacityPage', () => {
       expect(screen.getByLabelText(/設計.*データなし/)).toBeVisible()
       expect(screen.queryByText(/Infinity/)).not.toBeInTheDocument()
       fireEvent.click(cell)
+      if (capacity === null) {
+        expect(screen.getByText(/資源の管理者に設定を依頼/)).toBeVisible()
+        expect(
+          within(screen.getByRole('dialog')).getByText('需要工数')
+            .nextElementSibling,
+        ).toHaveTextContent('1.77')
+      } else {
+        expect(
+          screen.queryByText(/資源の管理者に設定を依頼/),
+        ).not.toBeInTheDocument()
+      }
       if (demand === null) {
         expect(
           within(screen.getByRole('dialog')).getByText('需要工数')
@@ -184,7 +211,7 @@ describe('CapacityPage', () => {
       await act(async () => {
         await i18n.changeLanguage('ja')
       })
-      if (demand !== null) {
+      if (demand !== null && capacity !== null) {
         const user = userEvent.setup()
         const branch = screen.getByRole('button', { name: '設計' })
         expect(branch).toHaveAttribute('aria-expanded', 'false')

@@ -32,6 +32,8 @@ export const ja = {
       'この段には資源が残っています。資源の種別を変更するか削除してから、段を外してください。',
     blocked: '子資源または割当が残っています。先に移動または解除してください。',
     trial: '資源の設定を検証します。エラーがなければ利用開始を申請できます。',
+    capacityUnset:
+      '有効工数が未設定です。この資源に直接作業を割り当てると負荷率を計算できません。試算を閉じ、資源の設定値で「有効工数」を入力してください。',
     invalid: '資源の種類、所属、利用範囲、単位と有効工数を確認してください。',
     invalidParent: '親資源を復元してからやり直してください。',
     delete:
@@ -365,6 +367,8 @@ export const en = {
     inUse:
       'Change the type of the resources on this level or delete them before removing the level.',
     blocked: 'Move child resources or remove assignments first.',
+    capacityUnset:
+      'Capacity is not set. The load ratio cannot be calculated for work assigned directly to this resource. Close the trial and enter Capacity in the resource settings.',
     trial: 'Validate the resource settings before requesting publication.',
     invalid: 'Check the resource type, parent, access, unit and capacity.',
     invalidParent: 'Restore the parent resource first.',

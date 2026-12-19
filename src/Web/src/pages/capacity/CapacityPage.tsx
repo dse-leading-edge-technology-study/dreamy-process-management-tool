@@ -366,6 +366,7 @@ export default function CapacityPage() {
     capacityStatus(row.capacity, row.demand, query.data?.policy)
   const ratioLabel = (ratio: number | null) =>
     ratio === null ? '—' : `${number(ratio)}%`
+  const canManageResources = session.data?.user?.roles.includes('admin')
   const selected = contribution?.row
   const selectedStatus = selected && statusOf(selected)
   const remaining =
@@ -378,7 +379,7 @@ export default function CapacityPage() {
       <ListPageHeader
         title={t('title')}
         primaryAction={
-          session.data?.user?.roles.includes('admin') && (
+          canManageResources && (
             <Button onClick={() => navigate('/resources')}>
               {t('settings')}
             </Button>
@@ -754,6 +755,11 @@ export default function CapacityPage() {
               </div>
             ))}
           </dl>
+        )}
+        {selected?.capacity === null && (
+          <p>
+            {t(canManageResources ? 'capacityUnsetAdmin' : 'capacityUnset')}
+          </p>
         )}
         {selected?.processIds.length ? (
           processes.isError ? (

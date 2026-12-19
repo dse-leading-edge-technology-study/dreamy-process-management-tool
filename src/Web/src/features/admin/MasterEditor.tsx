@@ -979,7 +979,13 @@ export function MasterEditor({
               />
             )}
             {Object.keys(trial.errors).length === 0 && (
-              <p role="status">{t('noErrors')}</p>
+              <div role="status">
+                <p>{t('noErrors')}</p>
+                {definition.kind === 'resource' &&
+                  trial.values.capacity == null && (
+                    <p>{t('hierarchy.capacityUnset')}</p>
+                  )}
+              </div>
             )}
           </>
         )}
