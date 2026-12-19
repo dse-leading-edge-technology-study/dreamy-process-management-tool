@@ -107,13 +107,16 @@
   grid-template-columns: minmax(280px, 0.85fr) minmax(360px, 1.4fr);
 }
 .vertical {
-  grid-template-rows: minmax(220px, 1fr) minmax(260px, 1fr);
+  grid-template-rows: repeat(2, minmax(0, 1fr));
 }
 .list,
 .gantt {
   grid-template-columns: minmax(0, 1fr);
 }
 .pane {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
   min-width: 0;
   overflow: auto;
   border: 1px solid var(--color-border, var(--border));
@@ -123,23 +126,14 @@
 .hidden {
   display: none;
 }
-/* A single list stretches its table to the pane bottom and keeps the footer below it. */
-.fillPane {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-}
-.fillPane > div {
+.pane > div {
   align-self: stretch;
 }
-.fillPane > div:has(> table) {
+/* Stretch only a single table, leaving grouped tables at their natural heights. */
+.pane > div:has(> table) {
   flex: 1 1 0;
   min-height: 0;
   max-height: none;
-}
-.aligned > .pane {
-  display: flex;
-  flex-direction: column;
 }
 .horizontal.aligned {
   grid-template-columns: var(
@@ -387,7 +381,7 @@
 @media (max-width: 760px) {
   .horizontal {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto auto;
+    grid-template-rows: repeat(2, minmax(0, 1fr));
   }
   .form,
   .condition {
