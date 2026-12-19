@@ -14,7 +14,10 @@ async function decide(
     })
     .getByRole('button', { name: action, exact: true })
     .click()
-  await expect(proposal.getByText(reason, { exact: true })).toBeVisible()
+  // The confirmation dialog also echoes the reason before the write finishes.
+  await expect(
+    proposal.getByRole('definition').filter({ hasText: reason }),
+  ).toHaveText(reason)
 }
 
 test('generation links to its approval after reload and clears the notice when approved', async ({
