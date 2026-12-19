@@ -92,6 +92,10 @@ test('a new department can be approved and assigned to a process', async ({
   const trial = page.getByRole('dialog', { name: '試算' })
   await trial.getByRole('button', { name: '試算を実行' }).click()
   await expect(trial.getByText('エラーなし')).toBeVisible()
+  await expect(trial.getByRole('status')).toContainText('有効工数が未設定')
+  await expect(trial.getByRole('status')).toContainText(
+    '負荷率を計算できません',
+  )
   await trial.locator('footer').getByRole('button', { name: '閉じる' }).click()
   await expect(trial).toBeHidden()
   await editor.getByRole('button', { name: '利用開始を申請' }).click()

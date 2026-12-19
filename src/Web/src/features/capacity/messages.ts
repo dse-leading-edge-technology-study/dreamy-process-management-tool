@@ -29,6 +29,10 @@ export const ja = {
   unit: '単位',
   'no-capacity': '能力なし',
   unknown: '未設定',
+  capacityUnsetAdmin:
+    '集計対象に有効工数が未設定の資源があるため、負荷率を計算できません。「資源・休日設定」で対象の資源を選び、「編集」から有効工数を設定してください。',
+  capacityUnset:
+    '集計対象に有効工数が未設定の資源があるため、負荷率を計算できません。資源の管理者に設定を依頼してください。',
   noData: 'データなし',
   legend: '負荷の凡例',
   cellValue: 'マスの数値は負荷率（%）',
@@ -81,6 +85,10 @@ export const en = {
   unit: 'Unit',
   'no-capacity': 'No capacity',
   unknown: 'Not configured',
+  capacityUnsetAdmin:
+    'The load ratio is unavailable because a resource in this total has no effective capacity set. Open Resources & holidays, select the resource and choose Edit to set Capacity.',
+  capacityUnset:
+    'The load ratio is unavailable because a resource in this total has no effective capacity set. Ask your resource administrator to set it.',
   noData: 'No data',
   legend: 'Load legend',
   cellValue: 'Cell values are load ratios (%)',
