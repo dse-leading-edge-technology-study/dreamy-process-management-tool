@@ -24,6 +24,7 @@ type CapturedChart = {
     }[]
   }
   options: {
+    onClick: (event: unknown, elements: { index: number }[]) => void
     plugins: {
       tooltip: {
         callbacks: {
@@ -255,9 +256,11 @@ it('shows a separate 100% threshold series', () => {
   expect(screen.getByText(/— 100%/)).toBeVisible()
 })
 
-it('shows the full clipped range and a separate threshold for multiple weeks', () => {
+it('keeps consecutive 200% periods straight and identifies the selected week', () => {
+  const onSelect = vi.fn()
   render(
     <CapacityChart
+      onSelect={onSelect}
       rows={['2026-11-23', '2026-11-30'].map((date) => ({
         resourceId: 'r',
         date,
@@ -276,6 +279,14 @@ it('shows the full clipped range and a separate threshold for multiple weeks', (
       noCapacityLabel="能力なし"
       formatDate={(date) => date}
     />,
+  )
+  const { data, options } = lastChart()
+  expect(data.datasets[0]).toMatchObject({ tension: 0, data: [200, 200] })
+  options.onClick(null, [])
+  expect(onSelect).not.toHaveBeenCalled()
+  options.onClick(null, [{ index: 1 }])
+  expect(onSelect).toHaveBeenCalledWith(
+    expect.objectContaining({ resourceId: 'r', date: '2026-11-30' }),
   )
   expect(screen.getByText('2026-11-25 – 2026-12-02 · — 100%')).toBeVisible()
   expect(
