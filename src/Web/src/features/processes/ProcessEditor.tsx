@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Controller, useForm, useWatch } from 'react-hook-form'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
@@ -137,13 +137,14 @@ export function ProcessEditor({
   const [confirmCancel, setConfirmCancel] = useState(false)
   const [scheduleProcess, setScheduleProcess] = useState<Process>()
   const [reloadError, setReloadError] = useState<unknown>()
+  const formRef = useRef<HTMLFormElement>(null)
   const {
     control,
     handleSubmit,
     reset,
     setValue,
     setError,
-    formState: { isDirty, errors },
+    formState: { isDirty, errors, submitCount },
   } = useForm<EditForm>({ defaultValues: defaults(process) })
   useEffect(() => {
     if (!sourceWbs.data || process || isDirty) return
@@ -334,6 +335,62 @@ export function ProcessEditor({
     queryFn: ({ signal }) => api.get('processes', base!.id, signal),
   })
   const [invalidDates, setInvalidDates] = useState<string[]>([])
+  // Wait for validation (including dynamic attributes) to render. Revalidating
+  // while the user types must not move focus to the next error.
+  useEffect(() => {
+    if (!submitCount) return
+    const invalid = formRef.current?.querySelector<HTMLElement>(
+      'input[aria-invalid="true"]:enabled, [data-invalid] button:enabled',
+    )
+    invalid?.focus({ preventScroll: true })
+    invalid?.scrollIntoView?.({ block: 'center' })
+  }, [submitCount])
+  const dateFields = (metadata.data?.fields ?? []).filter(
+    (
+      definition,
+    ): definition is typeof definition & {
+      id: 'dueDate' | 'actualStartDate' | 'actualEndDate'
+    } =>
+      ['dueDate', 'actualStartDate', 'actualEndDate'].includes(definition.id) &&
+      definition.active !== false,
+  )
+  const firstError = () => {
+    if (!submitCount) return
+    const message = (key: string, label: string, error?: string) => {
+      const reason =
+        error ||
+        (invalidDates.includes(key)
+          ? t('common:dateInvalid', { format: display.dateFormat })
+          : undefined)
+      return reason && t('invalidField', { label, reason })
+    }
+    for (const key of ['name', 'typeCode', 'startDate', 'endDate'] as const) {
+      const issue = message(
+        key,
+        t(key === 'typeCode' ? 'type' : key),
+        errors[key]?.message,
+      )
+      if (issue) return issue
+    }
+    for (const { id, names } of dateFields) {
+      const issue = message(id, names[locale] || names.ja, errors[id]?.message)
+      if (issue) return issue
+    }
+    for (const key of ['progress', 'effort'] as const) {
+      const issue = message(key, t(key), errors[key]?.message)
+      if (issue) return issue
+    }
+    for (const { id, names } of attributes) {
+      const error = errors.attributes?.[id]?.message
+      const issue = message(
+        `attributes.${id}`,
+        names[locale] || names.ja,
+        typeof error === 'string' ? error : undefined,
+      )
+      if (issue) return issue
+    }
+  }
+  const feedback = firstError()
   const trackInvalid = (name: string) => (invalid: boolean) =>
     setInvalidDates((current) =>
       current.includes(name) === invalid
@@ -434,6 +491,11 @@ export function ProcessEditor({
       onClose={mutation.isPending ? () => {} : onClose}
       footer={
         <>
+          {feedback && (
+            <span role="alert" className={styles.validationSummary}>
+              {feedback}
+            </span>
+          )}
           <Button
             onClick={cancel}
             disabled={mutation.isPending}
@@ -458,7 +520,12 @@ export function ProcessEditor({
       {metadata.isPending ? (
         <p role="status">{t('loading')}</p>
       ) : (
-        <form onSubmit={submit} className={styles.form} noValidate>
+        <form
+          ref={formRef}
+          onSubmit={submit}
+          className={styles.form}
+          noValidate
+        >
           {field('name', { required: true })}
           {field('code')}
           <Controller
@@ -503,51 +570,40 @@ export function ProcessEditor({
           />
           {field('startDate', { type: 'date', disabled: !scheduleAllowed })}
           {field('endDate', { type: 'date', disabled: !scheduleAllowed })}
-          {(metadata.data?.fields ?? [])
-            .filter(
-              (
-                definition,
-              ): definition is typeof definition & {
-                id: 'dueDate' | 'actualStartDate' | 'actualEndDate'
-              } =>
-                ['dueDate', 'actualStartDate', 'actualEndDate'].includes(
-                  definition.id,
-                ) && definition.active !== false,
-            )
-            .map((definition) => (
-              <Controller
-                key={definition.id}
-                name={definition.id}
-                control={control}
-                rules={{
-                  validate: (value, form) =>
-                    (validateDefinition(value || null, definition) &&
-                      (definition.id !== 'actualEndDate' ||
-                        !form.actualStartDate ||
-                        !value ||
-                        validateDates(form.actualStartDate, value))) ||
-                    t('invalidDate'),
-                }}
-                render={({ field, fieldState }) => (
-                  <Field
-                    label={definition.names[locale] || definition.names.ja}
-                    type="date"
-                    value={field.value}
-                    onChange={field.onChange}
-                    onInvalidChange={trackInvalid(definition.id)}
-                    required={definition.required}
-                    disabled={
-                      !definition.editable ||
-                      fieldDisabled(definition.id) ||
-                      (definition.id !== 'dueDate' &&
-                        Boolean(base) &&
-                        !scheduleAllowed)
-                    }
-                    error={fieldState.error?.message}
-                  />
-                )}
-              />
-            ))}
+          {dateFields.map((definition) => (
+            <Controller
+              key={definition.id}
+              name={definition.id}
+              control={control}
+              rules={{
+                validate: (value, form) =>
+                  (validateDefinition(value || null, definition) &&
+                    (definition.id !== 'actualEndDate' ||
+                      !form.actualStartDate ||
+                      !value ||
+                      validateDates(form.actualStartDate, value))) ||
+                  t('invalidDate'),
+              }}
+              render={({ field, fieldState }) => (
+                <Field
+                  label={definition.names[locale] || definition.names.ja}
+                  type="date"
+                  value={field.value}
+                  onChange={field.onChange}
+                  onInvalidChange={trackInvalid(definition.id)}
+                  required={definition.required}
+                  disabled={
+                    !definition.editable ||
+                    fieldDisabled(definition.id) ||
+                    (definition.id !== 'dueDate' &&
+                      Boolean(base) &&
+                      !scheduleAllowed)
+                  }
+                  error={fieldState.error?.message}
+                />
+              )}
+            />
+          ))}
           {field('progress', { type: 'number' })}
           {base?.aggregated && (
             <p className={styles.aggregatedHint}>

@@ -216,6 +216,14 @@
 .wide {
   grid-column: 1 / -1;
 }
+.validationSummary {
+  flex: 1;
+  align-self: center;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--danger);
+  font-size: var(--font-sm);
+}
 .resourceAssignments {
   min-width: 0;
 }

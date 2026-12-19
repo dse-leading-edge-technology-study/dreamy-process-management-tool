@@ -22,6 +22,8 @@ export const ja = {
   cancel: '取消',
   reason: '適用理由',
   candidates: '生成候補',
+  missingProcessType:
+    '工程種別が未設定の候補があります。生成後に編集する際は、工程種別を選択してください。',
   operation: '差分',
   add: '追加',
   change: '変更',
@@ -113,6 +115,8 @@ export const en = {
   cancel: 'Cancel',
   reason: 'Application reason',
   candidates: 'Generation candidates',
+  missingProcessType:
+    'Some candidates have no process type. Select a type when editing them after generation.',
   operation: 'Difference',
   add: 'Add',
   change: 'Change',
