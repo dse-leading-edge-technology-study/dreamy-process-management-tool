@@ -733,7 +733,20 @@ export interface Session {
   user: User | null
 }
 export type { Terminology }
+export type MyViewPanel = 'processes' | 'warnings' | 'load' | 'contributors'
+export interface MyView {
+  id: string
+  name: string
+  panels: MyViewPanel[]
+  columns: 1 | 2
+  projectId: string
+  startDate: DateOnly
+  endDate: DateOnly
+  resourceId: string
+}
+
 export interface Preferences {
+  myViews?: { activeId: string; items: MyView[] }
   version: number
   locale: Locale
   theme: 'light' | 'dark' | 'system'
