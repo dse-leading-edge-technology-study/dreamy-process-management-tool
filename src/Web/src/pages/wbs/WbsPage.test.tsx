@@ -87,6 +87,75 @@ describe('WbsPage', () => {
       expect(button).toHaveAccessibleDescription()
     }
   })
+  it('compares a completed process with its manual task and opens the same task without changing it', async () => {
+    const api = createStubApi({
+      databaseName: `wbs-related-${crypto.randomUUID()}`,
+    })
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    try {
+      const task = await api.get('wbs', 'wbs-1-3')
+      const process = await api.get('processes', task.processIds[0])
+      await api.update('processes', process.id, {
+        version: process.version,
+        code: 'QA-01',
+        progress: 100,
+        status: 'completed',
+      })
+      const original = await api.get('wbs', task.id)
+      expect(original).toMatchObject({
+        progress: 0,
+        status: 'open',
+        progressPolicy: 'manual',
+      })
+      render(
+        <MemoryRouter initialEntries={['/projects/project-1/wbs']}>
+          <QueryClientProvider client={client}>
+            <ApiProvider api={api}>
+              <Routes>
+                <Route path="/projects/:id/wbs" element={<WbsPage />} />
+              </Routes>
+            </ApiProvider>
+          </QueryClientProvider>
+        </MemoryRouter>,
+      )
+      const checkbox = await screen.findByRole('checkbox', {
+        name: '3 組立を選択',
+      })
+      expect(within(checkbox.closest('tr')!).getByText('手動')).toBeVisible()
+      fireEvent.click(checkbox)
+      fireEvent.click(screen.getByRole('button', { name: '関連工程' }))
+      const related = within(
+        await screen.findByRole('dialog', { name: '関連工程' }),
+      )
+      expect(
+        related.getByRole('columnheader', { name: '工程番号' }),
+      ).toBeVisible()
+      expect(
+        related.getByRole('columnheader', { name: '工程名' }),
+      ).toBeVisible()
+      expect(related.getByText('未着手')).toBeVisible()
+      expect(related.getByText(/進捗は手動/)).toBeVisible()
+      const processRow = within(
+        (await related.findByRole('button', { name: 'QA-01' })).closest('tr')!,
+      )
+      expect(processRow.getByText('組立')).toBeVisible()
+      expect(processRow.getByText('完了')).toBeVisible()
+      expect(processRow.getByText('100.0%')).toBeVisible()
+      fireEvent.click(related.getByRole('button', { name: 'タスクを編集' }))
+      const editor = within(
+        await screen.findByRole('dialog', { name: 'タスクを編集' }),
+      )
+      expect(editor.getByRole('textbox', { name: /タスク名/ })).toHaveValue(
+        task.name,
+      )
+      expect(await api.get('wbs', task.id)).toEqual(original)
+    } finally {
+      client.clear()
+      await api.dispose()
+    }
+  })
   it('shows predecessor task codes and deliverables in the WBS table', async () => {
     const api = createStubApi({
       databaseName: `wbs-columns-${crypto.randomUUID()}`,
@@ -123,6 +192,7 @@ describe('WbsPage', () => {
       deliverables: ['Design document', 'Test report'],
     })
     const code = (await api.get('wbs', predecessor.id)).code
+    expect(code).toBe('6')
     try {
       render(
         <MemoryRouter initialEntries={['/projects/project-1/wbs']}>
@@ -141,6 +211,17 @@ describe('WbsPage', () => {
       const deliverables = screen.getByText('Design document, Test report')
       const cell = deliverables.closest('td') ?? deliverables
       expect(cell.previousElementSibling).toHaveTextContent(code)
+      const predecessorRow = screen
+        .getByText('先行', { selector: 'td' })
+        .closest('tr')!
+      expect(
+        within(predecessorRow).getByRole('button', { name: code }),
+      ).toBeVisible()
+      fireEvent.click(screen.getByRole('button', { name: '階層・採番を確認' }))
+      const dialog = within(
+        await screen.findByRole('dialog', { name: '階層・採番を確認' }),
+      )
+      expect(dialog.getByRole('row', { name: /6.*先行/ })).toBeVisible()
     } finally {
       client.clear()
       await api.dispose()
