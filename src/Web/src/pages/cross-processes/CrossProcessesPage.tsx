@@ -293,6 +293,7 @@ export default function CrossProcessesPage() {
             <SelectField
               native
               label={t('status')}
+              className={styles.statusFilter}
               value={status}
               onChange={setStatus}
               options={[
@@ -305,6 +306,7 @@ export default function CrossProcessesPage() {
             <Field
               key={`from-${filterRevision}`}
               label={t('from')}
+              className={styles.dateStartFilter}
               type="date"
               value={from}
               onChange={setFrom}
