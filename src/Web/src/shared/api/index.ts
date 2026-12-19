@@ -20,6 +20,8 @@ export {
   usePreferenceSaveQueue,
   type PreferenceSaveRequest,
   savePreferencesInQueue,
+  useProcessIcons,
+  useSaveProcessIcons,
   useTerminology,
   useTerminologySync,
   useSaveTerminology,

@@ -1,8 +1,10 @@
+import { ProcessIcon } from '../../features/processes/ProcessIcon'
 import { useCallback, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   useApi,
+  useProcessIcons,
   useCollection,
   useSession,
   invalidateFresh,
@@ -57,6 +59,7 @@ export default function AlertsPage() {
   )
   const [selected, setSelected] = useState<Alert | null>(null)
   const [status, setStatus] = useState<Alert['status']>('acknowledged')
+  const icons = useProcessIcons()
   const api = useApi(),
     queryClient = useQueryClient()
   const display = useDisplayPreferences()
@@ -209,7 +212,7 @@ export default function AlertsPage() {
           applyParams(draft)
         }}
         onRefresh={() => {
-          void alerts.refetch()
+          void refresh()
         }}
         actions={
           session.data?.user?.roles.includes('admin') && (
@@ -430,6 +433,15 @@ export default function AlertsPage() {
               key: 'process',
               label: t('related'),
               kind: 'name',
+              prefix: (alert) => {
+                const process =
+                  alert.processId && processById.get(alert.processId)
+                return (
+                  process && (
+                    <ProcessIcon process={process} catalog={icons.data} />
+                  )
+                )
+              },
               render: (alert) => {
                 if (!alert.processId) return '—'
                 const process = processById.get(alert.processId)

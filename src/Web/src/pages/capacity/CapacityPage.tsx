@@ -1,3 +1,4 @@
+import { ProcessIcon } from '../../features/processes/ProcessIcon'
 import {
   useEffect,
   useId,
@@ -12,6 +13,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   useApi,
+  useProcessIcons,
   useCollectionPages,
   useSession,
   invalidateFresh,
@@ -175,6 +177,7 @@ export default function CapacityPage() {
   const resources = useCollectionPages('resources')
   const [refreshing, setRefreshing] = useState(false)
   const refreshInProgress = useRef(false)
+  const icons = useProcessIcons(!!contribution)
   const processIds = contribution?.row.processIds ?? []
   const processes = useQuery({
     queryKey: ['workspace', 'capacity', 'contributing-processes', processIds],
@@ -790,7 +793,15 @@ export default function CapacityPage() {
                   },
                 },
                 { key: 'code', label: t('code') },
-                { key: 'name', label: t('name'), render: localeName },
+                {
+                  key: 'name',
+                  label: t('name'),
+                  kind: 'name',
+                  prefix: (process) => (
+                    <ProcessIcon process={process} catalog={icons.data} />
+                  ),
+                  render: localeName,
+                },
                 {
                   key: 'status',
                   label: t('status'),

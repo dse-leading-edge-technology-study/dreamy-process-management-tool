@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
   type ComponentPropsWithRef,
+  type ReactNode,
   type Ref,
 } from 'react'
 import { useTranslation } from '../i18n'
@@ -200,7 +201,12 @@ export interface SelectFieldProps {
   label: string
   value: string
   onChange: (value: string) => void
-  options: readonly { value: string; label: string; disabled?: boolean }[]
+  options: readonly {
+    value: string
+    label: string
+    disabled?: boolean
+    icon?: ReactNode
+  }[]
   name?: string
   error?: string
   required?: boolean
@@ -305,6 +311,7 @@ export function SelectField({
               textValue={option.label}
               className={styles.option}
             >
+              {option.icon}
               {option.label}
             </ListBoxItem>
           ))}

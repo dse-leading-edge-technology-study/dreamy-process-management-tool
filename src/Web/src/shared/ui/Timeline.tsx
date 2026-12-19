@@ -60,6 +60,7 @@ export interface TimelineRow {
   id: string
   label: string
   barLabel?: string
+  labelIcon?: ReactNode
   labelValues?: Record<string, string>
   start: DateOnly | null
   end: DateOnly | null
@@ -1029,6 +1030,15 @@ export function Timeline({
                 ? Math.min(width, position(addDays(preview.end, 1)))
                 : 0
               const selected = selectedIds.includes(row.id)
+              const actionLabel =
+                onRowClick && !(labelColumns && row.labelValues) ? (
+                  <button
+                    onClick={(event) => onRowClick(row, event)}
+                    title={row.label}
+                  >
+                    {row.label}
+                  </button>
+                ) : null
               return (
                 <div
                   key={row.id}
@@ -1099,8 +1109,14 @@ export function Timeline({
                             {labelColumns.map((column) => (
                               <span
                                 key={column.id}
+                                className={
+                                  column.id === 'name' && row.labelIcon
+                                    ? styles.iconLabel
+                                    : undefined
+                                }
                                 title={row.labelValues?.[column.id]}
                               >
+                                {column.id === 'name' && row.labelIcon}
                                 {onRowClick && column.id === 'name' ? (
                                   <button
                                     onClick={(event) => onRowClick(row, event)}
@@ -1113,15 +1129,15 @@ export function Timeline({
                               </span>
                             ))}
                           </div>
-                        ) : onRowClick ? (
-                          <button
-                            onClick={(event) => onRowClick?.(row, event)}
-                            title={row.label}
-                          >
-                            {row.label}
-                          </button>
+                        ) : row.labelIcon ? (
+                          <span className={styles.iconLabel} title={row.label}>
+                            {row.labelIcon}
+                            {actionLabel ?? row.label}
+                          </span>
                         ) : (
-                          <span title={row.label}>{row.label}</span>
+                          (actionLabel ?? (
+                            <span title={row.label}>{row.label}</span>
+                          ))
                         )}
                         {preview && (
                           <span className={styles.gestureDates} role="status">

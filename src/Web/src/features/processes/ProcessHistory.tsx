@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useApi, type Process, type ProcessMetadata } from '../../shared/api'
+import { isProcessIcon, processIconNames } from '../../shared/api/processIcons'
 import { useTranslation } from '../../shared/i18n'
 import { useDisplayPreferences } from '../../shared/hooks'
 import { Button, Card, DataTable, EmptyState } from '../../shared/ui'
@@ -67,6 +68,10 @@ export function ProcessHistory({
     if (typeof data === 'boolean')
       return t(data ? 'booleanTrue' : 'booleanFalse', { ns: 'processes' })
     if (typeof data === 'string') {
+      if (field === 'iconOverride')
+        return isProcessIcon(data)
+          ? processIconNames[data][language]
+          : t('unavailableTarget')
       if (field === 'deletedAt') return display.formatDateTime(data)
       if (
         [

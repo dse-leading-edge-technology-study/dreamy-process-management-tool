@@ -36,6 +36,7 @@ import {
 import { ConfiguredExceptionsEditor } from './ConfiguredExceptions'
 import { resourceOptions } from '../../shared/lib/resourceHierarchy'
 import { useMasterReferences } from './useMasterReferences'
+import { isProcessIcon } from '../../shared/api/processIcons'
 import { SchemaFields } from './SchemaFields'
 import { useDisplayPreferences } from '../../shared/hooks'
 import {
@@ -185,6 +186,9 @@ export function MasterEditor({
     }
   }
   const fields = rawFields.map((field) => {
+    // Old persisted master schemas still describe this picker as a text field.
+    if (definition.kind === 'process-type' && field.id === 'icon')
+      return definition.fields.find((item) => item.id === 'icon') ?? field
     if (
       definition.kind === 'resource' &&
       ['resourceType', 'calendarId'].includes(field.id)
@@ -234,15 +238,16 @@ export function MasterEditor({
             ? ['exceptions']
             : []
   const visibleFields = fields.filter((field) => !hidden.includes(field.id))
+  const values = {
+    ...definition.defaults,
+    ...initial?.values,
+    ...master?.draftValues,
+    ...initialValues,
+  }
+  if (definition.kind === 'process-type' && !isProcessIcon(values.icon))
+    values.icon = 'square'
   const form = useForm<ValueForm>({
-    defaultValues: {
-      values: fieldStrings({
-        ...definition.defaults,
-        ...initial?.values,
-        ...master?.draftValues,
-        ...initialValues,
-      }),
-    },
+    defaultValues: { values: fieldStrings(values) },
   })
   const parentId = useWatch({
     control: form.control,
@@ -735,6 +740,7 @@ export function MasterEditor({
               )}
               <SchemaFields
                 fields={visibleFields}
+                processType={definition.kind === 'process-type'}
                 resourceParent={definition.kind === 'resource'}
                 control={form.control}
                 disabled={busy}

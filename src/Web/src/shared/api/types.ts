@@ -65,6 +65,7 @@ export interface Process extends NamedEntity {
     type: 'FS' | 'SS' | 'FF' | 'SF'
     lag: number
   }[]
+  iconOverride?: string | null
   typeCode?: string
   defaultBarColor?: string
   typeId?: string
@@ -475,6 +476,16 @@ export interface FieldDefinition {
   copyToProcess?: boolean
 }
 export type AttributeTarget = 'project' | 'process'
+export interface ProcessIconSettings {
+  version: number
+  allowOverrides: boolean
+  colorMode: 'type' | 'gray' | 'icon'
+  colors: Record<string, string>
+}
+export interface ProcessIconCatalog {
+  settings: ProcessIconSettings
+  processTypes: ProcessMetadata['processTypes']
+}
 export interface ProcessMetadata {
   attributes: FieldDefinition[]
   editableFields: string[]
@@ -1151,6 +1162,8 @@ export interface WorkspaceApi {
     idempotencyKey: string
   }): Promise<Change>
   savePreferences(input: Preferences): Promise<Preferences>
+  getProcessIcons(signal?: AbortSignal): Promise<ProcessIconCatalog>
+  saveProcessIcons(input: ProcessIconSettings): Promise<ProcessIconCatalog>
   getTerminology(signal?: AbortSignal): Promise<Terminology>
   saveTerminology(input: Terminology): Promise<Terminology>
   getSession(signal?: AbortSignal): Promise<Session>

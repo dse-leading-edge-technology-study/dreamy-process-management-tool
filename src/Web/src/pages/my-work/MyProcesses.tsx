@@ -1,8 +1,15 @@
+import { ProcessIcon } from '../../features/processes/ProcessIcon'
 import { processProgressText } from '../../features/processes/progressText'
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { useApi, useSave, type Process, type Project } from '../../shared/api'
+import {
+  useApi,
+  useProcessIcons,
+  useSave,
+  type Process,
+  type Project,
+} from '../../shared/api'
 import { ProcessEditor } from '../../features/processes/ProcessEditor'
 import { useProcessOptions } from '../../features/processes/queries'
 import { useTranslation } from '../../shared/i18n'
@@ -41,6 +48,7 @@ interface Props {
 }
 
 export function MyProcesses({ projects, userId, locale }: Props) {
+  const icons = useProcessIcons()
   const api = useApi()
   const mine = useProcessOptions('processes', { assigneeId: userId })
   const processes = mine.data?.items ?? []
@@ -141,6 +149,9 @@ export function MyProcesses({ projects, userId, locale }: Props) {
             key: 'name',
             label: t('processName'),
             kind: 'name',
+            prefix: (process) => (
+              <ProcessIcon process={process} catalog={icons.data} />
+            ),
             render: (process) => process.names[locale] || process.names.ja,
           },
           {
@@ -231,7 +242,10 @@ export function MyProcesses({ projects, userId, locale }: Props) {
         {selected && (
           <dl>
             <dt>{t('processName')}</dt>
-            <dd>{selected.names[locale] || selected.names.ja}</dd>
+            <dd>
+              <ProcessIcon process={selected} catalog={icons.data} />
+              {selected.names[locale] || selected.names.ja}
+            </dd>
             <dt>{t('projectName')}</dt>
             <dd>{projectName(project)}</dd>
             <dt>{t('plannedPeriod')}</dt>

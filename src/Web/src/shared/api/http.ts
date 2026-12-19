@@ -24,6 +24,7 @@ import type {
   ProjectSummary,
   Session,
   Terminology,
+  ProcessIconCatalog,
   SubmitChangeInput,
   UpdateInput,
   WbsMetadata,
@@ -489,6 +490,16 @@ export function createHttpApi(options: HttpOptions = {}): WorkspaceApi {
     savePreferences: (input) =>
       request<Preferences>(
         '/me/preferences',
+        'PUT',
+        input,
+        undefined,
+        input.version,
+      ),
+    getProcessIcons: (signal) =>
+      request<ProcessIconCatalog>('/process-icons', 'GET', undefined, signal),
+    saveProcessIcons: (input) =>
+      request<ProcessIconCatalog>(
+        '/admin/process-icons',
         'PUT',
         input,
         undefined,

@@ -1,10 +1,11 @@
+import { ProcessIcon } from './ProcessIcon'
 import { processProgressText } from './progressText'
 import { useContext, useEffect, useRef, useState } from 'react'
-import { Circle, Flag, Square } from 'lucide-react'
 import { Controller, useForm } from 'react-hook-form'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   useApi,
+  useProcessIcons,
   useCollection,
   useCollectionPages,
   invalidateFresh,
@@ -71,6 +72,7 @@ export function ProcessDetail({
   const { t, i18n } = useTranslation('processDetail')
   const locale = i18n.resolvedLanguage === 'en' ? 'en' : 'ja'
   const formats = useDisplayPreferences()
+  const icons = useProcessIcons()
   const api = useApi(),
     client = useQueryClient()
   const [editing, setEditing] = useState(
@@ -95,8 +97,9 @@ export function ProcessDetail({
     status: 'pending',
   })
   const referenceLoadFailed =
-    metadata.isError || related.isError || resources.isError
+    icons.isError || metadata.isError || related.isError || resources.isError
   const retryReferenceQueries = () => {
+    if (icons.isError) void icons.refetch()
     if (metadata.isError) void metadata.refetch()
     if (related.isError) void related.refetch()
     if (resources.isError) void resources.refetch()
@@ -186,8 +189,6 @@ export function ProcessDetail({
     fallback = t('unavailableTarget'),
   ) =>
     isPending ? t('loading') : isError ? t('referenceLoadFailed') : fallback
-  const TypeIcon =
-    type?.icon === 'flag' ? Flag : type?.icon === 'circle' ? Circle : Square
   const actions = (
     <Toolbar>
       <Button
@@ -234,6 +235,7 @@ export function ProcessDetail({
         tabIndex={-1}
       >
         <strong>
+          <ProcessIcon process={process} catalog={icons.data} />
           {process.code} {process.name}
         </strong>
         <StatusBadge
@@ -270,16 +272,15 @@ export function ProcessDetail({
       <dl className={styles.detail}>
         <dt>{t('type')}</dt>
         <dd aria-busy={metadata.isPending && Boolean(process.typeCode)}>
-          {type ? (
-            <>
-              <TypeIcon size={16} aria-hidden="true" />{' '}
-              {type.names[locale] || type.names.ja}
-            </>
-          ) : process.typeCode ? (
-            referenceFallback(metadata.isPending, metadata.isError, t('none'))
-          ) : (
-            t('none')
-          )}
+          {type
+            ? type.names[locale] || type.names.ja
+            : process.typeCode
+              ? referenceFallback(
+                  metadata.isPending,
+                  metadata.isError,
+                  t('none'),
+                )
+              : t('none')}
         </dd>
         <dt>{t('description')}</dt>
         <dd>{process.description || '—'}</dd>

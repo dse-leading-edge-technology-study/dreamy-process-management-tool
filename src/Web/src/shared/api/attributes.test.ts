@@ -58,7 +58,7 @@ describe('standard field collisions', () => {
     ],
     [
       'process',
-      'id name names description version updatedAt deletedAt projectId code parentId wbsId order status startDate endDate actualStartDate actualEndDate fixed progress effort unit resourceIds assigneeIds dependencies milestone calendarId attributes source generationKey permissions dependencyLinks typeCode defaultBarColor typeId barColor responsibleId dueDate relationships resourceAllocations plannedApportionedEffort aggregated manualProgress progressUnset keyPlans assignees resource type',
+      'id name names description version updatedAt deletedAt projectId code parentId wbsId order status startDate endDate actualStartDate actualEndDate fixed progress effort unit resourceIds assigneeIds dependencies milestone calendarId attributes source generationKey permissions dependencyLinks iconOverride typeCode defaultBarColor typeId barColor responsibleId dueDate relationships resourceAllocations plannedApportionedEffort aggregated manualProgress progressUnset keyPlans assignees resource type',
     ],
   ] as const)('rejects every standard %s field', (target, fields) => {
     for (const id of fields.split(' ')) {

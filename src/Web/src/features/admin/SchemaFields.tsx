@@ -7,18 +7,21 @@ import {
   SelectField,
   TextAreaField,
 } from '../../shared/ui'
+import { ProcessIconField } from '../processes/ProcessIcon'
 import { fieldKey, parseTypedValue, type ValueForm } from './schema'
 export function SchemaFields({
   fields,
   control,
   disabled = false,
   controlScope = 'admin',
+  processType = false,
   resourceParent = false,
 }: {
   fields: readonly FieldDefinition[]
   control: Control<ValueForm>
   disabled?: boolean
   controlScope?: 'admin' | 'integrations'
+  processType?: boolean
   resourceParent?: boolean
 }) {
   const { t, i18n } = useTranslation('admin')
@@ -66,6 +69,8 @@ export function SchemaFields({
               disabled: disabled || !definition.editable,
               error: fieldState.error?.message,
             }
+            if (processType && definition.id === 'icon')
+              return <ProcessIconField {...props} />
             if (definition.type === 'select' || definition.type === 'boolean') {
               const options =
                 definition.type === 'boolean'
