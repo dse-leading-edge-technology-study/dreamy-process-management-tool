@@ -61,7 +61,9 @@ describe('process editing dialog', () => {
     await userEvent.clear(start)
     await userEvent.type(start, '2026-02-30')
     await userEvent.click(screen.getByRole('button', { name: 'Save' }))
-    expect(await screen.findByText(/Enter a valid date/)).toBeVisible()
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /Enter a valid date/,
+    )
     expect(
       screen.queryByRole('dialog', { name: 'Change preview & request' }),
     ).toBeNull()
@@ -75,7 +77,9 @@ describe('process editing dialog', () => {
     const date = await screen.findByLabelText('Inspection date')
     await userEvent.type(date, '2026-02-30')
     await userEvent.click(screen.getByRole('button', { name: 'Save' }))
-    expect(await screen.findByText(/Enter a valid date/)).toBeVisible()
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /Enter a valid date/,
+    )
     expect(
       screen.queryByRole('dialog', { name: 'Change preview & request' }),
     ).toBeNull()
@@ -89,7 +93,35 @@ describe('process editing dialog', () => {
     await userEvent.clear(screen.getByLabelText(/Process name/))
     await userEvent.click(screen.getByRole('button', { name: 'Save' }))
     expect(await screen.findByText('Enter a value')).toBeVisible()
+    expect(screen.getByLabelText(/Process name/)).toHaveFocus()
     expect((await api.get('processes', process.id)).name).toBe(process.name)
+  })
+  it('focuses the missing process type on each submit and keeps the draft', async () => {
+    process = { ...process, typeCode: undefined }
+    setup()
+    const input = await screen.findByLabelText('Description')
+    await userEvent.type(input, 'Preserve my draft')
+    const type = screen.getByRole('button', { name: /Process type/ })
+    for (let i = 0; i < 2; i++) {
+      await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+      await waitFor(() => expect(type).toHaveFocus())
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'Process type — Enter a value',
+      )
+      expect(input).toHaveValue(process.description + 'Preserve my draft')
+      expect((await api.get('processes', process.id)).version).toBe(
+        process.version,
+      )
+    }
+    await userEvent.keyboard('{Enter}')
+    await userEvent.click((await screen.findAllByRole('option'))[0])
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(async () =>
+      expect((await api.get('processes', process.id)).description).toBe(
+        process.description + 'Preserve my draft',
+      ),
+    )
   })
   it('confirms dirty Esc and retains values when continuing', async () => {
     const onClose = setup()

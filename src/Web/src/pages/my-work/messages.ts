@@ -40,6 +40,10 @@ export const ja = {
   progressInvalid: '0〜100 の整数で入力してください',
   progressReadOnly: '進捗を更新する権限がありません',
   save: '保存',
+  saveProgressOnly: '進捗のみ保存',
+  stillOpen:
+    '進捗のみを保存すると、状態は「{{status}}」のままです。「完了」にするまで未完了一覧に残ります。',
+  reviewCompletion: '完了登録へ進む',
   cancel: '閉じる',
   saveFailed: '保存できませんでした。再読み込みして再度お試しください',
   openDetail: '工程の詳細を開く',
@@ -86,6 +90,10 @@ export const en = {
   progressInvalid: 'Enter a whole number from 0 to 100',
   progressReadOnly: 'You cannot update progress',
   save: 'Save',
+  saveProgressOnly: 'Save progress only',
+  stillOpen:
+    'Saving progress alone keeps the status “{{status}}”. The process stays on the open list until marked completed.',
+  reviewCompletion: 'Review completion',
   cancel: 'Close',
   saveFailed: 'Could not save. Reload and try again',
   openDetail: 'Open process details',

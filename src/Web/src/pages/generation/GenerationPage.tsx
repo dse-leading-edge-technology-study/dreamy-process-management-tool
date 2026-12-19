@@ -474,6 +474,9 @@ function GenerationForm({
       )}
       {preview && (
         <Card title={t('candidates')}>
+          {diffs.some(
+            (diff) => diff.after && !(diff.after as Process).typeCode,
+          ) && <p role="status">{t('missingProcessType')}</p>}
           <DataTable
             tableId="generation-1"
             rows={diffs}

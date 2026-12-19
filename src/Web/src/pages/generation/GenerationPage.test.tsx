@@ -283,6 +283,7 @@ describe('GenerationPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '試算・差分表示' }))
     await waitFor(() => expect(trialGeneration).toHaveBeenCalled())
     expect(update).not.toHaveBeenCalled()
+    expect(await screen.findByText(/工程種別が未設定/)).toBeVisible()
     fireEvent.change(screen.getByRole('textbox', { name: '受注番号' }), {
       target: { value: 'changed' },
     })

@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { useApi, useSave, type Process, type Project } from '../../shared/api'
+import { ProcessEditor } from '../../features/processes/ProcessEditor'
 import { useProcessOptions } from '../../features/processes/queries'
 import { useTranslation } from '../../shared/i18n'
 import { useDisplayPreferences } from '../../shared/hooks'
@@ -54,6 +55,7 @@ export function MyProcesses({ projects, userId, locale }: Props) {
     baseline: string
   } | null>(null)
   const [confirming, setConfirming] = useState<'close' | 'detail' | null>(null)
+  const [completing, setCompleting] = useState(false)
   const [progress, setProgress] = useState('')
   const [failed, setFailed] = useState(false)
   const today = toDateOnly(new Date(), display.timeZone)
@@ -75,15 +77,17 @@ export function MyProcesses({ projects, userId, locale }: Props) {
     enabled: Boolean(selected),
   })
   const permission = selected?.permissions
+  const fields =
+    permission?.editableFields ?? metadata.data?.editableFields ?? []
   const canEdit =
     (permission?.canEdit ?? metadata.data?.canEdit ?? false) &&
-    (
-      permission?.editableFields ??
-      metadata.data?.editableFields ??
-      []
-    ).includes('progress')
+    fields.includes('progress')
+  const atLimit = parsed === 100 && canEdit
+  const canComplete =
+    atLimit && !selected?.aggregated && fields.includes('status')
   const dirty = Boolean(snapshot) && progress !== snapshot?.baseline
   const close = () => {
+    setCompleting(false)
     setSnapshot(null)
     setConfirming(null)
     setFailed(false)
@@ -101,7 +105,7 @@ export function MyProcesses({ projects, userId, locale }: Props) {
     else goDetail()
   }
   const submit = async () => {
-    if (!snapshot || !valid || save.isPending) return
+    if (!snapshot || !canEdit || !valid || save.isPending) return
     const submitted = snapshot
     setFailed(false)
     try {
@@ -219,7 +223,7 @@ export function MyProcesses({ projects, userId, locale }: Props) {
               }
               onClick={() => void submit()}
             >
-              {t('save')}
+              {t(atLimit ? 'saveProgressOnly' : 'save')}
             </Button>
           </>
         }
@@ -254,8 +258,33 @@ export function MyProcesses({ projects, userId, locale }: Props) {
               : undefined
           }
         />
+        {atLimit && selected && (
+          <>
+            <p role="status">
+              {t('stillOpen', { status: t(`statusValues.${selected.status}`) })}
+            </p>
+            {canComplete && (
+              <Button
+                disabled={save.isPending}
+                disabledReason={tc('disabledReasons.pending')}
+                onClick={() => setCompleting(true)}
+              >
+                {t('reviewCompletion')}
+              </Button>
+            )}
+          </>
+        )}
         {failed && <p role="alert">{t('saveFailed')}</p>}
       </Dialog>
+      {completing && selected && canComplete && (
+        <ProcessEditor
+          projectId={selected.projectId}
+          process={selected}
+          completing
+          onClose={() => setCompleting(false)}
+          onSaved={close}
+        />
+      )}
       <ConfirmDialog
         title={tc('discardTitle')}
         open={confirming !== null}
