@@ -160,8 +160,8 @@ describe('CapacityPage', () => {
         screen.getByRole('img', { name: /設計 · 計画工数と有効工数/ }),
       ).toBeInTheDocument()
       expect(
-        screen.getByRole('img', { name: /設計班 · 計画工数と有効工数/ }),
-      ).toBeInTheDocument()
+        screen.queryByRole('img', { name: /設計班 · 計画工数と有効工数/ }),
+      ).not.toBeInTheDocument()
       expect(screen.getByLabelText('開始日')).toHaveValue('2026-11-26')
       expect(screen.getByLabelText('完了日')).toHaveValue('2026-11-28')
       expect(getCapacity).toHaveBeenLastCalledWith(
@@ -176,7 +176,7 @@ describe('CapacityPage', () => {
       if (capacity === null) {
         expect(screen.getByText(/資源の管理者に設定を依頼/)).toBeVisible()
         expect(
-          within(screen.getByRole('dialog')).getByText('需要工数')
+          within(screen.getByRole('dialog')).getByText('計画工数')
             .nextElementSibling,
         ).toHaveTextContent('1.77')
       } else {
@@ -186,7 +186,7 @@ describe('CapacityPage', () => {
       }
       if (demand === null) {
         expect(
-          within(screen.getByRole('dialog')).getByText('需要工数')
+          within(screen.getByRole('dialog')).getByText('計画工数')
             .nextElementSibling,
         ).toHaveTextContent('—')
       }
@@ -216,6 +216,9 @@ describe('CapacityPage', () => {
         const branch = screen.getByRole('button', { name: '設計' })
         expect(branch).toHaveAttribute('aria-expanded', 'false')
         await user.click(branch)
+        expect(
+          screen.getByRole('img', { name: /設計班 · 計画工数と有効工数/ }),
+        ).toBeVisible()
         const overload = screen.getByRole('button', {
           name: /設計班.*150%.*過負荷/,
         })
@@ -427,7 +430,7 @@ describe('CapacityPage', () => {
     const tooltip = screen.getByRole('tooltip')
     expect(overload).toHaveAttribute('aria-describedby', tooltip.id)
     expect(tooltip).toHaveTextContent('負荷率: 333.33%')
-    expect(tooltip).toHaveTextContent('需要工数: 10')
+    expect(tooltip).toHaveTextContent('計画工数: 10')
     expect(tooltip).toHaveTextContent('有効工数: 3')
     expect(tooltip).toHaveTextContent('状態: 過負荷')
     await user.hover(tooltip)

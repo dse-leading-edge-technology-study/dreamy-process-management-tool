@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
+  useCollectionPages,
   usePreferences,
   useSavePreferences,
   type Preferences,
@@ -26,6 +27,8 @@ function PreferencesForm({ preferences }: { preferences: Preferences }) {
   const navigate = useNavigate()
   const { setTheme } = useTheme()
   const save = useSavePreferences()
+  const projects = useCollectionPages('projects')
+  const locale = i18n.resolvedLanguage === 'en' ? 'en' : 'ja'
   const [draft, setDraft] = useState(preferences)
   const [base, setBase] = useState(preferences)
   const [saved, setSaved] = useState(false)
@@ -42,6 +45,8 @@ function PreferencesForm({ preferences }: { preferences: Preferences }) {
     'progressRounding',
     'density',
     'weekStartsOn',
+    'capacityProjectId',
+    'capacityChart',
   ].some(
     (key) => draft[key as keyof Preferences] !== base[key as keyof Preferences],
   )
@@ -71,6 +76,14 @@ function PreferencesForm({ preferences }: { preferences: Preferences }) {
     try {
       const next = await save.mutateAsync((latest) => ({
         ...latest,
+        capacityProjectId:
+          draft.capacityProjectId !== base.capacityProjectId
+            ? draft.capacityProjectId
+            : latest.capacityProjectId,
+        capacityChart:
+          draft.capacityChart !== base.capacityChart
+            ? draft.capacityChart
+            : latest.capacityChart,
         locale: draft.locale !== base.locale ? draft.locale : latest.locale,
         timeZone:
           draft.timeZone !== base.timeZone ? draft.timeZone : latest.timeZone,
@@ -257,6 +270,58 @@ function PreferencesForm({ preferences }: { preferences: Preferences }) {
             options={[
               { value: 'round', label: t('round') },
               { value: 'truncate', label: t('truncate') },
+            ]}
+          />
+        </fieldset>
+        <fieldset className={formLayout.section}>
+          <legend>{t('capacityDefaults')}</legend>
+          {projects.isError ? (
+            <ErrorState onRetry={() => void projects.refetch()} />
+          ) : projects.isPending ? (
+            <p role="status">{t('loading')}</p>
+          ) : (
+            <SelectField
+              native
+              label={t('capacityScope')}
+              name="capacityProjectId"
+              value={draft.capacityProjectId ?? ''}
+              onChange={(value) =>
+                change('capacityProjectId', value || undefined)
+              }
+              disabled={save.isPending}
+              options={[
+                { value: '', label: t('allProjects') },
+                ...(draft.capacityProjectId &&
+                !projects.data.some(
+                  (project) => project.id === draft.capacityProjectId,
+                )
+                  ? [
+                      {
+                        value: draft.capacityProjectId,
+                        label: t('unavailableProject'),
+                        disabled: true,
+                      },
+                    ]
+                  : []),
+                ...projects.data.map((project) => ({
+                  value: project.id,
+                  label: `${project.code} · ${project.names?.[locale] || project.name}`,
+                })),
+              ]}
+            />
+          )}
+          <SelectField
+            native
+            label={t('capacityChart')}
+            name="capacityChart"
+            value={draft.capacityChart ?? 'effort'}
+            onChange={(value) =>
+              change('capacityChart', value === 'ratio' ? value : undefined)
+            }
+            disabled={save.isPending}
+            options={[
+              { value: 'effort', label: t('effortChart') },
+              { value: 'ratio', label: t('ratioChart') },
             ]}
           />
         </fieldset>

@@ -1,5 +1,5 @@
 import { addDays, dateOnly, toUTCDate } from '../../shared/lib/dateOnly'
-import type { CapacityRow } from '../../shared/api'
+import type { CapacityRow, WorkspaceApi } from '../../shared/api'
 
 export function capacityStatus(
   capacity: number | null,
@@ -38,6 +38,25 @@ type Scale = 'day' | 'week' | 'month'
 
 function addNullable(a: number | null, b: number | null) {
   return a === null || b === null ? null : a + b
+}
+
+export async function loadProjectCapacity(
+  api: WorkspaceApi,
+  projectIds: readonly string[],
+  period: { startDate: string; endDate: string },
+  signal?: AbortSignal,
+) {
+  if (projectIds.length && api.getProjectCapacity)
+    return api.getProjectCapacity(projectIds, period, signal)
+  // The existing HTTP API only exposes per-project results.
+  const results = await Promise.all(
+    projectIds.map((id) => api.getCapacity(id, period, signal)),
+  )
+  return {
+    items: combineProjectCapacity(results.map((result) => result.items)),
+    policy: results[0]?.policy,
+    calculatedAt: results.map((result) => result.calculatedAt).sort()[0],
+  }
 }
 
 export function combineProjectCapacity(

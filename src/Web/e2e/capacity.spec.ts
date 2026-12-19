@@ -125,7 +125,7 @@ test('shows whole load ratios in day cells with details on hover', async ({
   await cell.hover()
   const tooltip = page.getByRole('tooltip')
   await expect(tooltip).toContainText('負荷率: 100%')
-  await expect(tooltip).toContainText('需要工数')
+  await expect(tooltip).toContainText('計画工数')
   await expect(tooltip).toContainText('有効工数')
   await expect(cell).toHaveAttribute('aria-describedby', /.+/)
   const box = await tooltip.boundingBox()
@@ -166,4 +166,85 @@ test('keeps the tooltip while keyboard focus scrolls the timeline', async ({
     'aria-describedby',
     (await tooltip.getAttribute('id')) ?? '',
   )
+})
+
+for (const width of [1440, 1280, 1024]) {
+  test(`keeps chart controls aligned and scrolls only visible plots at ${width}px`, async ({
+    page,
+  }) => {
+    const english = width === 1280
+    const height = width === 1024 ? 768 : 749
+    await page.setViewportSize({ width, height })
+    if (english) {
+      await page.goto('/settings')
+      await page.getByLabel('言語', { exact: true }).selectOption('en')
+      await page.getByLabel('テーマ', { exact: true }).selectOption('dark')
+      await page.getByRole('button', { name: '保存', exact: true }).click()
+      await expect(
+        page.getByRole('heading', { name: 'Settings' }),
+      ).toBeVisible()
+    }
+    await page.goto('/capacity')
+    const grid = page.getByRole('region', {
+      name: english ? /Planned effort/ : '計画工数と有効工数',
+    })
+    await expect(grid.getByRole('img').first()).toBeVisible()
+    const chart = page.getByRole('button', {
+      name: english ? /Chart type/ : /グラフ形式/,
+    })
+    const scale = page.getByRole('button', {
+      name: english ? /Scale/ : /表示単位/,
+    })
+    const box = await chart.boundingBox()
+    const adjacent = await scale.boundingBox()
+    expect(box!.height).toBe(32)
+    expect(box!.y).toBe(adjacent!.y)
+    expect(box!.height).toBe(adjacent!.height)
+    expect(
+      await page.evaluate(() => document.scrollingElement!.scrollHeight),
+    ).toBe(height)
+    const plots = grid.getByRole('img')
+    expect(await plots.count()).toBeLessThanOrEqual(6)
+    const first = await plots.first().getAttribute('aria-label')
+    await grid.focus()
+    await grid.press('End')
+    await expect(
+      grid.getByRole('img', { name: first!, exact: true }),
+    ).toHaveCount(0)
+    await expect(plots.last()).toBeInViewport()
+    expect(
+      await page.evaluate(() => document.scrollingElement!.scrollHeight),
+    ).toBe(height)
+  })
+}
+
+test('restores the saved chart and scope and honors an explicit URL override', async ({
+  page,
+}) => {
+  await page.goto('/settings')
+  await page.getByLabel('グラフ形式').selectOption('ratio')
+  await page.getByLabel('集計範囲').selectOption('project-1')
+  await page.getByRole('button', { name: '保存', exact: true }).click()
+  await expect(page.getByText('保存しました', { exact: true })).toBeVisible()
+  await page.goto('/capacity')
+  await page.reload()
+  const timeline = page.getByRole('region', { name: '負荷', exact: true })
+  await expect(
+    page.getByRole('region', { name: '負荷率', exact: true }),
+  ).toBeVisible()
+  await expect(timeline.getByText('作業班 1', { exact: true })).toBeVisible()
+  await expect(timeline.getByText('作業班 2', { exact: true })).toHaveCount(0)
+  await page.getByRole('button', { name: /グラフ形式/ }).click()
+  await page.getByRole('option', { name: '工数', exact: true }).click()
+  await expect(
+    page.getByRole('region', { name: '計画工数と有効工数' }),
+  ).toBeVisible()
+  await page.getByRole('button', { name: /案件/ }).click()
+  await page.getByRole('option', { name: '全案件' }).click()
+  await expect(timeline.getByText('作業班 2', { exact: true })).toBeVisible()
+  await page.reload()
+  await expect(timeline.getByText('作業班 2', { exact: true })).toBeVisible()
+  await expect(
+    page.getByRole('region', { name: '負荷率', exact: true }),
+  ).toBeVisible()
 })

@@ -761,6 +761,8 @@ export interface Preferences {
   columns: Record<string, string[]>
   summaryMetrics: string[]
   summaryAlerts: string[]
+  capacityProjectId?: string
+  capacityChart?: 'effort' | 'ratio'
   summaryLayout?: {
     sections: string[]
     orderFields: string[]
@@ -1116,6 +1118,11 @@ export interface WorkspaceApi {
   getMasterDefinitions(): Promise<MasterDefinition[]>
   getWbsMetadata(projectId: string): Promise<WbsMetadata>
   getIntegrationDefinition(): Promise<IntegrationDefinition>
+  getProjectCapacity?(
+    projectIds: readonly string[],
+    period: { startDate: string; endDate: string },
+    signal?: AbortSignal,
+  ): Promise<CapacityResult>
   getCapacity(
     projectId: string,
     filters?: ListFilters,

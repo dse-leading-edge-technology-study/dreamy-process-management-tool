@@ -1316,6 +1316,60 @@ describe('persistent workspace adapter', () => {
     })
     expect(unknown.items[0]).toMatchObject({ capacity: null, remaining: null })
   })
+  it('aggregates shared resources once and rejects out-of-scope projects', async () => {
+    const name = crypto.randomUUID()
+    const database = new WorkspaceDatabase(name)
+    await database.initialize()
+    const date = '2026-11-16'
+    const period = { startDate: date, endDate: date }
+    const projects = ['project-1', 'project-2']
+    const processIds = ['process-1-4', 'process-2-4']
+    for (const id of processIds) {
+      const process = (await database.read('processes', id))!
+      await database.put('processes', {
+        ...process,
+        ...period,
+        effort: 8,
+        resourceIds: ['resource-person-1'],
+      })
+    }
+    database.close()
+    const api = client(name)
+    const read = vi.spyOn(WorkspaceDatabase.prototype, 'all')
+    const result = await api.getProjectCapacity(projects, period)
+    expect(read.mock.calls.filter(([key]) => key === 'processes')).toHaveLength(
+      1,
+    )
+    const shared = result.items.filter(
+      (row) => row.resourceId === 'resource-person-1',
+    )
+    expect(shared).toEqual([
+      expect.objectContaining({
+        capacity: 8,
+        demand: 16,
+        remaining: -8,
+        processIds,
+      }),
+    ])
+    expect(result.items.some((row) => row.resourceId === 'resource-3')).toBe(
+      false,
+    )
+    api.setScenario({ projectIds: ['project-1'] })
+    await expect(
+      api.getProjectCapacity(projects, period),
+    ).rejects.toMatchObject({
+      problem: { status: 404 },
+    })
+    const single = await api.getProjectCapacity(['project-1'], period)
+    expect(
+      single.items.find((row) => row.resourceId === 'resource-person-1'),
+    ).toMatchObject({
+      capacity: 8,
+      demand: 8,
+      remaining: 0,
+      processIds: ['process-1-4'],
+    })
+  })
   it('counts seeded resource assignments within the project period', async () => {
     const api = client()
     const project = await api.get('projects', 'project-1')
