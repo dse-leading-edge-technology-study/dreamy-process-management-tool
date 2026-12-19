@@ -313,6 +313,20 @@ function GenerationForm({
   }
   const diffs =
     preview?.change.diffs.filter((diff) => diff.resource === 'processes') ?? []
+  const processLabel = (process: Pick<Process, 'code' | 'name' | 'names'>) => ({
+    code: process.code,
+    name: process.names[language] || process.name,
+  })
+  const processLabels = new Map(
+    diffs.map((diff) => [
+      diff.entityId,
+      processLabel((diff.after ?? diff.before) as Process),
+    ]),
+  )
+  for (const row of preview?.change.generationDetails?.allocation?.rows ?? []) {
+    if (row.retainedProcess && !processLabels.has(row.entityId))
+      processLabels.set(row.entityId, processLabel(row.retainedProcess))
+  }
   const selectedDiff = diffs.find((diff) => diff.entityId === selected?.id)
   const displayValue = (value: unknown) =>
     value == null
@@ -511,15 +525,12 @@ function GenerationForm({
               {
                 key: 'code',
                 label: t('code'),
-                render: (diff) => ((diff.after ?? diff.before) as Process).code,
+                render: (diff) => processLabels.get(diff.entityId)?.code,
               },
               {
                 key: 'name',
                 label: t('name'),
-                render: (diff) => {
-                  const process = (diff.after ?? diff.before) as Process
-                  return process.names[language] || process.name
-                },
+                render: (diff) => processLabels.get(diff.entityId)?.name,
               },
               {
                 key: 'parent',
@@ -562,7 +573,13 @@ function GenerationForm({
                 rows={preview.change.exclusions}
                 rowKey={(row) => row.entityId}
                 columns={[
-                  { key: 'entityId', label: t('code') },
+                  {
+                    key: 'code',
+                    label: t('code'),
+                    kind: 'code',
+                    render: (row) =>
+                      processLabels.get(row.entityId)?.code ?? '—',
+                  },
                   {
                     key: 'reason',
                     label: t('reason'),
@@ -576,7 +593,10 @@ function GenerationForm({
             </section>
           )}
           {preview.change.generationDetails && (
-            <GenerationDetails details={preview.change.generationDetails} />
+            <GenerationDetails
+              details={preview.change.generationDetails}
+              processLabels={processLabels}
+            />
           )}
           {preview.change.warnings.map((warning) => (
             <p key={warning} role="status">

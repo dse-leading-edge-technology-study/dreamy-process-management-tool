@@ -591,6 +591,9 @@ describe('documented process and configuration extensions', () => {
       phase = preview.diffs.find(
         (diff) => (diff.after as Master)?.names.en === 'Machining',
       )!
+    expect(
+      preview.generationDetails?.allocation?.rows.map((row) => row.entityId),
+    ).toEqual(expect.arrayContaining([root.entityId, phase.entityId]))
     expect(phase.after).toMatchObject({
       parentId: root.entityId,
       attributes: { quantity: 3 },

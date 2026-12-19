@@ -327,6 +327,8 @@ export interface Change extends Entity {
       allocatedEffort: number | null
       rows: {
         entityId: string
+        // Protected processes keep their effort, but have no candidate diff.
+        retainedProcess?: Pick<Process, 'code' | 'name' | 'names'>
         effort: number | null
         residual: number | null
       }[]

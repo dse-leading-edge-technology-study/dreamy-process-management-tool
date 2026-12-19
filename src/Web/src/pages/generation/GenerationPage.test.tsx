@@ -1,6 +1,12 @@
 import 'fake-indexeddb/auto'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
 import { ApiProvider, type WorkspaceApi } from '../../shared/api'
@@ -357,6 +363,18 @@ describe('GenerationPage', () => {
       fireEvent.click(screen.getByRole('button', { name: '試算・差分表示' }))
       await waitFor(() => expect(trial).toHaveBeenCalled())
       await trial.mock.results[0].value
+      const allocation = await screen.findByRole('table', { name: '配分結果' })
+      expect(allocation).not.toHaveTextContent('generated-')
+      for (const name of [
+        'GEN-1 準備 5.3 0',
+        'GEN-2 製作 5.3 0',
+        'GEN-3 検証 5.4 0.1',
+      ]) {
+        expect(within(allocation).getByRole('row', { name })).toBeVisible()
+      }
+      expect(screen.getByText('配分合計').nextElementSibling).toHaveTextContent(
+        /^16$/,
+      )
       fireEvent.click(
         (await screen.findAllByRole('button', { name: '追加' }))[0],
       )
