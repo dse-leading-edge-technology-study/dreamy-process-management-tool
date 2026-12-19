@@ -3,6 +3,7 @@ import { NavLink, Link, Outlet, useLocation, useParams } from 'react-router-dom'
 import {
   BriefcaseBusiness,
   ListChecks,
+  LayoutDashboard,
   Bell,
   Files,
   CheckCheck,
@@ -34,6 +35,7 @@ import styles from './layout.module.css'
 const navigation = [
   { to: '/projects', key: 'projects', icon: BriefcaseBusiness },
   { to: '/my-work', key: 'myWork', icon: ListChecks },
+  { to: '/my-views', key: 'myViews', icon: LayoutDashboard },
   { to: '/alerts', key: 'alerts', icon: Bell },
   { to: '/jobs', key: 'jobs', icon: Files },
   { to: '/approvals', key: 'approvals', icon: CheckCheck },

@@ -56,10 +56,12 @@ export function useCollection<K extends ResourceName>(
 export function useCollectionPages<K extends ResourceName>(
   resource: K,
   filters?: Omit<ListFilters, 'cursor'>,
+  enabled = true,
 ) {
   const api = useApi()
   return useQuery({
     queryKey: ['workspace', resource, 'all-pages', filters ?? {}],
+    enabled,
     queryFn: async ({ signal }) => {
       const items: ResourceMap[K][] = []
       let cursor: string | undefined

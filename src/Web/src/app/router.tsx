@@ -129,6 +129,12 @@ export const router = createBrowserRouter([
         }),
       },
       {
+        path: 'my-views',
+        lazy: async () => ({
+          Component: (await import('../pages/my-views/MyViewsPage')).default,
+        }),
+      },
+      {
         path: 'projects/:id/wbs',
         lazy: async () => ({
           Component: (await import('../pages/wbs/WbsPage')).default,
