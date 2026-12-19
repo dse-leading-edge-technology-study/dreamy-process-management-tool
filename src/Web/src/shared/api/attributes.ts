@@ -67,6 +67,7 @@ const processFields: Record<keyof Process, true> = {
   generationKey: true,
   permissions: true,
   dependencyLinks: true,
+  iconOverride: true,
   typeCode: true,
   defaultBarColor: true,
   typeId: true,

@@ -1,9 +1,15 @@
+import { ProcessIcon } from '../../features/processes/ProcessIcon'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router-dom'
 import { collectAll } from '../../features/jobs/collectAll'
 import { processProgressText } from '../../features/processes/progressText'
-import { useApi, useCollectionPages, type Process } from '../../shared/api'
+import {
+  useApi,
+  useProcessIcons,
+  useCollectionPages,
+  type Process,
+} from '../../shared/api'
 import { useDisplayPreferences } from '../../shared/hooks'
 import { registerNamespace, useTranslation } from '../../shared/i18n'
 import { toDateOnly, addDays } from '../../shared/lib/dateOnly'
@@ -89,6 +95,7 @@ registerNamespace('crossProcesses', {
 export default function CrossProcessesPage() {
   const { t, i18n } = useTranslation('crossProcesses')
   const locale = i18n.resolvedLanguage === 'en' ? 'en' : 'ja'
+  const icons = useProcessIcons()
   const api = useApi()
   const navigate = useNavigate()
   const display = useDisplayPreferences()
@@ -175,6 +182,7 @@ export default function CrossProcessesPage() {
       key: 'name',
       label: t('name'),
       kind: 'name',
+      prefix: (row) => <ProcessIcon process={row} catalog={icons.data} />,
       render: (row) => (
         <Link to={detailPath(row)}>{row.names[locale] || row.names.ja}</Link>
       ),
@@ -241,6 +249,7 @@ export default function CrossProcessesPage() {
       rows[0]?.endDate ?? addDays(today, 30),
     )
   const retry = () => {
+    void icons.refetch()
     void projects.refetch()
     void resources.refetch()
     if (firstProject) void metadata.refetch()
@@ -349,6 +358,7 @@ export default function CrossProcessesPage() {
               fill
               rows={rows.map((row) => ({
                 id: row.id,
+                labelIcon: <ProcessIcon process={row} catalog={icons.data} />,
                 label: `${projectMap.get(row.projectId)?.names[locale] || projectMap.get(row.projectId)?.names.ja} / ${row.names[locale] || row.names.ja}`,
                 start: row.startDate,
                 end: row.endDate,

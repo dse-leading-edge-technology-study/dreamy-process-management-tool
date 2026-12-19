@@ -319,6 +319,18 @@ describe('HTTP API boundary', () => {
       [() => api.getCapacity('p'), '/projects/p/capacity', 'GET'],
       [() => api.getPreferences(), '/me/preferences', 'GET'],
       [() => api.savePreferences(defaultPreferences), '/me/preferences', 'PUT'],
+      [() => api.getProcessIcons(), '/process-icons', 'GET'],
+      [
+        () =>
+          api.saveProcessIcons({
+            version: 1,
+            colorMode: 'type',
+            colors: {},
+            allowOverrides: false,
+          }),
+        '/admin/process-icons',
+        'PUT',
+      ],
       [() => api.getTerminology(), '/terminology', 'GET'],
       [
         () => api.saveTerminology(defaultTerminology),

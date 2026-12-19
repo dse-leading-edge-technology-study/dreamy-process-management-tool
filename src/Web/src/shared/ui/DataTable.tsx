@@ -27,6 +27,7 @@ export interface Column<T> {
   key: string
   label: ReactNode
   kind?: ColumnKind
+  prefix?: (item: T) => ReactNode
   render?: (item: T) => ReactNode
   sortable?: boolean
   sortValue?: (item: T) => string | number | null | undefined
@@ -737,6 +738,7 @@ export function DataTable<T>({
                         pinnedOffsets.get(item.key),
                       )}
                     >
+                      {item.prefix?.(row)}
                       {onRowClick && index === 0 ? (
                         <button
                           className={styles.rowLink}

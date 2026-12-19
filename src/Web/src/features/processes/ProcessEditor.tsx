@@ -5,6 +5,7 @@ import {
   ApiError,
   inheritedProcessAttributes,
   useApi,
+  useProcessIcons,
   useCollection,
   useCollectionPages,
   useEntity,
@@ -35,6 +36,7 @@ import { validateDates } from './workspace'
 import { ChangeDialog } from './ChangeDialog'
 import { ApiFeedback } from './ApiFeedback'
 import { validateDefinition } from './validateDefinition'
+import { ProcessIconField } from './ProcessIcon'
 import { AttributeField } from './AttributeField'
 import styles from './processes.module.css'
 
@@ -42,6 +44,7 @@ interface EditForm {
   name: string
   code: string
   typeCode: string
+  iconOverride: string
   description: string
   status: Process['status']
   startDate: string
@@ -74,6 +77,7 @@ function defaults(process?: Process): EditForm {
     name: process?.name ?? '',
     code: process?.code ?? '',
     typeCode: process?.typeCode ?? '',
+    iconOverride: process?.iconOverride ?? '',
     description: process?.description ?? '',
     status: process?.status ?? 'not-started',
     startDate: process?.startDate ?? '',
@@ -135,6 +139,8 @@ export function ProcessEditor({
     queryFn: () => api.getProjectMetadata(projectId),
     enabled: !process,
   })
+  const icons = useProcessIcons()
+  const allowOverrides = icons.data?.settings.allowOverrides
   const [base, setBase] = useState(process)
   const [confirmCancel, setConfirmCancel] = useState(false)
   const [scheduleProcess, setScheduleProcess] = useState<Process>()
@@ -241,6 +247,12 @@ export function ProcessEditor({
       if (editable('description')) allowed.description = form.description
       if (editable('code')) allowed.code = form.code
       if (editable('typeCode')) allowed.typeCode = form.typeCode
+      if (
+        allowOverrides &&
+        editable('iconOverride') &&
+        form.iconOverride !== (base?.iconOverride ?? '')
+      )
+        allowed.iconOverride = form.iconOverride || null
       if (editable('status')) allowed.status = form.status
       if (editable('progress')) allowed.progress = Number(form.progress)
       if (editable('effort'))
@@ -289,6 +301,7 @@ export function ProcessEditor({
         projectId,
         code: form.code,
         typeCode: form.typeCode,
+        ...(allowed.iconOverride ? { iconOverride: allowed.iconOverride } : {}),
         parentId: form.parentId || null,
         wbsId: wbsId ?? null,
         order: parents.data?.total ?? 0,
@@ -553,6 +566,33 @@ export function ProcessEditor({
               />
             )}
           />
+          {icons.isError ? (
+            <ErrorState
+              title={t('iconsFailed')}
+              onRetry={() => void icons.refetch()}
+            />
+          ) : (
+            allowOverrides && (
+              <Controller
+                name="iconOverride"
+                control={control}
+                render={({ field }) => (
+                  <ProcessIconField
+                    label={t('iconOverride')}
+                    value={field.value}
+                    onChange={field.onChange}
+                    colors={
+                      icons.data?.settings.colorMode === 'icon'
+                        ? icons.data.settings.colors
+                        : undefined
+                    }
+                    inherit
+                    disabled={fieldDisabled('iconOverride')}
+                  />
+                )}
+              />
+            )
+          )}
           <Controller
             name="parentId"
             control={control}

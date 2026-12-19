@@ -482,6 +482,108 @@ describe('configured WBS and generation behavior', () => {
       role?.fields.find((field) => field.id === 'projectIds')?.names.en,
     ).toBe('Shared EPICs')
   })
+  it('shares published process icons without exposing drafts, and restricts company settings to administrators', async () => {
+    const db = crypto.randomUUID()
+    const api = client(db)
+    const { settings, processTypes } = await api.getProcessIcons()
+    expect(settings).toMatchObject({
+      allowOverrides: false,
+      colorMode: 'type',
+      colors: {},
+    })
+    expect(processTypes).toMatchObject([{ id: 'WORK', icon: 'square' }])
+    const process = await api.get('processes', 'process-1-3')
+    const override = { version: process.version, iconOverride: 'wrench' }
+    await expect(
+      api.update('processes', process.id, override),
+    ).rejects.toMatchObject({ problem: { status: 403 } })
+    const invalidColors: Record<string, string>[] = [
+      { wrench: 'orange' },
+      { unknown: '#efefef' },
+    ]
+    for (const colors of invalidColors)
+      await expect(
+        api.saveProcessIcons({ ...settings, colors }),
+      ).rejects.toMatchObject({ problem: { status: 422 } })
+    const saved = await api.saveProcessIcons({
+      ...settings,
+      allowOverrides: true,
+      colorMode: 'icon',
+      colors: { wrench: '#b34421' },
+    })
+    await expect(api.saveProcessIcons(settings)).rejects.toMatchObject({
+      problem: { status: 412 },
+    })
+    const employee = client(db)
+    employee.setScenario({ roles: ['employee'] })
+    expect(await employee.getProcessIcons()).toEqual(saved)
+    await expect(
+      employee.saveProcessIcons(saved.settings),
+    ).rejects.toMatchObject({ problem: { status: 403 } })
+    await expect(
+      employee.update('processes', process.id, {
+        ...override,
+        iconOverride: 'invalid',
+      }),
+    ).rejects.toMatchObject({ problem: { status: 422 } })
+    const changed = await employee.update('processes', process.id, override)
+    expect(changed.iconOverride).toBe('wrench')
+    const type = await api.get('masters', 'master-process-type')
+    await expect(
+      api.update('masters', type.id, {
+        version: type.version,
+        values: { ...type.values, icon: 'invalid' },
+      }),
+    ).rejects.toMatchObject({ problem: { status: 422 } })
+    const draft = await api.update('masters', type.id, {
+      version: type.version,
+      values: { ...type.values, icon: 'flag' },
+    })
+    expect((await employee.getProcessIcons()).processTypes).toEqual(
+      processTypes,
+    )
+    const trial = await api.trialMaster(type.id, draft.version, {})
+    const request = await api.requestMasterPublication({
+      masterId: type.id,
+      version: draft.version,
+      trialId: trial.id,
+      reason: 'Icon',
+      idempotencyKey: crypto.randomUUID(),
+    })
+    await api.decideChange({
+      changeId: request.id,
+      version: request.version,
+      decision: 'approve',
+      reason: 'Approved',
+    })
+    expect((await employee.getProcessIcons()).processTypes).toMatchObject([
+      { id: 'WORK', icon: 'flag' },
+    ])
+    const disabled = await api.saveProcessIcons({
+      ...saved.settings,
+      allowOverrides: false,
+    })
+    const moved = await employee.update('processes', process.id, {
+      version: changed.version,
+      progress: 22,
+    })
+    expect(moved.iconOverride).toBe('wrench')
+    await expect(
+      employee.update('processes', process.id, {
+        version: moved.version,
+        iconOverride: null,
+      }),
+    ).rejects.toMatchObject({ problem: { status: 403 } })
+    await api.saveProcessIcons({ ...disabled.settings, allowOverrides: true })
+    expect(
+      (
+        await employee.update('processes', process.id, {
+          version: moved.version,
+          iconOverride: null,
+        })
+      ).iconOverride,
+    ).toBeNull()
+  })
   it('stores one company terminology that only administrators can change', async () => {
     const api = client()
     const initial = await api.getTerminology()

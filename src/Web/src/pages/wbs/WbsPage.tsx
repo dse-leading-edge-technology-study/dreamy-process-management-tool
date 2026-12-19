@@ -1,3 +1,4 @@
+import { ProcessIcon } from '../../features/processes/ProcessIcon'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
@@ -7,6 +8,7 @@ import {
 } from '../../features/processes/progressText'
 import {
   useApi,
+  useProcessIcons,
   useCollection,
   useCollectionPages,
   useEntity,
@@ -34,6 +36,7 @@ import styles from './wbs.module.css'
 
 export default function WbsPage() {
   const { id = '' } = useParams()
+  const icons = useProcessIcons()
   const api = useApi(),
     navigate = useNavigate()
   const { t, i18n } = useTranslation('wbs')
@@ -442,6 +445,7 @@ export default function WbsPage() {
                       )
                       .map((process) => (
                         <li key={process.id}>
+                          <ProcessIcon process={process} catalog={icons.data} />
                           <Link to={`/projects/${id}/processes/${process.id}`}>
                             {process.names[language] || process.name}
                           </Link>
@@ -589,6 +593,9 @@ export default function WbsPage() {
                 kind: 'name',
                 grow: true,
                 width: 148,
+                prefix: (process) => (
+                  <ProcessIcon process={process} catalog={icons.data} />
+                ),
                 render: (process) => process.names[language] || process.name,
               },
               {

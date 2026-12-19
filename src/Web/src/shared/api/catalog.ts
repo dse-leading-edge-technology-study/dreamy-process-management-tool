@@ -1,3 +1,4 @@
+import { defaultProcessTypeColor, processIconNames } from './processIcons'
 import { defaultHierarchy, machine } from './resourceLevels'
 import type {
   AttributeValue,
@@ -146,8 +147,15 @@ export function masterDefinitions(
         'aggregate',
         'fixed',
       ]),
-      text('color', '色', 'Color', '#3b82f6'),
-      text('icon', 'アイコン', 'Icon', 'square'),
+      text('color', '色', 'Color', defaultProcessTypeColor),
+      {
+        ...field('icon', 'アイコン', 'Icon', 'select', 'square'),
+        required: true,
+        options: Object.entries(processIconNames).map(([code, names]) => ({
+          code,
+          names,
+        })),
+      },
     ]),
     // The attribute definition itself is edited in the dedicated attribute
     // definition section, so the generic settings only keep the validity

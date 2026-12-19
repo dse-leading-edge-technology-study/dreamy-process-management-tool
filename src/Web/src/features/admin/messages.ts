@@ -1,5 +1,22 @@
 export const namespace = 'admin'
 export const ja = {
+  icons: {
+    title: '工程アイコン',
+    scope: '会社全体の設定です。初期は工程種別のアイコンを使います。',
+    allowOverrides: '工程ごとのアイコンの上書きを許可する',
+    colorMode: 'アイコンの色の決め方',
+    type: '工程種別の色',
+    gray: '灰色',
+    icon: 'アイコンごとに色を決める',
+    shape: 'アイコン',
+    color: '指定色',
+    reset: '指定色を解除',
+    inherit: '色を指定するまでは工程種別の色を使います。',
+    save: '保存',
+    failed: '工程アイコンの設定を保存できませんでした。',
+    conflict:
+      'ほかの管理者が設定を変更しました。画面を開き直してから変更してください。',
+  },
   hierarchy: {
     title: '資源の階層設定',
     resources: '資源',
@@ -336,6 +353,24 @@ export const ja = {
   },
 }
 export const en = {
+  icons: {
+    title: 'Process icons',
+    scope:
+      'These settings apply to everyone in the company. Icons come from the process type by default.',
+    allowOverrides: 'Allow individual processes to override the icon',
+    colorMode: 'Icon color',
+    type: 'Process type color',
+    gray: 'Gray',
+    icon: 'Set colors by icon',
+    shape: 'Icon',
+    color: 'Custom color',
+    reset: 'Clear custom color',
+    inherit: 'Icons without a custom color use the process type color.',
+    save: 'Save',
+    failed: 'Could not save the process icon settings.',
+    conflict:
+      'Another administrator changed the settings. Reopen this dialog to review the latest settings.',
+  },
   hierarchy: {
     title: 'Resource hierarchy settings',
     resources: 'Resources',

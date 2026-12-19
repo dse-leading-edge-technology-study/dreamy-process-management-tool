@@ -1,3 +1,4 @@
+import { ProcessIcon } from '../../features/processes/ProcessIcon'
 import { PendingGeneration } from './PendingGeneration'
 import { processProgressText } from '../../features/processes/progressText'
 import {
@@ -21,10 +22,11 @@ import {
   useSearchParams,
 } from 'react-router-dom'
 import { useInfiniteQuery, useQueries, useQuery } from '@tanstack/react-query'
-import { ChevronDown, ChevronRight, Circle, Flag, Square } from 'lucide-react'
+import { ChevronDown, ChevronRight } from 'lucide-react'
 import { Menu, MenuItem } from 'react-aria-components'
 import {
   useApi,
+  useProcessIcons,
   useCollection,
   useEntity,
   usePreferences,
@@ -195,6 +197,7 @@ export default function ProcessesPage() {
     [search, setSearch] = useSearchParams()
   const { t, i18n } = useTranslation('processes')
   const locale = i18n.resolvedLanguage === 'en' ? 'en' : 'ja'
+  const icons = useProcessIcons()
   const api = useApi()
   const preferences = usePreferences()
   const cross = location.pathname.startsWith('/cross-projects/')
@@ -796,18 +799,9 @@ export default function ProcessesPage() {
       grow: true,
       pinned: true,
       render: (row) => {
-        const type = metadata.data?.processTypes.find(
-          (type) => type.id === row.typeCode,
-        )
         const depth = depths.get(row.id) ?? 0
         const hasChildren = rows.some((child) => child.parentId === row.id)
         const expanded = state.expandedIds.includes(row.id)
-        const TypeIcon =
-          type?.icon === 'flag'
-            ? Flag
-            : type?.icon === 'circle'
-              ? Circle
-              : Square
         return (
           <div
             className={styles.treeName}
@@ -842,12 +836,7 @@ export default function ProcessesPage() {
                 </Button>
               )}
             </span>
-            <span
-              title={type ? type.names[locale] || type.names.ja : undefined}
-              className={styles.typeIcon}
-            >
-              <TypeIcon size={10} fill="currentColor" aria-hidden="true" />
-            </span>
+            <ProcessIcon process={row} catalog={icons.data} />
             <Button
               variant="ghost"
               style={{ flex: '1 1 52px', minWidth: 52 }}
@@ -1051,6 +1040,7 @@ export default function ProcessesPage() {
       id: row.id,
       label: `${row.code} ${row.name} · ${processProgressText(row, display)}${row.effort == null ? '' : ` · ${display.formatNumber(row.effort)} ${row.unit}`}${row.plannedApportionedEffort == null ? '' : ` · ${t('plannedApportionedEffort')}: ${display.formatNumber(row.plannedApportionedEffort)} ${row.unit}`}`,
       barLabel: row.name,
+      labelIcon: <ProcessIcon process={row} catalog={icons.data} />,
       labelValues: {
         code: row.code,
         name: row.name,

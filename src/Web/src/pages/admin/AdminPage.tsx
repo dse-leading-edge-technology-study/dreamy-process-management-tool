@@ -23,6 +23,7 @@ import {
   StatusBadge,
 } from '../../shared/ui'
 import { MasterEditor } from '../../features/admin/MasterEditor'
+import { ProcessIconSettingsDialog } from '../../features/admin/ProcessIconSettingsDialog'
 import { TerminologySettings } from '../../features/admin/TerminologySettings'
 import styles from '../../features/admin/admin.module.css'
 
@@ -34,6 +35,7 @@ export default function AdminPage() {
   const [params, setParams] = useSearchParams()
   const category = params.get('kind') ?? ''
   const [deleted, setDeleted] = useState(false)
+  const [iconsOpen, setIconsOpen] = useState(false)
   const [terminologyOpen, setTerminologyOpen] = useState(false)
   const [cursor, setCursor] = useState<string | undefined>()
   const definitions = useQuery({
@@ -103,9 +105,16 @@ export default function AdminPage() {
         title={t('title')}
         onRefresh={() => void collection.refetch()}
         actions={
-          <Button onClick={() => setTerminologyOpen(true)}>
-            {t('terminology.title')}
-          </Button>
+          <>
+            {adminFallback && (
+              <Button onClick={() => setIconsOpen(true)}>
+                {t('icons.title')}
+              </Button>
+            )}
+            <Button onClick={() => setTerminologyOpen(true)}>
+              {t('terminology.title')}
+            </Button>
+          </>
         }
         primaryAction={
           <Button
@@ -226,6 +235,9 @@ export default function AdminPage() {
         <Button onClick={() => setCursor(undefined)}>{t('first')}</Button>
       )}
       {(restore.error || remove.error) && <ErrorState title={t('error')} />}
+      {adminFallback && iconsOpen && (
+        <ProcessIconSettingsDialog onClose={() => setIconsOpen(false)} />
+      )}
       {terminologyOpen && (
         <TerminologySettings
           canEdit={adminFallback}

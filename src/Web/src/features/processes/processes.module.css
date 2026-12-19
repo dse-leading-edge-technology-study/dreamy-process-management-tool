@@ -298,7 +298,11 @@
 .typeIcon {
   display: inline-flex;
   flex-shrink: 0;
-  color: var(--color-text-muted, #64748b);
+  vertical-align: middle;
+  margin-inline-end: var(--space-1);
+}
+.treeName .typeIcon {
+  margin-inline-end: 0;
 }
 .rowActions {
   display: flex;

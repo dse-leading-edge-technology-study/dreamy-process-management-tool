@@ -1,8 +1,10 @@
+import { ProcessIcon } from '../../features/processes/ProcessIcon'
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { Link, useParams } from 'react-router-dom'
 import {
   useApi,
+  useProcessIcons,
   useCollection,
   useCollectionPages,
   usePreferences,
@@ -110,6 +112,7 @@ function mergeLayout(
 
 export default function SummaryPage() {
   const { id } = useParams()
+  const icons = useProcessIcons()
   const api = useApi()
   const { t, i18n } = useTranslation(namespace)
   const locale = i18n.resolvedLanguage === 'en' ? 'en' : 'ja'
@@ -501,7 +504,7 @@ export default function SummaryPage() {
                       (Math.min(layout.processDepth || maxDepth, maxDepth) -
                         1) *
                         processIndentStep +
-                      64,
+                      84,
                     render: (process) => {
                       const depth = depths.get(process.id) ?? 0
                       const processName =
@@ -516,6 +519,7 @@ export default function SummaryPage() {
                               flexShrink: 0,
                             }}
                           />
+                          <ProcessIcon process={process} catalog={icons.data} />
                           <Link
                             to={`${base}/processes/${encodeURIComponent(process.id)}`}
                           >
@@ -754,11 +758,19 @@ export default function SummaryPage() {
                             )
                           }
                           return (
-                            <Link to={alertLink(alert)}>
-                              {process
-                                ? `${process.code} ${process.names[locale] || process.names.ja}`
-                                : alert.processId}
-                            </Link>
+                            <>
+                              {process && (
+                                <ProcessIcon
+                                  process={process}
+                                  catalog={icons.data}
+                                />
+                              )}
+                              <Link to={alertLink(alert)}>
+                                {process
+                                  ? `${process.code} ${process.names[locale] || process.names.ja}`
+                                  : alert.processId}
+                              </Link>
+                            </>
                           )
                         },
                       },

@@ -190,6 +190,11 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.iconLabel {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+}
 .labelColumns > span > button {
   display: block;
   max-width: 100%;

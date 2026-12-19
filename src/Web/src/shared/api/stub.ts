@@ -24,6 +24,7 @@ import type {
   MasterPublicationInput,
   MasterTrial,
   OperationReceipt,
+  ProcessIconSettings,
   ProcessMetadata,
   ProjectSummary,
   ProjectMetadata,
@@ -54,6 +55,11 @@ import type {
 } from './types'
 import { ApiError, problem } from './errors'
 import { WorkspaceDatabase, touch } from './database'
+import {
+  isProcessIcon,
+  publishedProcessTypes,
+  validIconSettings,
+} from './processIcons'
 import { wbsNumberChanges } from './wbsNumbering'
 import { isResourceKind, machine } from './resourceLevels'
 import { readHierarchy, saveHierarchy } from './resourceSettings'
@@ -934,6 +940,7 @@ class PersistentWorkspaceApi implements StubApi {
                 'name',
                 'code',
                 'status',
+                'iconOverride',
                 'typeCode',
                 'typeId',
                 'barColor',
@@ -1305,6 +1312,12 @@ class PersistentWorkspaceApi implements StubApi {
         : this.require(resource, id)
     if (resource === 'masters') {
       const master = entity as Master
+      if (master.kind === 'process-type') {
+        const values =
+          master.draft?.values ?? master.draftValues ?? master.values
+        if (values.icon != null && !isProcessIcon(values.icon))
+          throw problem(422, 'validation-failed', { icon: ['invalid-icon'] })
+      }
       if (master.kind === 'resource') {
         const values =
           master.draft?.values ?? master.draftValues ?? master.values
@@ -1360,6 +1373,19 @@ class PersistentWorkspaceApi implements StubApi {
       throw problem(422, 'validation-failed', { dueDate: ['invalid-date'] })
     if (resource === 'processes') {
       const process = entity as Process
+      if (process.iconOverride != null && !isProcessIcon(process.iconOverride))
+        throw problem(422, 'validation-failed', {
+          iconOverride: ['invalid-icon'],
+        })
+      // A previously saved choice stays dormant while overrides are disabled.
+      if (Object.hasOwn(process, 'iconOverride')) {
+        const previous = await this.db.read('processes', process.id)
+        if (
+          (previous?.iconOverride ?? null) !== (process.iconOverride ?? null) &&
+          !(await this.iconSettings()).allowOverrides
+        )
+          throw problem(403, 'process-icon-override-disabled')
+      }
       for (const key of ['actualStartDate', 'actualEndDate'] as const)
         if (process[key] !== null && !dateValid(process[key]))
           throw problem(422, 'validation-failed', { [key]: ['invalid-date'] })
@@ -4678,6 +4704,46 @@ class PersistentWorkspaceApi implements StubApi {
       publishedAttributes(masters, 'process'),
     )
   }
+  private async iconSettings(): Promise<ProcessIconSettings> {
+    return (
+      ((await this.db.metadata.get('process-icons'))?.value as
+        ProcessIconSettings | undefined) ?? {
+        version: 1,
+        allowOverrides: false,
+        colorMode: 'type',
+        colors: {},
+      }
+    )
+  }
+  async getProcessIcons(signal?: AbortSignal) {
+    await this.gate(signal)
+    return {
+      settings: await this.iconSettings(),
+      processTypes: publishedProcessTypes(await this.db.all('masters')),
+    }
+  }
+  async saveProcessIcons(input: ProcessIconSettings) {
+    await this.gate(undefined, true)
+    if (!this.user().roles.includes('admin'))
+      throw problem(403, 'admin-required')
+    return this.write(async () => {
+      const current = await this.iconSettings()
+      if (current.version !== input.version)
+        throw problem(412, 'version-conflict')
+      if (!validIconSettings(input)) throw problem(422, 'invalid-process-icons')
+      const settings: ProcessIconSettings = {
+        version: current.version + 1,
+        allowOverrides: input.allowOverrides,
+        colorMode: input.colorMode,
+        colors: input.colors,
+      }
+      await this.db.metadata.put({ key: 'process-icons', value: settings })
+      return {
+        settings,
+        processTypes: publishedProcessTypes(await this.db.all('masters')),
+      }
+    })
+  }
   private async terminology(): Promise<Terminology> {
     return structuredClone(
       ((await this.db.metadata.get('terminology'))?.value as
@@ -4816,6 +4882,7 @@ class PersistentWorkspaceApi implements StubApi {
             'name',
             'code',
             'status',
+            'iconOverride',
             'typeCode',
             'typeId',
             'barColor',
@@ -4950,17 +5017,7 @@ class PersistentWorkspaceApi implements StubApi {
             (definition.target ?? 'process') === 'process' &&
             !collidesWithStandardField(definition),
         ),
-      processTypes: masters
-        .filter(
-          (master) =>
-            master.kind === 'process-type' && master.status === 'published',
-        )
-        .map((master) => ({
-          id: master.code,
-          names: master.names,
-          color: String(master.values.color ?? '#3b82f6'),
-          icon: String(master.values.icon ?? 'square'),
-        })),
+      processTypes: publishedProcessTypes(masters),
     }
   }
   async getProjectSummary(

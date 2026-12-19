@@ -17,6 +17,7 @@ import type {
   CreateInput,
   ListFilters,
   Preferences,
+  ProcessIconSettings,
   ResourceMap,
   ResourceName,
   Terminology,
@@ -395,6 +396,29 @@ export function usePreferenceSaveQueue(id: string) {
     },
   }
 }
+const processIconKey = ['workspace', 'process-icons'] as const
+export function useProcessIcons(enabled = true) {
+  const api = useApi()
+  return useQuery({
+    queryKey: processIconKey,
+    queryFn: ({ signal }) => api.getProcessIcons(signal),
+    enabled,
+    refetchInterval: 5 * 60_000,
+  })
+}
+export function useSaveProcessIcons() {
+  const api = useApi()
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (input: ProcessIconSettings) => api.saveProcessIcons(input),
+    onSuccess: async (catalog) => {
+      await client.cancelQueries({ queryKey: processIconKey })
+      client.setQueryData(processIconKey, catalog)
+    },
+    retry: false,
+  })
+}
+
 const terminologyRefreshMs = 5 * 60_000
 const terminologyQuery = (api: ReturnType<typeof useApi>) => ({
   queryKey: ['terminology'],
