@@ -355,3 +355,58 @@ test('keeps the timeline scale label on one line', async ({ page }) => {
   }))
   expect(height).toBeLessThan(lineHeight * 1.5)
 })
+
+async function expectGanttAtPaneBottom(page: Page) {
+  const timeline = page.getByRole('region', { name: 'ガント', exact: true })
+  await expect(timeline.locator('[data-has-milestones]').first()).toBeVisible()
+  const bounds = await timeline.evaluate((viewport) => {
+    const pane = viewport.parentElement!
+    viewport.scrollLeft = viewport.scrollWidth
+    return {
+      bottom: viewport.getBoundingClientRect().bottom,
+      paneBottom: pane.getBoundingClientRect().bottom,
+      outerOverflow: pane.scrollHeight - pane.clientHeight,
+      left: viewport.scrollLeft,
+    }
+  })
+  expect(bounds.left).toBeGreaterThan(0)
+  expect(Math.abs(bounds.paneBottom - bounds.bottom)).toBeLessThanOrEqual(2)
+  expect(bounds.paneBottom).toBeLessThanOrEqual(page.viewportSize()!.height)
+  expect(bounds.outerOverflow).toBe(0)
+}
+
+const ganttRange = 'from=2026-10-01&to=2027-03-31'
+for (const [scenario, path] of [
+  ['few rows', '/projects/project-3/gantt?'],
+  ['many rows', '/projects/project-4/gantt?'],
+  ['selected projects', '/cross-projects/gantt?projects=project-2,project-3&'],
+]) {
+  test(`keeps the Gantt scrollbar at the pane bottom with ${scenario}`, async ({
+    page,
+  }) => {
+    await page.goto(path + ganttRange)
+    for (const viewport of [
+      { width: 1440, height: 749 },
+      { width: 1024, height: 768 },
+    ]) {
+      await page.setViewportSize(viewport)
+      await expectGanttAtPaneBottom(page)
+    }
+  })
+}
+
+test('keeps the Gantt scrollbar visible when panes are stacked', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 768 })
+  await page.goto('/projects/project-4/gantt?' + ganttRange)
+  const view = page.getByText('表示', { selector: 'summary', exact: true })
+  await view.click()
+  await page.getByRole('button', { name: '上下分割' }).click()
+  await expectGanttAtPaneBottom(page)
+  await page.setViewportSize({ width: 700, height: 749 })
+  await expectGanttAtPaneBottom(page)
+  await view.click()
+  await page.getByRole('button', { name: '左右分割' }).click()
+  await expectGanttAtPaneBottom(page)
+})

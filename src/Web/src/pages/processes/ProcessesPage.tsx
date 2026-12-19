@@ -1643,7 +1643,7 @@ export default function ProcessesPage() {
           <section
             id={listPaneId}
             aria-label={t('list')}
-            className={`${styles.pane} ${state.mode === 'gantt' ? styles.hidden : state.mode === 'list' ? styles.fillPane : ''}`}
+            className={`${styles.pane} ${state.mode === 'gantt' ? styles.hidden : ''}`}
             style={
               state.mode === 'horizontal' || state.mode === 'vertical'
                 ? ({
@@ -1767,7 +1767,7 @@ export default function ProcessesPage() {
               validateDates(state.startDate, state.endDate) && (
                 <Timeline
                   showLabels={!alignedPanes}
-                  fill={alignedPanes}
+                  fill
                   weekLabelMode={weekLabelMode}
                   onWeekLabelModeChange={setWeekLabelMode}
                   showWeekLabelModeSelector={false}
