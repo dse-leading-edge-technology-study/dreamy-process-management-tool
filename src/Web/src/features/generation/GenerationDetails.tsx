@@ -5,8 +5,10 @@ import { Card, DataTable } from '../../shared/ui'
 
 export function GenerationDetails({
   details,
+  processLabels,
 }: {
   details: NonNullable<Change['generationDetails']>
+  processLabels: ReadonlyMap<string, { code: string; name: string }>
 }) {
   const { t } = useTranslation('generation')
   const display = useDisplayPreferences()
@@ -66,7 +68,19 @@ export function GenerationDetails({
           rowKey={(row) => row.entityId}
           caption={t('allocationResult')}
           columns={[
-            { key: 'entityId', label: t('code') },
+            {
+              key: 'code',
+              label: t('code'),
+              kind: 'code',
+              render: (row) => processLabels.get(row.entityId)?.code ?? '—',
+            },
+            {
+              key: 'name',
+              label: t('name'),
+              kind: 'name',
+              pinned: true,
+              render: (row) => processLabels.get(row.entityId)?.name ?? '—',
+            },
             {
               key: 'effort',
               label: t('effort'),

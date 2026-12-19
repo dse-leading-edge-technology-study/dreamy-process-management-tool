@@ -3783,12 +3783,20 @@ class PersistentWorkspaceApi implements StubApi {
             (sum, row) => sum + row.effort,
             0,
           ),
-          rows: allocatedRows.map((row, index) => ({
-            entityId:
-              existing[index]?.id ??
-              `generated-${project.id}-${template.id}-${index}`,
-            ...row,
-          })),
+          rows: allocatedRows.map((row, index) => {
+            const retained = !editable[index] && existing[index]
+            return {
+              entityId: candidateIds[index],
+              retainedProcess: retained
+                ? {
+                    code: retained.code,
+                    name: retained.name,
+                    names: retained.names,
+                  }
+                : undefined,
+              ...row,
+            }
+          }),
         },
       }
       await this.db.put('changes', preview)

@@ -1362,7 +1362,7 @@ describe('persistent workspace adapter', () => {
       reason: 'OK',
     })
     const generated = await api.get('processes', preview.diffs[0].entityId)
-    await api.update('processes', generated.id, {
+    const edited = await api.update('processes', generated.id, {
       version: generated.version,
       name: 'Manual edit',
     })
@@ -1371,6 +1371,16 @@ describe('persistent workspace adapter', () => {
       ...input,
       baseVersion: current.version,
     })
+    expect(next.generationDetails?.allocation?.rows).toContainEqual(
+      expect.objectContaining({
+        entityId: generated.id,
+        retainedProcess: {
+          code: edited.code,
+          name: edited.name,
+          names: edited.names,
+        },
+      }),
+    )
     expect(next.exclusions).toContainEqual({
       entityId: generated.id,
       reason: 'manual-protected',
