@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useId,
   useMemo,
@@ -20,7 +21,11 @@ import {
 import { useTranslation } from '../../shared/i18n'
 import { useDisplayPreferences } from '../../shared/hooks'
 import { resourceOptions } from '../../shared/lib/resourceHierarchy'
-import { addDays, toDateOnly } from '../../shared/lib/dateOnly'
+import {
+  addDays,
+  formatPreferenceDate,
+  toDateOnly,
+} from '../../shared/lib/dateOnly'
 import {
   Button,
   Card,
@@ -94,15 +99,22 @@ export default function CapacityPage() {
   const [editedPeriod, setEditedPeriod] = useState<Period | null>(null)
   const [searchParams, setSearchParams] = useSearchParams()
   const resourceId = searchParams.get('selected') ?? ''
-  const projectId = searchParams.get('projectId') ?? ''
+  const display = useDisplayPreferences()
+  const projectId =
+    searchParams.get('projectId') ??
+    display.preferences?.capacityProjectId ??
+    ''
   const setFilter = (key: string, value: string) => {
     const next = new URLSearchParams(searchParams)
-    if (value) next.set(key, value)
+    // An explicitly empty projectId overrides a saved single-project default.
+    if (value || key === 'projectId') next.set(key, value)
     else next.delete(key)
     setContribution(null)
     setSearchParams(next)
   }
-  const [chartType, setChartType] = useState<'effort' | 'ratio'>('effort')
+  const [chartOverride, setChartType] = useState<'effort' | 'ratio'>()
+  const chartType =
+    chartOverride ?? display.preferences?.capacityChart ?? 'effort'
   const [expanded, setExpanded] = useState<string[]>([])
   const [contribution, setContribution] = useState<Contribution | null>(null)
   const [tooltip, setTooltip] = useState<CellTooltip | null>(null)
@@ -204,16 +216,24 @@ export default function CapacityPage() {
     },
   })
   const session = useSession()
-  const display = useDisplayPreferences()
   const today = toDateOnly(new Date(), display.timeZone)
-  const period = editedPeriod ?? {
-    startDate: today,
-    endDate: addDays(today, 27),
-  }
+  const period = useMemo(
+    () =>
+      editedPeriod ?? {
+        startDate: today,
+        endDate: addDays(today, 27),
+      },
+    [editedPeriod, today],
+  )
   const { startDate, endDate } = period
   const completePeriod = Boolean(startDate && endDate)
   const invalidDates = completePeriod && endDate < startDate
-  const canLoad = projects.isSuccess && completePeriod && !invalidDates
+  const canLoad =
+    !display.isPending &&
+    !display.error &&
+    projects.isSuccess &&
+    completePeriod &&
+    !invalidDates
   const selectedProjectIds = (projects.data ?? [])
     .filter((project) => !projectId || project.id === projectId)
     .map((project) => project.id)
@@ -276,78 +296,107 @@ export default function CapacityPage() {
       })),
     [resources.data, locale],
   )
-  const activeResources = resources.data ?? []
-  const scope = resourceId ? resourceScope(activeResources, resourceId) : null
   const weekStartsOn = query.data?.policy?.weekStartsOn ?? display.weekStartsOn
-  const rows = groupCapacity(
-    rollupResourceCapacity(query.data?.items ?? [], activeResources).filter(
-      (row) => !scope || scope.has(row.resourceId),
-    ),
-    scale,
-    period,
-    weekStartsOn,
+  const rolledUp = useMemo(
+    () => rollupResourceCapacity(query.data?.items ?? [], resources.data ?? []),
+    [query.data?.items, resources.data],
   )
-  const resourcesById = new Map(
-    activeResources.map((resource) => [resource.id, resource]),
-  )
-  const cellsByResource = new Map<string, Map<string, SummaryRow[]>>()
-  for (const row of rows) {
-    let cells = cellsByResource.get(row.resourceId)
-    if (!cells) {
-      cells = new Map()
-      cellsByResource.set(row.resourceId, cells)
+  const { resourcesById, cellsByResource, childrenByParent } = useMemo(() => {
+    const activeResources = resources.data ?? []
+    const scope = resourceId ? resourceScope(activeResources, resourceId) : null
+    const rows = groupCapacity(
+      scope ? rolledUp.filter((row) => scope.has(row.resourceId)) : rolledUp,
+      scale,
+      period,
+      weekStartsOn,
+    )
+    const resourcesById = new Map(
+      activeResources.map((resource) => [resource.id, resource]),
+    )
+    const cellsByResource = new Map<string, Map<string, SummaryRow[]>>()
+    for (const row of rows) {
+      let cells = cellsByResource.get(row.resourceId)
+      if (!cells) {
+        cells = new Map()
+        cellsByResource.set(row.resourceId, cells)
+      }
+      const bucket = cells.get(row.date)
+      if (bucket) bucket.push(row)
+      else cells.set(row.date, [row])
     }
-    const bucket = cells.get(row.date)
-    if (bucket) bucket.push(row)
-    else cells.set(row.date, [row])
-  }
-  const visibleIds = new Set(cellsByResource.keys())
-  for (const id of cellsByResource.keys()) {
-    let parent = resourcesById.get(id)?.parentId
-    while (parent && (!scope || scope.has(parent)) && !visibleIds.has(parent)) {
-      visibleIds.add(parent)
-      parent = resourcesById.get(parent)?.parentId
+    const visibleIds = new Set(cellsByResource.keys())
+    for (const id of cellsByResource.keys()) {
+      let parent = resourcesById.get(id)?.parentId
+      while (
+        parent &&
+        (!scope || scope.has(parent)) &&
+        !visibleIds.has(parent)
+      ) {
+        visibleIds.add(parent)
+        parent = resourcesById.get(parent)?.parentId
+      }
     }
-  }
-  const childrenByParent = new Map<string | null, Resource[]>()
-  for (const resource of activeResources) {
-    if (!visibleIds.has(resource.id)) continue
-    const parent =
-      resource.parentId && visibleIds.has(resource.parentId)
-        ? resource.parentId
-        : null
-    const children = childrenByParent.get(parent)
-    if (children) children.push(resource)
-    else childrenByParent.set(parent, [resource])
-  }
+    const childrenByParent = new Map<string | null, Resource[]>()
+    for (const resource of activeResources) {
+      if (!visibleIds.has(resource.id)) continue
+      const parent =
+        resource.parentId && visibleIds.has(resource.parentId)
+          ? resource.parentId
+          : null
+      const children = childrenByParent.get(parent)
+      if (children) children.push(resource)
+      else childrenByParent.set(parent, [resource])
+    }
+    return { resourcesById, cellsByResource, childrenByParent }
+  }, [resources.data, resourceId, rolledUp, scale, period, weekStartsOn])
   const localeName = (entity: Pick<Resource, 'name' | 'names'>) =>
     entity.names?.[locale] || entity.name
-  const branch = (
-    parent: string | null,
-    depth: number,
-  ): {
-    id: string
-    label: string
-    depth: number
-    start: null
-    end: null
-  }[] =>
-    (childrenByParent.get(parent) ?? []).flatMap((resource) => [
-      {
-        id: resource.id,
-        label: localeName(resource),
-        depth,
-        start: null,
-        end: null,
-      },
-      ...(expanded.includes(resource.id) ? branch(resource.id, depth + 1) : []),
-    ])
-  const timelineRows = branch(null, 0)
+  const timelineRows = useMemo(() => {
+    const branch = (
+      parent: string | null,
+      depth: number,
+    ): {
+      id: string
+      label: string
+      depth: number
+      start: null
+      end: null
+    }[] =>
+      (childrenByParent.get(parent) ?? []).flatMap((resource) => [
+        {
+          id: resource.id,
+          label: resource.names?.[locale] || resource.name,
+          depth,
+          start: null,
+          end: null,
+        },
+        ...(expanded.includes(resource.id)
+          ? branch(resource.id, depth + 1)
+          : []),
+      ])
+    return branch(null, 0)
+  }, [childrenByParent, expanded, locale])
+  const chartRows = useMemo(
+    () =>
+      (resourceId ? [resourceId] : timelineRows.map((row) => row.id)).flatMap(
+        (id) => [...(cellsByResource.get(id)?.values() ?? [])].flat(),
+      ),
+    [cellsByResource, resourceId, timelineRows],
+  )
   const depths = new Map(timelineRows.map((row) => [row.id, row.depth]))
+  const chartDate = useCallback(
+    (date: string) => formatPreferenceDate(date, display.dateFormat),
+    [display.dateFormat],
+  )
+  const formatter = useMemo(
+    () =>
+      new Intl.NumberFormat(display.numberFormat === 'en' ? 'en-US' : 'ja-JP', {
+        maximumFractionDigits: 2,
+      }),
+    [display.numberFormat],
+  )
   const number = (value: number | null) =>
-    value === null
-      ? '—'
-      : display.formatNumber(value, { maximumFractionDigits: 2 })
+    value === null ? '—' : formatter.format(value)
   const periodLabel = ({ startDate, endDate }: Period) =>
     startDate === endDate
       ? display.formatDate(startDate)
@@ -368,16 +417,10 @@ export default function CapacityPage() {
     <div className={styles.page}>
       <ListPageHeader
         title={t('title')}
-        primaryAction={
-          canManageResources && (
-            <Button onClick={() => navigate('/resources')}>
-              {t('settings')}
-            </Button>
-          )
-        }
         filters={
           <FilterBar className={styles.filters}>
             <SelectField
+              className={styles.project}
               label={t('project')}
               value={projectId || 'all'}
               onChange={(value) => {
@@ -385,6 +428,17 @@ export default function CapacityPage() {
               }}
               options={[
                 { value: 'all', label: t('allProjects') },
+                ...(projectId &&
+                projects.isSuccess &&
+                !selectedProjectIds.length
+                  ? [
+                      {
+                        value: projectId,
+                        label: t('unavailableProject'),
+                        disabled: true,
+                      },
+                    ]
+                  : []),
                 ...(projects.data ?? []).map((project) => ({
                   value: project.id,
                   label: localeName(project),
@@ -412,13 +466,14 @@ export default function CapacityPage() {
               }))}
             />
             <SelectField
+              className={styles.chartType}
               label={t('chartType')}
               value={chartType}
               onChange={(value) => {
                 if (value === 'effort' || value === 'ratio') setChartType(value)
               }}
               options={[
-                { value: 'effort', label: t('effortChart') },
+                { value: 'effort', label: t('effort') },
                 { value: 'ratio', label: t('ratioChart') },
               ]}
             />
@@ -457,6 +512,11 @@ export default function CapacityPage() {
             >
               <RefreshCw size={16} aria-hidden="true" />
             </IconButton>
+            {canManageResources && (
+              <Button onClick={() => navigate('/resources')}>
+                {t('settings')}
+              </Button>
+            )}
             <ul className={styles.legend} aria-label={t('legend')}>
               {capacityStates.map((status) => (
                 <li key={status} data-load={status}>
@@ -472,9 +532,17 @@ export default function CapacityPage() {
       />
       {!projects.isError &&
         !resources.isError &&
-        (projects.isPending ||
+        (display.isPending ||
+          projects.isPending ||
           resources.isPending ||
           (canLoad && query.isPending)) && <p role="status">{t('loading')}</p>}
+      {display.error && (
+        <ErrorState
+          onRetry={() =>
+            void invalidateFresh(queryClient, { queryKey: ['preferences'] })
+          }
+        />
+      )}
       {(projects.isError ||
         resources.isError ||
         (canLoad && query.isError)) && (
@@ -483,11 +551,7 @@ export default function CapacityPage() {
       {canLoad && query.data && resources.isSuccess && (
         <Card className={styles.timelineCard}>
           <CapacityChart
-            rows={
-              resourceId
-                ? rows.filter((row) => row.resourceId === resourceId)
-                : rows
-            }
+            rows={chartRows}
             type={chartType}
             scale={scale}
             period={period}
@@ -499,7 +563,7 @@ export default function CapacityPage() {
             demandLabel={t('demand')}
             capacityLabel={t('capacity')}
             noCapacityLabel={t('no-capacity')}
-            formatDate={display.formatDate}
+            formatDate={chartDate}
           />
           {timelineRows.length === 0 ? (
             <EmptyState />
@@ -585,7 +649,7 @@ export default function CapacityPage() {
                               ? (statusMarks[status] ?? '·')
                               : capacityCellLabel(ratio)
                           const tooltipKey = `${row.id}|${date}|${item.unit}`
-                          const tooltipLines = [
+                          const tooltipLines = () => [
                             `${label} · ${item.unit}`,
                             `${t('ratio')}: ${ratioLabel(ratio)}`,
                             `${t('demand')}: ${number(item.demand)}`,
@@ -616,7 +680,7 @@ export default function CapacityPage() {
                                 showTooltip(
                                   event.currentTarget,
                                   tooltipKey,
-                                  tooltipLines,
+                                  tooltipLines(),
                                 )
                               }
                               onMouseLeave={(event) => {
@@ -635,7 +699,7 @@ export default function CapacityPage() {
                                 showTooltip(
                                   event.currentTarget,
                                   tooltipKey,
-                                  tooltipLines,
+                                  tooltipLines(),
                                 )
                               }
                               onBlur={(event) => {

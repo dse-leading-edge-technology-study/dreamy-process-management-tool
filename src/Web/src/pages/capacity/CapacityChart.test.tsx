@@ -178,7 +178,7 @@ it('distinguishes source units in multiple ratio chart captions and image names'
     const image = screen.getByRole('img', { name })
     const figure = image.closest('figure')
     expect(figure).not.toBeNull()
-    expect(within(figure!).getByText(name)).toBeVisible()
+    expect(figure?.querySelector('figcaption')).toHaveTextContent(name)
   }
 })
 

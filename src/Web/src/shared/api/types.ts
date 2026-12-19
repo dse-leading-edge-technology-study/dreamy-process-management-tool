@@ -748,6 +748,8 @@ export interface Preferences {
   columns: Record<string, string[]>
   summaryMetrics: string[]
   summaryAlerts: string[]
+  capacityProjectId?: string
+  capacityChart?: 'effort' | 'ratio'
   summaryLayout?: {
     sections: string[]
     orderFields: string[]

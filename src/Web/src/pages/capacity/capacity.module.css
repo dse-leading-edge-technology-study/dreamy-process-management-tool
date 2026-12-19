@@ -13,14 +13,21 @@
   min-height: 0;
 }
 .charts {
-  display: grid;
   flex: 0 1 auto;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
-  gap: 12px;
   min-height: 0;
   max-height: min(420px, 42vh);
   overflow: auto;
   padding: 2px 6px 6px 2px;
+}
+.chartGrid {
+  position: relative;
+}
+.chartRow {
+  position: absolute;
+  inset: 0 0 auto;
+  display: grid;
+  gap: var(--space-3);
+  padding-bottom: var(--space-3);
 }
 .chart {
   position: relative;
@@ -33,6 +40,7 @@
   font-size: var(--font-sm);
 }
 .chart figcaption {
+  overflow-wrap: anywhere;
   margin-bottom: 4px;
   font-weight: 600;
 }
@@ -102,19 +110,65 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* Narrower fields keep the conditions, refresh and legend on one row at 1440px. */
-.page .filters > :not(.scale) {
-  flex-basis: 150px;
-  width: 150px;
+/* Leave room for both series and the first ten timeline rows on a laptop. */
+@media (max-height: 800px) {
+  .page .charts {
+    max-height: min(140px, 30vh);
+  }
+  .page .chart {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-content: start;
+    padding: var(--space-1) var(--space-2);
+  }
+  .page .chartLegend {
+    grid-column: 2;
+    grid-row: 1;
+    margin: 0;
+  }
+  .page .chartCanvas {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    height: 96px;
+  }
+  .page .chartWarning {
+    grid-column: 1 / -1;
+  }
+  .page .chartTitle,
+  .page .chartFooter {
+    display: none;
+  }
+}
+.page .filters {
+  gap: var(--space-2);
+}
+.page .filters > * {
+  flex: 0 0 144px;
+  width: 144px;
+}
+.page .filters > :has(> input) {
+  flex-basis: 124px;
+  width: 124px;
+  min-width: 124px;
 }
 .page .filters > .scale {
-  flex: 0 0 88px;
+  flex-basis: 88px;
   width: 88px;
   min-width: 88px;
 }
+.page .filters > .chartType {
+  flex-basis: 116px;
+  width: 116px;
+  min-width: 116px;
+}
+.project button > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .legend {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(3, auto);
   gap: 4px;
   margin: 0;
   padding: 0;

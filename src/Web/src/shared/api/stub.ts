@@ -4697,6 +4697,11 @@ class PersistentWorkspaceApi implements StubApi {
           ![0, 1, 2].includes(input.progressFractionDigits)) ||
         (input.progressRounding !== undefined &&
           !['round', 'truncate'].includes(input.progressRounding)) ||
+        (input.capacityChart !== undefined &&
+          !['effort', 'ratio'].includes(input.capacityChart)) ||
+        (input.capacityProjectId !== undefined &&
+          (typeof input.capacityProjectId !== 'string' ||
+            !input.capacityProjectId.trim())) ||
         !['compact', 'standard'].includes(input.density) ||
         ![0, 1].includes(input.weekStartsOn)
       )
@@ -4708,6 +4713,11 @@ class PersistentWorkspaceApi implements StubApi {
           timeZone: ['invalid-time-zone'],
         })
       }
+      if (
+        input.capacityProjectId &&
+        input.capacityProjectId !== previous.capacityProjectId
+      )
+        await this.require('projects', input.capacityProjectId)
       const preferences = { ...input, version: previous.version + 1 }
       await this.db.metadata.put({ key: 'preferences', value: preferences })
       return preferences

@@ -1,4 +1,12 @@
-import { useEffect, useId, useMemo, useRef } from 'react'
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
+import { useVirtualizer } from '@tanstack/react-virtual'
 import Chart from 'chart.js/auto'
 import type { ChartData, ChartOptions } from 'chart.js'
 import type { CapacityRow } from '../../shared/api'
@@ -256,7 +264,11 @@ function CapacityPlot({
     const chart = new Chart(canvas, {
       type: type === 'effort' ? 'bar' : 'line',
       data,
-      options: chartOptions,
+      options: {
+        ...chartOptions,
+        color: css.getPropertyValue('--muted').trim(),
+        borderColor: css.getPropertyValue('--border').trim(),
+      },
     })
     return () => chart.destroy()
   }, [chartData, chartOptions, type])
@@ -289,7 +301,10 @@ function CapacityPlot({
 
   return (
     <figure className={styles.chart}>
-      <figcaption>{chartLabel}</figcaption>
+      <figcaption>
+        {resourceLabel}
+        <span className={styles.chartTitle}> · {label}</span> ({chartUnit})
+      </figcaption>
       <div className={styles.chartCanvas}>
         <canvas
           ref={canvasRef}
@@ -333,6 +348,72 @@ function CapacityPlot({
   )
 }
 
+// Virtualize full rows rather than individual plots so that a warning or a
+// long caption can increase the measured height of its whole row.
+function ChartGrid({
+  count,
+  label,
+  render,
+}: {
+  count: number
+  label: string
+  render: (index: number) => ReactNode
+}) {
+  const container = useRef<HTMLDivElement>(null)
+  const [width, setWidth] = useState(1000)
+  useEffect(() => {
+    const element = container.current!
+    const observer = new ResizeObserver(([entry]) =>
+      setWidth(entry.contentRect.width),
+    )
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
+  const columns = Math.max(
+    1,
+    Math.min(count, Math.floor((width + 12) / (360 + 12))),
+  )
+  const virtualizer = useVirtualizer({
+    count: Math.ceil(count / columns),
+    getScrollElement: () => container.current,
+    estimateSize: () => (window.innerHeight <= 800 ? 140 : 280),
+    overscan: 0,
+    initialRect: { width, height: 320 },
+  })
+  return (
+    <div
+      className={styles.charts}
+      ref={container}
+      role="region"
+      aria-label={label}
+      tabIndex={0}
+    >
+      <div
+        className={styles.chartGrid}
+        style={{ height: virtualizer.getTotalSize() }}
+      >
+        {virtualizer.getVirtualItems().map(({ key, index, start }) => (
+          <div
+            className={styles.chartRow}
+            key={key}
+            data-index={index}
+            ref={virtualizer.measureElement}
+            style={{
+              gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
+              transform: `translateY(${start}px)`,
+            }}
+          >
+            {Array.from(
+              { length: Math.min(columns, count - index * columns) },
+              (_, i) => render(index * columns + i),
+            )}
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 export function CapacityChart({
   rows,
   type,
@@ -346,40 +427,41 @@ export function CapacityChart({
   formatDate,
   onSelect,
 }: CapacityChartProps) {
-  const grouped = new Map<string, ChartRow[]>()
-  const unitsByResource = new Map<string, Set<string>>()
-  const scaleMaxByUnit = new Map<string, number>()
-  for (const row of rows) {
-    const key = `${row.resourceId}\u0000${row.unit}`
-    const group = grouped.get(key)
-    if (group) group.push(row)
-    else grouped.set(key, [row])
-    let units = unitsByResource.get(row.resourceId)
-    if (!units) {
-      units = new Set()
-      unitsByResource.set(row.resourceId, units)
+  const { groups, unitsByResource, scaleMaxByUnit } = useMemo(() => {
+    const grouped = new Map<string, ChartRow[]>()
+    const unitsByResource = new Map<string, Set<string>>()
+    const scaleMaxByUnit = new Map<string, number>()
+    for (const row of rows) {
+      const key = `${row.resourceId}\u0000${row.unit}`
+      const group = grouped.get(key)
+      if (group) group.push(row)
+      else grouped.set(key, [row])
+      let units = unitsByResource.get(row.resourceId)
+      if (!units) {
+        units = new Set()
+        unitsByResource.set(row.resourceId, units)
+      }
+      units.add(row.unit)
+      const value =
+        type === 'ratio'
+          ? row.capacity !== null && row.capacity > 0 && row.demand !== null
+            ? (row.demand / row.capacity) * 100
+            : 0
+          : Math.max(row.capacity ?? 0, row.demand ?? 0)
+      scaleMaxByUnit.set(
+        row.unit,
+        Math.max(scaleMaxByUnit.get(row.unit) ?? 0, value),
+      )
     }
-    units.add(row.unit)
-    const value =
-      type === 'ratio'
-        ? row.capacity !== null && row.capacity > 0 && row.demand !== null
-          ? (row.demand / row.capacity) * 100
-          : 0
-        : Math.max(row.capacity ?? 0, row.demand ?? 0)
-    scaleMaxByUnit.set(
-      row.unit,
-      Math.max(scaleMaxByUnit.get(row.unit) ?? 0, value),
-    )
-  }
 
+    return { groups: [...grouped], unitsByResource, scaleMaxByUnit }
+  }, [rows, type])
   return (
-    <div
-      className={styles.charts}
-      role="region"
-      aria-label={label}
-      tabIndex={0}
-    >
-      {[...grouped.entries()].map(([key, points]) => {
+    <ChartGrid
+      count={groups.length}
+      label={label}
+      render={(index) => {
+        const [key, points] = groups[index]
         const [resourceId, unit] = key.split('\u0000')
         return (
           <CapacityPlot
@@ -406,7 +488,7 @@ export function CapacityChart({
             formatDate={formatDate}
           />
         )
-      })}
-    </div>
+      }}
+    />
   )
 }

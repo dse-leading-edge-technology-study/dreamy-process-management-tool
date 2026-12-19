@@ -27,6 +27,46 @@ afterEach(async () => {
   for (const client of clients.splice(0)) await client.dispose()
 })
 describe('settings persistence', () => {
+  it('restores capacity defaults while preserving concurrent changes to unrelated fields', async () => {
+    const name = crypto.randomUUID()
+    const api = createStubApi({ databaseName: name })
+    clients.push(api)
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ApiProvider api={api}>
+          <ThemeProvider>
+            <SettingsRoute />
+          </ThemeProvider>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    const scope = await screen.findByLabelText('集計範囲')
+    const chart = screen.getByLabelText('グラフ形式')
+    expect(scope).toHaveValue('')
+    expect(chart).toHaveValue('effort')
+    await userEvent.selectOptions(scope, 'project-1')
+    await userEvent.selectOptions(chart, 'ratio')
+    await api.savePreferences({
+      ...(await api.getPreferences()),
+      theme: 'dark',
+    })
+    await userEvent.click(screen.getByRole('button', { name: '保存' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('保存しました')
+    const reopened = createStubApi({ databaseName: name })
+    clients.push(reopened)
+    expect(await reopened.getPreferences()).toMatchObject({
+      capacityProjectId: 'project-1',
+      capacityChart: 'ratio',
+      theme: 'dark',
+    })
+    await userEvent.selectOptions(scope, '')
+    await userEvent.selectOptions(chart, 'effort')
+    await userEvent.click(screen.getByRole('button', { name: '保存' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('保存しました')
+    const cleared = await reopened.getPreferences()
+    expect(cleared.capacityChart).toBeUndefined()
+    expect(cleared.capacityProjectId).toBeUndefined()
+  })
   it('saves progress display settings and restores them on reopening', async () => {
     const name = crypto.randomUUID()
     const api = createStubApi({ databaseName: name })

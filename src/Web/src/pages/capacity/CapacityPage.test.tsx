@@ -160,8 +160,8 @@ describe('CapacityPage', () => {
         screen.getByRole('img', { name: /設計 · 計画工数と有効工数/ }),
       ).toBeInTheDocument()
       expect(
-        screen.getByRole('img', { name: /設計班 · 計画工数と有効工数/ }),
-      ).toBeInTheDocument()
+        screen.queryByRole('img', { name: /設計班 · 計画工数と有効工数/ }),
+      ).not.toBeInTheDocument()
       expect(screen.getByLabelText('開始日')).toHaveValue('2026-11-26')
       expect(screen.getByLabelText('完了日')).toHaveValue('2026-11-28')
       expect(getCapacity).toHaveBeenLastCalledWith(
@@ -216,6 +216,9 @@ describe('CapacityPage', () => {
         const branch = screen.getByRole('button', { name: '設計' })
         expect(branch).toHaveAttribute('aria-expanded', 'false')
         await user.click(branch)
+        expect(
+          screen.getByRole('img', { name: /設計班 · 計画工数と有効工数/ }),
+        ).toBeVisible()
         const overload = screen.getByRole('button', {
           name: /設計班.*150%.*過負荷/,
         })
