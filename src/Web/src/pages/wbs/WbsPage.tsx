@@ -84,7 +84,7 @@ export default function WbsPage() {
     (!querySelection || Boolean(selected))
   const allRows = hierarchyRows(tasks.data ?? [])
   const rows = allRows.filter((task) =>
-    `${task.code} ${task.names[language] || task.name}`
+    `${task.code} ${task.name}`
       .toLocaleLowerCase()
       .includes(search.toLocaleLowerCase()),
   )
