@@ -4976,11 +4976,15 @@ class PersistentWorkspaceApi implements StubApi {
     const alerts = (await this.db.all('alerts')).filter(
       (row) => row.projectId === projectId && row.status !== 'resolved',
     )
-    const missing = (await this.db.all('alerts')).some(
-      (row) =>
-        row.projectId === projectId &&
-        row.type === 'missing-data' &&
-        row.status !== 'resolved',
+    // Treat the project as the parent of the visible roots. Each group
+    // contributes its rolled-up progress and leaf effort, never its own hours.
+    const visibleIds = new Set(rows.map((row) => row.id))
+    const progress = aggregateProgress(
+      rows
+        .filter((row) => !row.parentId || !visibleIds.has(row.parentId))
+        .map((row) => rollup.get(row.id) ?? row),
+      settings.aggregation,
+      project.progress,
     )
     return {
       project,
@@ -4989,7 +4993,7 @@ class PersistentWorkspaceApi implements StubApi {
         {
           id: 'progress',
           names: { ja: '進捗', en: 'Progress' },
-          value: project.progress,
+          value: progress,
           unit: '%',
         },
         {
@@ -5028,9 +5032,9 @@ class PersistentWorkspaceApi implements StubApi {
         {
           id: 'remaining-effort',
           names: { ja: '残工数', en: 'Remaining effort' },
-          value: missing ? effort.remaining : null,
+          value: effort.remaining,
           unit: 'h',
-          missingCount: missing ? effort.missing : 0,
+          missingCount: effort.missing,
         },
         {
           id: 'completed',

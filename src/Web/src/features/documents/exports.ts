@@ -20,6 +20,7 @@ export interface ExportOptions {
   columns?: readonly (typeof processFields)[number][]
 }
 export interface SummaryExportData {
+  progress: number | null
   processes: readonly Process[]
   wbs?: readonly Wbs[]
   alerts?: readonly Alert[]
@@ -403,7 +404,7 @@ export async function exportSummary(
     { field: 'project', value: project.names[options.locale] || project.name },
     { field: 'id', value: project.id },
     { field: 'period', value: `${project.startDate} — ${project.endDate}` },
-    { field: 'progress', value: project.progress },
+    { field: 'progress', value: summary.progress },
     ...(summary.attributes ?? []).map((definition) => {
       const value = project.attributes?.[definition.id] ?? null
       const option =

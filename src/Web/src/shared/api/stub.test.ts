@@ -702,6 +702,79 @@ describe('hierarchical process rollup', () => {
     await child('leaf-b', 6, 100)
     return api
   }
+  it('keeps weighted project progress and remaining hours consistent across reloads without alerts', async () => {
+    const databaseName = crypto.randomUUID()
+    const api = client(databaseName)
+    const seed = seedData()
+    const project = await api.create('projects', {
+      ...seed.projects[0],
+      id: 'qa-project',
+      code: 'QA',
+      progress: 0,
+    })
+    const add = (
+      code: string,
+      effort: number,
+      progress: number,
+      parentId: string | null = null,
+    ) =>
+      api.create('processes', {
+        ...seed.processes[0],
+        id: code,
+        code,
+        projectId: project.id,
+        parentId,
+        wbsId: null,
+        effort,
+        progress,
+        status: progress === 100 ? 'completed' : 'not-started',
+        actualStartDate: null,
+      })
+    const totals = async (reader = api) =>
+      Object.fromEntries(
+        (await reader.getProjectSummary(project.id)).metrics.map(
+          ({ id, value }) => [id, value],
+        ),
+      )
+
+    await add('done', 24, 100)
+    expect(await totals()).toMatchObject({
+      progress: 100,
+      'remaining-effort': 0,
+    })
+    const group = await add('group', 42, 50)
+    await add('prepare', 5.3, 0, group.id)
+    await add('build', 5.3, 0, group.id)
+    await add('verify', 5.4, 0, group.id)
+    const expected = {
+      progress: 60,
+      'planned-effort': 40,
+      'remaining-effort': 16,
+    }
+    expect(await totals()).toMatchObject(expected)
+    expect(await totals(client(databaseName))).toMatchObject(expected)
+    expect((await api.get('projects', project.id)).progress).toBe(0)
+  })
+  it('distinguishes missing, zero, and manually entered project progress under the published policy', async () => {
+    const api = client()
+    const progress = async () =>
+      (await api.getProjectSummary('project-1')).metrics.find(
+        (m) => m.id === 'progress',
+      )!.value
+    // The initial project has a leaf with no effort and a stored progress of 42.
+    expect(await progress()).toBeNull()
+    await publishValues(api, 'master-progress-policy', {
+      missingWeight: 'exclude',
+    })
+    expect(await progress()).toBe(0)
+    for (const id of ['process-1-2', 'process-1-3', 'process-1-4']) {
+      const process = await api.get('processes', id)
+      await api.update('processes', id, { version: process.version, effort: 0 })
+    }
+    expect(await progress()).toBeNull()
+    await publishValues(api, 'master-progress-policy', { zeroWeight: 'manual' })
+    expect(await progress()).toBe(42)
+  })
   it('sums only leaf effort over three levels and counts unset leaves', async () => {
     const api = await hierarchy()
     const metric = async () =>

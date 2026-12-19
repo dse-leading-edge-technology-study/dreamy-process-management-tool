@@ -198,17 +198,18 @@ export default function SummaryPage() {
       ])
       const metric = (id: string) =>
         current.metrics.find((metric) => metric.id === id)
-      const effort = (id: string) => metric(id)?.value ?? null
+      const metricValue = (id: string) => metric(id)?.value ?? null
       const file = await exportSummary(
         current.project,
         {
           processes: currentProcesses.items,
           wbs: currentWbs.items,
           alerts: currentAlerts.items,
-          plannedEffort: effort('planned-effort'),
+          progress: metricValue('progress'),
+          plannedEffort: metricValue('planned-effort'),
           missingEffortCount: metric('planned-effort')?.missingCount ?? 0,
-          actualEffort: effort('actual-effort'),
-          remainingEffort: effort('remaining-effort'),
+          actualEffort: metricValue('actual-effort'),
+          remainingEffort: metricValue('remaining-effort'),
           attributes: metadata.attributes,
         },
         { locale, format, calculatedAt: current.calculatedAt },
@@ -271,7 +272,14 @@ export default function SummaryPage() {
       id: `attribute:${field.id}`,
     })),
   ]
+  const progress = summary.data.metrics.find(
+    (metric) => metric.id === 'progress',
+  )?.value
   const formatField = (field: FieldDefinition) => {
+    if (field.id === 'progress')
+      return progress == null
+        ? '—'
+        : `${formatProgressNumber(progress, display)}%`
     const attributeId = field.id.startsWith('attribute:')
       ? field.id.slice(10)
       : null
@@ -282,8 +290,6 @@ export default function SummaryPage() {
         : project[field.id as StandardField]
     if (Array.isArray(value)) return value.join(', ') || '—'
     if (value == null || value === '') return '—'
-    if (field.id === 'progress')
-      return `${formatProgressNumber(Number(value), display)}%`
     return formatAttributeValue(value, field, {
       locale,
       formatNumber: (number) => display.formatNumber(number),

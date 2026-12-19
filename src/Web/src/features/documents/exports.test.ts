@@ -136,7 +136,7 @@ describe('actual document files', () => {
   it('embeds licensed Japanese font and produces loadable PDF pages and text resources', async () => {
     const file = await exportSummary(
       project,
-      { processes: [process] },
+      { processes: [process], progress: null },
       { locale: 'ja', format: 'pdf' },
     )
     const bytes = new Uint8Array(await file.blob.arrayBuffer())
@@ -275,6 +275,7 @@ describe('actual document files', () => {
       project,
       {
         processes: [completed, milestone],
+        progress: 60,
         plannedEffort: 0,
         actualEffort: null,
         remainingEffort: 0,
@@ -289,6 +290,7 @@ describe('actual document files', () => {
         values[String(row.getCell(1).value)] = row.getCell(3).value
     })
     expect(values).toMatchObject({
+      progress: 60,
       completed: 1,
       incomplete: 1,
       delayed: 1,
@@ -304,6 +306,7 @@ describe('actual document files', () => {
       { ...project, attributes: { model: 'mx', units: 3 } },
       {
         processes: [],
+        progress: null,
         attributes: [
           {
             id: 'model',
@@ -357,6 +360,7 @@ describe('actual document files', () => {
     const options = { locale: 'ja' as const, calculatedAt: '2026-12-01' }
     const data = {
       processes: [process],
+      progress: null,
       plannedEffort: 48,
       missingEffortCount: 2,
     }
@@ -371,7 +375,11 @@ describe('actual document files', () => {
       if (row.number > 2)
         values[String(row.getCell(1).value)] = row.getCell(3).value
     })
-    expect(values).toMatchObject({ plannedEffort: 48, missingEffortCount: 2 })
+    expect(values).toMatchObject({
+      progress: null,
+      plannedEffort: 48,
+      missingEffortCount: 2,
+    })
   })
   it('releases actual browser download URLs after the click', () => {
     vi.useFakeTimers()
