@@ -47,6 +47,9 @@ export const ja = {
   warnings: '警告',
   expired: '試算の有効期限が切れています',
   applyTitle: '生成候補を適用',
+  approvalNeeded:
+    '{{count}}件の工程変更を申請します。承認後に工程一覧に反映されます。',
+  applyImmediately: '{{count}}件の工程変更をすぐに反映します。',
   version: '版',
   source: '入力元',
   formula: '計算式',
@@ -144,6 +147,9 @@ export const en = {
   warnings: 'Warnings',
   expired: 'Trial has expired',
   applyTitle: 'Apply generation candidates',
+  approvalNeeded:
+    'Submit process changes ({{count}}) for approval. They will appear in the process list after approval.',
+  applyImmediately: 'Apply process changes ({{count}}) immediately.',
   version: 'Version',
   source: 'Source',
   formula: 'Formula',

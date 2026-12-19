@@ -1,3 +1,4 @@
+import { PendingGeneration } from './PendingGeneration'
 import { processProgressText } from '../../features/processes/progressText'
 import {
   useCallback,
@@ -1581,6 +1582,9 @@ export default function ProcessesPage() {
         }
         summary={
           <>
+            {!cross && primaryProject && (
+              <PendingGeneration projectId={primaryProject} />
+            )}
             <span role="status">
               {t('selected', { count: state.selectedIds.length })}
             </span>

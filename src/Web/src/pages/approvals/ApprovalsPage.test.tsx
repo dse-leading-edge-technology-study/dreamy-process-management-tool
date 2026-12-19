@@ -326,3 +326,98 @@ it('renders actual proposal timestamps using saved date, time and timezone prefe
   })
   expect(await screen.findAllByText(formatted)).not.toHaveLength(0)
 })
+
+async function returnedSchedule() {
+  const original = await api.get('processes', 'process-1-5')
+  const project = await api.get('projects', original.projectId)
+  const preview = await api.previewChange({
+    projectId: project.id,
+    baseVersion: project.version,
+    edits: [
+      {
+        processId: original.id,
+        startDate: '2026-11-20',
+        endDate: '2026-11-23',
+      },
+    ],
+    reason: 'Original schedule',
+  })
+  const pending = await api.submitChange({
+    previewId: preview.id,
+    reason: 'Original schedule',
+    idempotencyKey: crypto.randomUUID(),
+  })
+  return api.decideChange({
+    changeId: pending.id,
+    version: pending.version,
+    decision: 'return',
+    reason: 'Move by three days',
+  })
+}
+function renderApprovals(path = '/approvals') {
+  render(
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
+      <ApiProvider api={api}>
+        <MemoryRouter initialEntries={[path]}>
+          <ApprovalsPage />
+        </MemoryRouter>
+      </ApiProvider>
+    </QueryClientProvider>,
+  )
+}
+it('finds a returned request from an empty inbox and opens the same schedule with the proposed shift', async () => {
+  const original = await returnedSchedule()
+  const user = userEvent.setup()
+  renderApprovals()
+  const link = await screen.findByRole('link', {
+    name: 'My returned requests (1)',
+  })
+  expect(link).toHaveAttribute(
+    'href',
+    `/approvals?status=myReturns&proposal=${original.id}`,
+  )
+  expect(
+    screen.queryByRole('button', { name: original.reason }),
+  ).not.toBeInTheDocument()
+  await user.click(link)
+  expect(await screen.findByText('Move by three days')).toBeVisible()
+  expect(await screen.findByText('2026-11-18 – 2026-11-21')).toBeVisible()
+  await user.click(
+    screen.getByRole('button', { name: 'Revise and resubmit schedule' }),
+  )
+  const days = await screen.findByRole('spinbutton', { name: 'Days to move' })
+  expect(days).toHaveValue(2)
+  expect((await api.get('processes', 'process-1-5')).startDate).toBe(
+    '2026-11-18',
+  )
+  expect(await api.get('changes', original.id)).toMatchObject({
+    status: 'returned',
+    decisionReason: 'Move by three days',
+  })
+})
+it('only offers resubmission for the requester and checks current scheduling permissions', async () => {
+  const original = await returnedSchedule()
+  const path = `/approvals?proposal=${original.id}`
+  const session = await api.getSession()
+  const getSession = vi.spyOn(api, 'getSession').mockResolvedValue({
+    ...session,
+    user: { ...session.user!, id: 'someone-else' },
+  })
+  renderApprovals(path)
+  await screen.findByText('Move by three days')
+  expect(screen.queryByText('My returned requests (1)')).not.toBeInTheDocument()
+  expect(
+    screen.queryByRole('button', { name: 'Revise and resubmit schedule' }),
+  ).not.toBeInTheDocument()
+  cleanup()
+  getSession.mockRestore()
+  api.setScenario({ roles: ['guest'] })
+  renderApprovals(path)
+  expect(
+    await screen.findByRole('button', { name: 'Revise and resubmit schedule' }),
+  ).toBeDisabled()
+})

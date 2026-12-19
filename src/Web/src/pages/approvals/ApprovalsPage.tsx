@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import {
   ApiError,
   useApi,
@@ -9,7 +9,7 @@ import {
   useSession,
   invalidateFresh,
 } from '../../shared/api'
-import type { Change } from '../../shared/api'
+import type { Change, SearchCondition } from '../../shared/api'
 import { useTranslation } from '../../shared/i18n'
 import {
   Button,
@@ -27,16 +27,53 @@ import { ProposalDetails } from '../../features/governance/ProposalDetails'
 import { useDisplayPreferences } from '../../shared/hooks'
 import { Failure } from '../../features/governance/Failure'
 import { decideProposal } from '../../features/governance/workflow'
+import { ReturnedSchedule } from './ReturnedSchedule'
 import { Receipt } from '../../features/governance/Receipt'
 import {
   proposalTitle,
   requesterName,
 } from '../../features/governance/presentation'
 
-function Decision({ id, onClose }: { id: string; onClose: () => void }) {
+function MyReturns({ userId }: { userId: string }) {
+  const { t } = useTranslation('approvals')
+  const returned = useCollection('changes', {
+    status: 'returned',
+    conditions: [{ field: 'requestedBy', operator: 'eq', value: userId }],
+    sort: 'updatedAt',
+    direction: 'desc',
+    limit: 1,
+  })
+  if (returned.isError)
+    return (
+      <Button variant="ghost" onClick={() => void returned.refetch()}>
+        {t('retryReturns')}
+      </Button>
+    )
+  if (returned.isPending) return <span role="status">{t('loading')}</span>
+  if (!returned.data.total) return null
+  const params = new URLSearchParams({ status: 'myReturns' })
+  if (returned.data.total === 1)
+    params.set('proposal', returned.data.items[0].id)
+  return (
+    <Link to={`/approvals?${params}`}>
+      {t('myReturnCount', { count: returned.data.total })}
+    </Link>
+  )
+}
+
+function Decision({
+  id,
+  onClose,
+  onAccepted,
+}: {
+  id: string
+  onClose: () => void
+  onAccepted: (next: Change) => void
+}) {
   const { t, i18n } = useTranslation('approvals')
   const api = useApi()
   const cache = useQueryClient()
+  const session = useSession()
   const proposal = useEntity('changes', id)
   const [reason, setReason] = useState('')
   const [validation, setValidation] = useState(false)
@@ -161,6 +198,14 @@ function Decision({ id, onClose }: { id: string; onClose: () => void }) {
       )}
       {proposal.data && (
         <>
+          {proposal.data.status === 'returned' &&
+            proposal.data.kind === 'schedule' &&
+            proposal.data.requestedBy === session.data?.user?.id && (
+              <ReturnedSchedule
+                proposal={proposal.data}
+                onAccepted={onAccepted}
+              />
+            )}
           <ProposalDetails proposal={proposal.data} />
           <TextAreaField
             ref={reasonInput}
@@ -202,23 +247,35 @@ function Decision({ id, onClose }: { id: string; onClose: () => void }) {
 export default function ApprovalsPage() {
   const { t, i18n } = useTranslation('approvals')
   const [params, setParams] = useSearchParams()
+  const session = useSession()
+  const cache = useQueryClient()
   const status = params.get('status') ?? 'pending'
   const kind = params.get('type') ?? 'all'
   const projectId = params.get('project') ?? 'all'
+  const conditions: SearchCondition[] = []
+  if (kind !== 'all')
+    conditions.push({ field: 'kind', operator: 'eq', value: kind })
+  if (status === 'myReturns')
+    conditions.push({
+      field: 'requestedBy',
+      operator: 'eq',
+      value: session.data?.user?.id ?? '',
+    })
   const proposals = useCollection('changes', {
-    status: status === 'all' ? undefined : status,
-    projectId: projectId === 'all' ? undefined : projectId,
-    conditions:
-      kind === 'all'
+    status:
+      status === 'all'
         ? undefined
-        : [{ field: 'kind', operator: 'eq', value: kind }],
+        : status === 'myReturns'
+          ? 'returned'
+          : status,
+    projectId: projectId === 'all' ? undefined : projectId,
+    conditions: conditions.length ? conditions : undefined,
     sort: 'updatedAt',
     direction: 'desc',
     cursor: params.get('cursor') ?? undefined,
   })
   const projects = useCollection('projects', { limit: 1000 })
   const display = useDisplayPreferences()
-  const session = useSession()
   const selected = params.get('proposal')
   const changeFilter = (key: string, value: string) => {
     const next = new URLSearchParams(params)
@@ -237,8 +294,11 @@ export default function ApprovalsPage() {
       <ListPageHeader
         title={t('title')}
         onRefresh={() => {
-          void proposals.refetch()
+          void invalidateFresh(cache, { queryKey: ['workspace', 'changes'] })
         }}
+        summary={
+          session.data?.user && <MyReturns userId={session.data.user.id} />
+        }
         filters={
           <FilterBar
             active={
@@ -255,9 +315,13 @@ export default function ApprovalsPage() {
               label={t('status')}
               value={status}
               onChange={(value) => changeFilter('status', value)}
-              options={['pending', 'all', 'approved', 'returned'].map(
-                (value) => ({ value, label: t(value) }),
-              )}
+              options={[
+                'pending',
+                'all',
+                'approved',
+                'returned',
+                'myReturns',
+              ].map((value) => ({ value, label: t(value) }))}
             />
             <SelectField
               label={t('type')}
@@ -294,7 +358,7 @@ export default function ApprovalsPage() {
       {proposals.error && (
         <ErrorState
           onRetry={() => {
-            void proposals.refetch()
+            void invalidateFresh(cache, { queryKey: ['workspace', 'changes'] })
           }}
         />
       )}
@@ -383,7 +447,14 @@ export default function ApprovalsPage() {
         </Button>
       )}
       {selected && (
-        <Decision key={selected} id={selected} onClose={() => select()} />
+        <Decision
+          key={selected}
+          id={selected}
+          onClose={() => select()}
+          onAccepted={(next) =>
+            setParams({ status: next.status, proposal: next.id })
+          }
+        />
       )}
     </>
   )
