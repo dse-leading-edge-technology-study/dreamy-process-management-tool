@@ -642,7 +642,10 @@ describe('summary preferences and export', () => {
     const order = screen
       .getByRole('heading', { name: '受注情報' })
       .closest('section')!
-    expect(within(order).getByText('42.0%')).toBeVisible()
+    // Unset progress must not fall back to the project's stored 42%.
+    expect(
+      within(order).getByText('進捗率').nextElementSibling,
+    ).toHaveTextContent('—')
     expect(screen.getByRole('link', { name: child.names.ja })).toBeVisible()
     await userEvent.click(
       screen.getByRole('button', { name: '表示項目・警告' }),
@@ -663,6 +666,16 @@ describe('summary preferences and export', () => {
   it('uses the saved progress display settings for the overview', async () => {
     const api = createStubApi({ databaseName: crypto.randomUUID() })
     clients.push(api)
+    const milestone = await api.get('processes', 'process-1-5')
+    await api.update('processes', milestone.id, {
+      version: milestone.version,
+      effort: 0,
+    })
+    const leaf = await api.get('processes', 'process-1-3')
+    await api.update('processes', leaf.id, {
+      version: leaf.version,
+      progress: 50,
+    })
     const preferences = await api.getPreferences()
     await api.savePreferences({
       ...preferences,
@@ -680,7 +693,14 @@ describe('summary preferences and export', () => {
         </ApiProvider>
       </QueryClientProvider>,
     )
-    expect(await screen.findByText('42.00')).toBeVisible()
+    expect(await screen.findByText('16.66')).toBeVisible()
+    await userEvent.click(screen.getByRole('button', { name: 'Excel 出力' }))
+    await waitFor(() => expect(downloadFile).toHaveBeenCalledOnce())
+    expect(vi.mocked(exportSummary).mock.calls[0][1]).toMatchObject({
+      progress: 800 / 48,
+      plannedEffort: 48,
+      remainingEffort: 40,
+    })
     expect((await api.get('projects', 'project-1')).progress).toBe(42)
   })
   it('preserves externally updated alert settings when only indicators were edited', async () => {
@@ -778,6 +798,7 @@ describe('summary preferences and export', () => {
         processes: expect.any(Array),
         alerts: expect.any(Array),
         wbs: expect.any(Array),
+        progress: null,
         missingEffortCount: 1,
       }),
       expect.objectContaining({ locale: 'ja', format: 'xlsx' }),
