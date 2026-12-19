@@ -312,6 +312,7 @@ export interface Change extends Entity {
     result: AttributeValue
   }[]
   generationDetails?: {
+    inputNames?: Record<string, LocalizedName>
     templateId: string
     templateVersion: number
     validFrom: DateOnly | null

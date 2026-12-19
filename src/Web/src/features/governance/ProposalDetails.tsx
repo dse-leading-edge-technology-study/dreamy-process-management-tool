@@ -4,7 +4,8 @@ import { useSession } from '../../shared/api'
 import { useDisplayPreferences } from '../../shared/hooks'
 import { useTranslation } from '../../shared/i18n'
 import { Card, DataTable, StatusBadge } from '../../shared/ui'
-import { flattenDiffs } from '../versions/comparison'
+import { useGenerationLabel } from '../generation/useGenerationLabel'
+import { approvalRows, type ApprovalRow } from './approvalRows'
 import { useProcessOptions } from '../processes/queries'
 import { formatValue } from './format'
 import { useFieldLabel } from './useFieldLabel'
@@ -14,8 +15,19 @@ export function ProposalDetails({ proposal }: { proposal: Change }) {
   const display = useDisplayPreferences()
   const session = useSession()
   const fieldLabel = useFieldLabel(proposal.projectId, proposal.diffs)
+  const generationLabel = useGenerationLabel()
+  const label = (field: string) => {
+    if (proposal.kind === 'generation' && field.startsWith('attributes.')) {
+      const key = field.slice('attributes.'.length)
+      return (
+        generationLabel(key, proposal.generationDetails?.inputNames?.[key]) ??
+        fieldLabel(field)
+      )
+    }
+    return fieldLabel(field)
+  }
   const locale = display.language === 'en' ? 'en' : 'ja'
-  const rows = flattenDiffs(proposal.diffs, locale)
+  const rows = approvalRows(proposal, locale)
   const processes = useProcessOptions(
     'processes',
     {
@@ -38,10 +50,17 @@ export function ProposalDetails({ proposal }: { proposal: Change }) {
       row.entityName ? [[row.entityId, row.entityName] as const] : [],
     ),
   ])
-  const value = (field: string, entry: unknown) =>
-    field === 'status' && typeof entry === 'string'
-      ? t(`statusValues.${entry}`, { defaultValue: entry })
-      : formatValue(entry, t('unset'), display.language, display.preferences)
+  const value = (row: ApprovalRow, side: 'before' | 'after') => {
+    const entry = row[side]
+    const unit = side === 'before' ? row.beforeUnit : row.afterUnit
+    const formatted =
+      row.field === 'status' && typeof entry === 'string'
+        ? t(`statusValues.${entry}`, { defaultValue: entry })
+        : formatValue(entry, t('unset'), display.language, display.preferences)
+    return unit && typeof entry === 'number'
+      ? `${formatted} ${unit}`
+      : formatted
+  }
   return (
     <>
       <dl>
@@ -115,19 +134,19 @@ export function ProposalDetails({ proposal }: { proposal: Change }) {
               key: 'field',
               label: t('field'),
               sortable: true,
-              render: (row) => fieldLabel(row.field),
+              render: (row) => label(row.field),
             },
             {
               key: 'before',
               label: t('before'),
               whiteSpace: 'nowrap',
-              render: (row) => value(row.field, row.before),
+              render: (row) => value(row, 'before'),
             },
             {
               key: 'after',
               label: t('after'),
               whiteSpace: 'nowrap',
-              render: (row) => value(row.field, row.after),
+              render: (row) => value(row, 'after'),
             },
           ]}
         />
