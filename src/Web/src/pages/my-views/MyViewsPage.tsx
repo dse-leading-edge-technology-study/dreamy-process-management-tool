@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import {
   useCollectionPages,
@@ -112,14 +112,10 @@ function Workspace({
   const personal = saved.some((item) => item.id === view.id)
   const current = { ...view, ...changes }
   const { projectId, resourceId, startDate, endDate } = current
-  const selected = useMemo(
-    () =>
-      new Map(
-        projects
-          .filter((row) => !projectId || row.id === projectId)
-          .map((row) => [row.id, row]),
-      ),
-    [projects, projectId],
+  const selected = new Map(
+    projects
+      .filter((row) => !projectId || row.id === projectId)
+      .map((row) => [row.id, row]),
   )
   const missing = !!projectId && !selected.size
   const error = !endDate
