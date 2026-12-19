@@ -243,17 +243,14 @@ function CapacityPlot({
     )
     const data: ChartData<'line' | 'bar', (number | null)[], string> = {
       ...chartData,
-      datasets: chartData.datasets.map((dataset) => ({
-        ...dataset,
-        borderColor:
-          typeof dataset.borderColor === 'string'
-            ? (colors.get(dataset.borderColor) ?? dataset.borderColor)
-            : dataset.borderColor,
-        backgroundColor:
-          typeof dataset.backgroundColor === 'string'
-            ? (colors.get(dataset.backgroundColor) ?? dataset.backgroundColor)
-            : dataset.backgroundColor,
-      })),
+      datasets: chartData.datasets.map((dataset) => {
+        const copy = { ...dataset }
+        for (const key of ['borderColor', 'backgroundColor'] as const) {
+          const color = dataset[key]
+          if (typeof color === 'string') copy[key] = colors.get(color) ?? color
+        }
+        return copy
+      }),
     }
 
     const chart = new Chart(canvas, {
