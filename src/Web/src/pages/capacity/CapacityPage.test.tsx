@@ -176,7 +176,7 @@ describe('CapacityPage', () => {
       if (capacity === null) {
         expect(screen.getByText(/資源の管理者に設定を依頼/)).toBeVisible()
         expect(
-          within(screen.getByRole('dialog')).getByText('需要工数')
+          within(screen.getByRole('dialog')).getByText('計画工数')
             .nextElementSibling,
         ).toHaveTextContent('1.77')
       } else {
@@ -186,7 +186,7 @@ describe('CapacityPage', () => {
       }
       if (demand === null) {
         expect(
-          within(screen.getByRole('dialog')).getByText('需要工数')
+          within(screen.getByRole('dialog')).getByText('計画工数')
             .nextElementSibling,
         ).toHaveTextContent('—')
       }
@@ -427,7 +427,7 @@ describe('CapacityPage', () => {
     const tooltip = screen.getByRole('tooltip')
     expect(overload).toHaveAttribute('aria-describedby', tooltip.id)
     expect(tooltip).toHaveTextContent('負荷率: 333.33%')
-    expect(tooltip).toHaveTextContent('需要工数: 10')
+    expect(tooltip).toHaveTextContent('計画工数: 10')
     expect(tooltip).toHaveTextContent('有効工数: 3')
     expect(tooltip).toHaveTextContent('状態: 過負荷')
     await user.hover(tooltip)

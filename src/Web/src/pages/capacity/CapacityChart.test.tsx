@@ -16,7 +16,12 @@ vi.mock('chart.js/auto', () => ({
 
 type CapturedChart = {
   data: {
-    datasets: { label: string; data: (number | null)[] }[]
+    datasets: {
+      type: string
+      tension?: number
+      label: string
+      data: (number | null)[]
+    }[]
   }
   options: {
     plugins: {
@@ -33,7 +38,7 @@ type CapturedChart = {
     scales: {
       x: { ticks: { callback: (_value: unknown, index: number) => string } }
       y: {
-        max?: number
+        suggestedMax?: number
         ticks: { callback: (value: number) => string }
       }
     }
@@ -64,7 +69,7 @@ it('reports positive demand when capacity is zero without a ratio value', () => 
       period={{ startDate: '2026-11-26', endDate: '2026-11-26' }}
       label="負荷率"
       getResourceLabel={() => '資源'}
-      demandLabel="需要工数"
+      demandLabel="計画工数"
       capacityLabel="有効工数"
       noCapacityLabel="能力なし"
       formatDate={(date) => date}
@@ -78,6 +83,7 @@ it('reports positive demand when capacity is zero without a ratio value', () => 
     '0',
   )
   const { data, options } = lastChart()
+  expect(data.datasets[0]).toMatchObject({ type: 'line', tension: 0 })
   expect(data.datasets[0].data[0]).toBeNull()
   expect(data.datasets[1].data[0]).toBe(100)
   expect(options.plugins.tooltip.callbacks.title([{ dataIndex: 0 }])).toBe(
@@ -121,7 +127,7 @@ it('uses a shared effort scale and adds units to tooltip values', () => {
       period={{ startDate: '2026-11-26', endDate: '2026-11-26' }}
       label="計画工数と有効工数"
       getResourceLabel={(resourceId) => resourceId}
-      demandLabel="需要工数"
+      demandLabel="計画工数"
       capacityLabel="有効工数"
       noCapacityLabel="能力なし"
       formatDate={(date) => date}
@@ -131,13 +137,17 @@ it('uses a shared effort scale and adds units to tooltip values', () => {
   expect(screen.getByRole('img', { name: /r2/ })).toBeVisible()
   const charts = chartMock.configs as CapturedChart[]
   expect(charts).toHaveLength(2)
-  expect(charts.map((chart) => chart.options.scales.y.max)).toEqual([22, 22])
+  expect(charts.map((chart) => chart.options.scales.y.suggestedMax)).toEqual([
+    20, 20,
+  ])
+  expect(charts[0].data.datasets[0].type).toBe('bar')
+  expect(charts[0].data.datasets[1]).toMatchObject({ type: 'line', tension: 0 })
   expect(
     charts[0].options.plugins.tooltip.callbacks.label({
-      dataset: { label: '需要工数' },
+      dataset: { label: '計画工数' },
       parsed: { y: 2.6666 },
     }),
-  ).toBe('需要工数: 2.67 h')
+  ).toBe('計画工数: 2.67 h')
   expect(charts[0].options.scales.y.ticks.callback(10)).toBe('10')
 })
 
@@ -157,7 +167,7 @@ it('distinguishes source units in multiple ratio chart captions and image names'
       period={{ startDate: '2026-11-26', endDate: '2026-11-26' }}
       label="負荷率"
       getResourceLabel={() => '資源'}
-      demandLabel="需要工数"
+      demandLabel="計画工数"
       capacityLabel="有効工数"
       noCapacityLabel="能力なし"
       formatDate={(date) => date}
@@ -205,7 +215,7 @@ it.each([
         period={period}
         label="負荷率"
         getResourceLabel={() => '資源'}
-        demandLabel="需要工数"
+        demandLabel="計画工数"
         capacityLabel="有効工数"
         noCapacityLabel="能力なし"
         formatDate={(date) => date}
@@ -235,7 +245,7 @@ it('shows a separate 100% threshold series', () => {
       period={{ startDate: '2026-11-26', endDate: '2026-11-26' }}
       label="負荷率"
       getResourceLabel={() => '資源'}
-      demandLabel="需要工数"
+      demandLabel="計画工数"
       capacityLabel="有効工数"
       noCapacityLabel="能力なし"
       formatDate={(date) => date}
@@ -261,7 +271,7 @@ it('shows the full clipped range and a separate threshold for multiple weeks', (
       period={{ startDate: '2026-11-25', endDate: '2026-12-02' }}
       label="負荷率"
       getResourceLabel={() => '資源'}
-      demandLabel="需要工数"
+      demandLabel="計画工数"
       capacityLabel="有効工数"
       noCapacityLabel="能力なし"
       formatDate={(date) => date}

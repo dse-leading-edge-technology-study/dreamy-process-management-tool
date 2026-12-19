@@ -125,7 +125,7 @@ test('shows whole load ratios in day cells with details on hover', async ({
   await cell.hover()
   const tooltip = page.getByRole('tooltip')
   await expect(tooltip).toContainText('負荷率: 100%')
-  await expect(tooltip).toContainText('需要工数')
+  await expect(tooltip).toContainText('計画工数')
   await expect(tooltip).toContainText('有効工数')
   await expect(cell).toHaveAttribute('aria-describedby', /.+/)
   const box = await tooltip.boundingBox()

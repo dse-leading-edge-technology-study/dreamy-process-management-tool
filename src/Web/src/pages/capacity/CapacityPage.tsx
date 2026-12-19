@@ -41,7 +41,7 @@ import {
   capacityCellLabel,
   capacityPeriodStart,
   capacityStatus,
-  combineProjectCapacity,
+  loadProjectCapacity,
   groupCapacity,
   nextCapacityPeriod,
   resourceScope,
@@ -172,7 +172,7 @@ export default function CapacityPage() {
     setTooltip({ key, lines, target, ...tooltipPlacement(target) })
   }
   const projects = useCollectionPages('projects')
-  const resources = useCollectionPages('resources')
+  const resources = useCollectionPages('resources', { limit: 1000 })
   const [refreshing, setRefreshing] = useState(false)
   const refreshInProgress = useRef(false)
   const processIds = contribution?.row.processIds ?? []
@@ -214,29 +214,19 @@ export default function CapacityPage() {
   const completePeriod = Boolean(startDate && endDate)
   const invalidDates = completePeriod && endDate < startDate
   const canLoad = projects.isSuccess && completePeriod && !invalidDates
-  const selectedProjects = (projects.data ?? []).filter(
-    (project) => !projectId || project.id === projectId,
-  )
+  const selectedProjectIds = (projects.data ?? [])
+    .filter((project) => !projectId || project.id === projectId)
+    .map((project) => project.id)
   const query = useQuery({
     queryKey: [
       'workspace',
       'capacity',
       'cross-project',
-      selectedProjects.map((project) => project.id),
+      selectedProjectIds,
       period,
     ],
-    queryFn: async ({ signal }) => {
-      const results = await Promise.all(
-        selectedProjects.map((project) =>
-          api.getCapacity(project.id, period, signal),
-        ),
-      )
-      return {
-        items: combineProjectCapacity(results.map((result) => result.items)),
-        policy: results[0]?.policy,
-        calculatedAt: results.map((result) => result.calculatedAt).sort()[0],
-      }
-    },
+    queryFn: ({ signal }) =>
+      loadProjectCapacity(api, selectedProjectIds, period, signal),
     enabled: canLoad && resources.isSuccess && !refreshing,
   })
   const refreshCapacity = async () => {

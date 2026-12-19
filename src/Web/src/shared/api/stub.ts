@@ -98,6 +98,7 @@ export interface StubOptions {
   scenario?: StubScenario
 }
 export interface StubApi extends WorkspaceApi {
+  getProjectCapacity: NonNullable<WorkspaceApi['getProjectCapacity']>
   setScenario(scenario: StubScenario): void
   dispose(): Promise<void>
 }
@@ -4475,24 +4476,72 @@ class PersistentWorkspaceApi implements StubApi {
     const project = await this.require('projects', projectId)
     const start = filters.startDate ?? project.startDate,
       end = filters.endDate ?? project.endDate
+    return this.calculateCapacity(new Set([projectId]), start, end, signal)
+  }
+  async getProjectCapacity(
+    projectIds: readonly string[],
+    period: { startDate: string; endDate: string },
+    signal?: AbortSignal,
+  ): Promise<CapacityResult> {
+    await this.gate(signal)
+    const scope = new Set(projectIds)
+    const allowed = new Set(
+      (await this.db.all('projects'))
+        .filter(
+          (project) => !project.deletedAt && this.visible('projects', project),
+        )
+        .map((project) => project.id),
+    )
+    if (!scope.size || projectIds.some((id) => !allowed.has(id)))
+      throw problem(404, 'not-found')
+    return this.calculateCapacity(
+      scope,
+      period.startDate,
+      period.endDate,
+      signal,
+    )
+  }
+  private async calculateCapacity(
+    projectIds: Set<string>,
+    start: string,
+    end: string,
+    signal?: AbortSignal,
+  ): Promise<CapacityResult> {
     validateDates(start, end)
-    const resources = (await this.db.all('resources')).filter(
+    const resources = [...this.runtimeResources.values()].filter(
       (row) =>
         !row.deletedAt &&
-        (!row.projectId || row.projectId === projectId) &&
+        (!row.projectId || projectIds.has(row.projectId)) &&
         this.visible('resources', row),
     )
     const processes = (await this.db.all('processes')).filter(
       (row) =>
         !row.deletedAt &&
-        row.projectId === projectId &&
+        projectIds.has(row.projectId) &&
+        row.startDate <= end &&
+        row.endDate >= start &&
         this.visible('processes', row),
     )
-    const calendars = await this.db.all('masters')
+    // Index once instead of scanning every process for each resource and date.
+    const assignments = new Map<string, Process[]>()
+    for (const process of processes) {
+      const ids = process.resourceAllocations?.length
+        ? process.resourceAllocations.map((allocation) => allocation.resourceId)
+        : process.resourceIds
+      for (const id of new Set(ids)) {
+        const group = assignments.get(id)
+        if (group) group.push(process)
+        else assignments.set(id, [process])
+      }
+    }
+    const masters = await this.db.all('masters')
+    const calendars = new Map(
+      masters
+        .filter((row) => row.kind === 'calendar')
+        .map((row) => [row.id, row]),
+    )
     const working = (calendarId: string, date: string) => {
-      const calendar = calendars.find(
-        (row) => row.id === calendarId && row.kind === 'calendar',
-      )
+      const calendar = calendars.get(calendarId)
       return (
         (calendar?.workingWeekdays ?? [1, 2, 3, 4, 5]).includes(
           new Date(`${date}T00:00:00Z`).getUTCDay(),
@@ -4537,9 +4586,13 @@ class PersistentWorkspaceApi implements StubApi {
     )
     const items: CapacityResult['items'] = []
     for (const resource of resources) {
+      const assigned = (assignments.get(resource.id) ?? []).filter(
+        (process) =>
+          !resource.projectId || resource.projectId === process.projectId,
+      )
       for (let date = start; date <= end; date = shift(date, 1)) {
         signal?.throwIfAborted()
-        const contributors = processes.filter(
+        const contributors = assigned.filter(
           (row) =>
             (row.resourceAllocations?.length
               ? row.resourceAllocations.some(
@@ -4605,7 +4658,7 @@ class PersistentWorkspaceApi implements StubApi {
         })
       }
     }
-    const policy = calendars.find(
+    const policy = masters.find(
       (master) =>
         master.kind === 'capacity-policy' && master.status === 'published',
     )

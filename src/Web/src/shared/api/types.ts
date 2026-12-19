@@ -1103,6 +1103,11 @@ export interface WorkspaceApi {
   getMasterDefinitions(): Promise<MasterDefinition[]>
   getWbsMetadata(projectId: string): Promise<WbsMetadata>
   getIntegrationDefinition(): Promise<IntegrationDefinition>
+  getProjectCapacity?(
+    projectIds: readonly string[],
+    period: { startDate: string; endDate: string },
+    signal?: AbortSignal,
+  ): Promise<CapacityResult>
   getCapacity(
     projectId: string,
     filters?: ListFilters,

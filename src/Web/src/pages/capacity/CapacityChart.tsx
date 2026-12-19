@@ -9,6 +9,7 @@ import styles from './capacity.module.css'
 type ChartRow = Omit<CapacityRow, 'remaining'>
 
 type CapacityChartProps = {
+  onSelect?: (row: ChartRow) => void
   rows: ChartRow[]
   type: 'effort' | 'ratio'
   scale: 'day' | 'week' | 'month'
@@ -61,7 +62,9 @@ function CapacityPlot({
   capacityLabel,
   noCapacityLabel,
   formatDate,
+  onSelect,
 }: {
+  onSelect?: CapacityChartProps['onSelect']
   rows: ChartRow[]
   type: CapacityChartProps['type']
   scale: CapacityChartProps['scale']
@@ -85,7 +88,7 @@ function CapacityPlot({
   const legendId = useId()
   const descriptionId = useId()
   const chartData = useMemo<
-    ChartData<'line', (number | null)[], string>
+    ChartData<'line' | 'bar', (number | null)[], string>
   >(() => {
     const dates = points.map((row) =>
       formatRange(
@@ -99,6 +102,7 @@ function CapacityPlot({
         labels: dates,
         datasets: [
           {
+            type: 'line',
             label,
             data: points.map((row) =>
               row.capacity === null || row.demand === null || row.capacity <= 0
@@ -110,10 +114,11 @@ function CapacityPlot({
             pointRadius: 2,
             pointHoverRadius: 5,
             borderWidth: 2,
-            tension: 0.25,
+            tension: 0,
             spanGaps: false,
           },
           {
+            type: 'line',
             label: '100%',
             data: points.map(() => 100),
             borderColor: 'var(--danger)',
@@ -130,17 +135,14 @@ function CapacityPlot({
       labels: dates,
       datasets: [
         {
+          type: 'bar',
+          order: 1,
           label: demandLabel,
           data: points.map((row) => row.demand),
-          borderColor: 'var(--primary)',
           backgroundColor: 'var(--primary)',
-          pointRadius: 2,
-          pointHoverRadius: 5,
-          borderWidth: 2,
-          tension: 0.25,
-          spanGaps: false,
         },
         {
+          type: 'line',
           label: capacityLabel,
           data: points.map((row) => row.capacity),
           borderColor: 'var(--success)',
@@ -148,7 +150,7 @@ function CapacityPlot({
           pointRadius: 2,
           pointHoverRadius: 5,
           borderWidth: 2,
-          tension: 0.25,
+          tension: 0,
           spanGaps: false,
         },
       ],
@@ -163,9 +165,14 @@ function CapacityPlot({
     scale,
     type,
   ])
-  const chartOptions = useMemo<ChartOptions<'line'>>(() => {
+  const chartOptions = useMemo<ChartOptions<'line' | 'bar'>>(() => {
     return {
       responsive: true,
+      animation: false,
+      onClick: (_event, elements) => {
+        const row = points[elements[0]?.index ?? -1]
+        if (row) onSelect?.(row)
+      },
       maintainAspectRatio: false,
       interaction: { intersect: false, mode: 'index' },
       plugins: {
@@ -186,6 +193,7 @@ function CapacityPlot({
       },
       scales: {
         x: {
+          offset: type === 'effort',
           grid: { display: false },
           ticks: {
             autoSkip: true,
@@ -202,24 +210,20 @@ function CapacityPlot({
         },
         y: {
           beginAtZero: true,
-          max:
-            type === 'ratio'
-              ? Math.max(110, Math.ceil((scaleMax * 1.1) / 10) * 10)
-              : scaleMax > 0
-                ? scaleMax * 1.1
-                : undefined,
+          suggestedMax: type === 'ratio' ? Math.max(100, scaleMax) : scaleMax,
           title: {
             display: true,
             text: type === 'ratio' ? '%' : unit,
           },
           ticks: {
+            maxTicksLimit: 5,
             callback: (value) =>
               type === 'ratio' ? `${value}%` : String(value),
           },
         },
       },
     }
-  }, [formatDate, period, points, scale, scaleMax, type, unit])
+  }, [formatDate, period, points, scale, scaleMax, type, unit, onSelect])
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -237,7 +241,7 @@ function CapacityPlot({
         css.getPropertyValue(name).trim() || fallback,
       ]),
     )
-    const data: ChartData<'line', (number | null)[], string> = {
+    const data: ChartData<'line' | 'bar', (number | null)[], string> = {
       ...chartData,
       datasets: chartData.datasets.map((dataset) => ({
         ...dataset,
@@ -253,12 +257,12 @@ function CapacityPlot({
     }
 
     const chart = new Chart(canvas, {
-      type: 'line',
+      type: type === 'effort' ? 'bar' : 'line',
       data,
       options: chartOptions,
     })
     return () => chart.destroy()
-  }, [chartData, chartOptions])
+  }, [chartData, chartOptions, type])
 
   const range =
     points.length === 0
@@ -293,15 +297,12 @@ function CapacityPlot({
         <canvas
           ref={canvasRef}
           role="img"
+          style={onSelect ? { cursor: 'pointer' } : undefined}
           aria-label={chartLabel}
           aria-describedby={`${legendId} ${descriptionId}`}
         />
       </div>
-      <ul
-        id={legendId}
-        className={styles.chartLegend}
-        aria-label={`${chartLabel} 凡例`}
-      >
+      <ul id={legendId} className={styles.chartLegend} aria-label={chartLabel}>
         {type === 'ratio' ? (
           <>
             <li data-series="ratio">{label}</li>
@@ -346,6 +347,7 @@ export function CapacityChart({
   capacityLabel,
   noCapacityLabel,
   formatDate,
+  onSelect,
 }: CapacityChartProps) {
   const grouped = new Map<string, ChartRow[]>()
   const unitsByResource = new Map<string, Set<string>>()
@@ -386,6 +388,7 @@ export function CapacityChart({
           <CapacityPlot
             key={key}
             rows={points}
+            onSelect={onSelect}
             type={type}
             scale={scale}
             period={period}
