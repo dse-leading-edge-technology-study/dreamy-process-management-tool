@@ -92,3 +92,50 @@ it('retains master-only settings together with the effective resource changes, i
     ['capacity', 0],
   ])
 })
+
+it.each([
+  ['ja', '機種（標準）', '機種（テンプレート）'],
+  ['en', 'Model (standard)', 'Machine type (template)'],
+] as const)(
+  'keeps both model values distinguishable in %s, including older proposals',
+  async (language, standard, template) => {
+    await i18n.changeLanguage(language)
+    const project = await api.get('projects', 'project-1')
+    const preview = await api.trialGeneration({
+      projectId: project.id,
+      baseVersion: project.version,
+      templateId: 'template-standard',
+      startDate: '2027-01-11',
+      policy: 'preserve-manual',
+      conditions: { model: 'A-100', machineType: 'B-200', quantity: 1 },
+    })
+    const pending = await api.applyGeneration({
+      previewId: preview.id,
+      reason: 'Check model',
+      idempotencyKey: crypto.randomUUID(),
+    })
+    expect(pending.generationDetails?.inputNames?.machineType.ja).toBe('機種')
+    for (const inputNames of [
+      pending.generationDetails?.inputNames,
+      undefined,
+    ]) {
+      const view = show({
+        ...pending,
+        generationDetails: { ...pending.generationDetails!, inputNames },
+      })
+      for (const [name, value] of [
+        [standard, 'A-100'],
+        [template, 'B-200'],
+      ]) {
+        const fields = screen.getAllByRole('cell', { name })
+        expect(fields).toHaveLength(3)
+        for (const field of fields)
+          expect(field.closest('tr')).toHaveTextContent(value)
+      }
+      expect(
+        screen.queryByRole('cell', { name: /^(属性|Attributes)$/ }),
+      ).toBeNull()
+      view.unmount()
+    }
+  },
+)

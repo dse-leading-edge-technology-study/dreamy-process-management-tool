@@ -36,6 +36,7 @@ import {
   applyRequest,
   previewMatches,
 } from '../../features/generation/generation'
+import { useGenerationLabel } from '../../features/generation/useGenerationLabel'
 import styles from './generation.module.css'
 import { GenerationDetails } from '../../features/generation/GenerationDetails'
 
@@ -113,6 +114,7 @@ function GenerationForm({
       ? undefined
       : value
   }
+  const generationLabel = useGenerationLabel()
   const definitions = template?.inputDefinitions ?? template?.definitions ?? []
   const policyDefinition = definitions.find((field) => field.id === 'policy')
   const policyCodes =
@@ -394,7 +396,10 @@ function GenerationForm({
                 ].includes(field.id),
             )
             .map((field) =>
-              fieldControl(field.id, field.names[language] || field.names.ja),
+              fieldControl(
+                field.id,
+                generationLabel(field.id, field.names) ?? field.names.ja,
+              ),
             )}
           <Controller
             name="policy"
@@ -751,9 +756,12 @@ function GenerationForm({
                   key: 'key',
                   label: t('field'),
                   render: (row) =>
-                    definitions.find((definition) => definition.id === row.key)
-                      ?.names[language] ??
-                    t(row.key, { defaultValue: row.key }),
+                    generationLabel(
+                      row.key,
+                      definitions.find(
+                        (definition) => definition.id === row.key,
+                      )?.names,
+                    ) ?? t(row.key, { defaultValue: row.key }),
                 },
                 {
                   key: 'value',

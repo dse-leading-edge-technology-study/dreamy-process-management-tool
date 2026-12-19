@@ -4,6 +4,7 @@ import { useSession } from '../../shared/api'
 import { useDisplayPreferences } from '../../shared/hooks'
 import { useTranslation } from '../../shared/i18n'
 import { Card, DataTable, StatusBadge } from '../../shared/ui'
+import { useGenerationLabel } from '../generation/useGenerationLabel'
 import { approvalRows, type ApprovalRow } from './approvalRows'
 import { useProcessOptions } from '../processes/queries'
 import { formatValue } from './format'
@@ -14,6 +15,17 @@ export function ProposalDetails({ proposal }: { proposal: Change }) {
   const display = useDisplayPreferences()
   const session = useSession()
   const fieldLabel = useFieldLabel(proposal.projectId, proposal.diffs)
+  const generationLabel = useGenerationLabel()
+  const label = (field: string) => {
+    if (proposal.kind === 'generation' && field.startsWith('attributes.')) {
+      const key = field.slice('attributes.'.length)
+      return (
+        generationLabel(key, proposal.generationDetails?.inputNames?.[key]) ??
+        fieldLabel(field)
+      )
+    }
+    return fieldLabel(field)
+  }
   const locale = display.language === 'en' ? 'en' : 'ja'
   const rows = approvalRows(proposal, locale)
   const processes = useProcessOptions(
@@ -122,7 +134,7 @@ export function ProposalDetails({ proposal }: { proposal: Change }) {
               key: 'field',
               label: t('field'),
               sortable: true,
-              render: (row) => fieldLabel(row.field),
+              render: (row) => label(row.field),
             },
             {
               key: 'before',

@@ -19,6 +19,10 @@ export function approvalRows(
   proposal: Change,
   locale: 'ja' | 'en',
 ): ApprovalRow[] {
+  if (proposal.kind === 'generation')
+    return flattenDiffs(proposal.diffs, locale).filter(
+      (row) => !(empty(row.before) && empty(row.after)),
+    )
   if (proposal.kind !== 'master') return flattenDiffs(proposal.diffs, locale)
 
   const resources = new Map(

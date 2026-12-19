@@ -3762,6 +3762,12 @@ class PersistentWorkspaceApi implements StubApi {
         result: (diff.after as Process).effort,
       }))
       preview.generationDetails = {
+        // Keep the field names valid for this request even after template edits.
+        inputNames: Object.fromEntries(
+          (template.inputDefinitions ?? template.definitions ?? []).map(
+            ({ id, names }) => [id, names],
+          ),
+        ),
         templateId: template.id,
         templateVersion: template.version,
         validFrom,

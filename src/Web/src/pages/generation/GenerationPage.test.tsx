@@ -333,6 +333,12 @@ describe('GenerationPage', () => {
         { target: { value: 'template-standard' } },
       )
       expect(screen.getByRole('spinbutton', { name: /台数/ })).toHaveValue(1)
+      fireEvent.change(screen.getByLabelText('機種（標準）'), {
+        target: { value: 'A-100' },
+      })
+      fireEvent.change(screen.getByLabelText('機種（テンプレート）'), {
+        target: { value: 'B-200' },
+      })
       await waitFor(() =>
         expect(
           screen.getByRole('button', { name: '試算・差分表示' }),
@@ -351,6 +357,13 @@ describe('GenerationPage', () => {
       expect(
         await screen.findByText('baseEffort * multiplier'),
       ).toBeInTheDocument()
+      for (const [label, value] of [
+        ['機種（標準）', 'A-100'],
+        ['機種（テンプレート）', 'B-200'],
+      ]) {
+        const cell = await screen.findByRole('cell', { name: label })
+        expect(cell.closest('tr')).toHaveTextContent(value)
+      }
       expect(
         (await api.list('processes', { projectId: 'project-1' })).items,
       ).toEqual(before.items)
