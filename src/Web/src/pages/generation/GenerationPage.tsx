@@ -177,6 +177,10 @@ function GenerationForm({
       setOperationKey(null)
     },
   })
+  const showResult = async (generationId: string | undefined) => {
+    await invalidateFresh(client, { queryKey: ['workspace'] })
+    navigate(`/projects/${project.id}/processes`, { state: { generationId } })
+  }
   const apply = useMutation({
     mutationFn: () =>
       api.applyGeneration(
@@ -187,18 +191,14 @@ function GenerationForm({
         ),
       ),
     retry: false,
-    onSuccess: async () => {
-      await invalidateFresh(client, { queryKey: ['workspace'] })
-      navigate(`/projects/${project.id}/processes`)
-    },
+    onSuccess: (change) => showResult(change.id),
   })
   const receipt = useMutation({
     mutationFn: () => api.getOperationReceipt(operationKey!),
     retry: false,
     onSuccess: async (result) => {
       if (result.status === 'accepted') {
-        await invalidateFresh(client, { queryKey: ['workspace'] })
-        navigate(`/projects/${project.id}/processes`)
+        await showResult(result.result?.id)
       }
     },
   })
@@ -608,6 +608,14 @@ function GenerationForm({
           </Button>
         }
       >
+        <p>
+          {t(
+            preview?.change.approvalRequired === false
+              ? 'applyImmediately'
+              : 'approvalNeeded',
+            { count: diffs.length },
+          )}
+        </p>
         <TextAreaField
           label={t('reason')}
           value={reason}

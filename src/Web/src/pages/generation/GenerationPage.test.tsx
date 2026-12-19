@@ -293,6 +293,11 @@ describe('GenerationPage', () => {
       target: { value: '' },
     })
     fireEvent.click(screen.getByRole('button', { name: '生成・再生成を適用' }))
+    expect(
+      screen.getByText(
+        '1件の工程変更を申請します。承認後に工程一覧に反映されます。',
+      ),
+    ).toBeVisible()
     fireEvent.change(screen.getByRole('textbox', { name: /適用理由/ }), {
       target: { value: 'Ready' },
     })

@@ -62,6 +62,7 @@ export interface ChangeDialogProps {
   projectId: string
   processes: Process[]
   initialEdits?: ScheduleEdit[]
+  initialDays?: number
   initialDependency?: boolean
   onClose: () => void
   onAccepted: (change: Change) => void
@@ -77,6 +78,7 @@ export function ChangeDialog({
   projectId,
   processes,
   initialEdits,
+  initialDays,
   initialDependency,
   onClose,
   onAccepted,
@@ -218,7 +220,7 @@ export function ChangeDialog({
   } = useForm<ChangeForm>({
     defaultValues: {
       method: initialEdits ? 'date' : 'days',
-      days: initialDependency ? '0' : '',
+      days: initialDependency ? '0' : (initialDays?.toString() ?? ''),
       startDate: initialEdits?.[0]?.startDate ?? processes[0]?.startDate ?? '',
       endDate: initialEdits?.[0]?.endDate ?? processes[0]?.endDate ?? '',
       reason: '',

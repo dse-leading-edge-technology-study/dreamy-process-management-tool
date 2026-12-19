@@ -65,6 +65,52 @@ function setup(path = '/projects/project-1/processes', actions?: HTMLElement) {
 }
 
 describe('integrated process workspace', () => {
+  it.each(['approve', 'return'] as const)(
+    'links the persisted pending generation to its approval until %s',
+    async (decision) => {
+      const project = await api.get('projects', 'project-1')
+      const preview = await api.trialGeneration({
+        projectId: project.id,
+        baseVersion: project.version,
+        startDate: '2027-01-11',
+        templateId: 'template-standard',
+      })
+      const request = await api.applyGeneration({
+        previewId: preview.id,
+        reason: 'Generate',
+        idempotencyKey: crypto.randomUUID(),
+      })
+      const count = async () =>
+        (await api.list('processes', { projectId: project.id })).total
+      expect(await count()).toBe(5)
+      setup()
+      const label = 'Generation (3) pending approval'
+      expect(await screen.findByRole('link', { name: label })).toHaveAttribute(
+        'href',
+        `/approvals?project=project-1&type=generation&status=pending&proposal=${request.id}`,
+      )
+      cleanup()
+      setup('/projects/project-2/processes')
+      await screen.findByText('0 selected')
+      expect(
+        screen.queryByRole('link', { name: label }),
+      ).not.toBeInTheDocument()
+      cleanup()
+      await api.decideChange({
+        changeId: request.id,
+        version: request.version,
+        decision,
+        reason: 'Reviewed',
+      })
+      setup()
+      await screen.findByRole('button', { name: 'PJ-2026-001-5' })
+      expect(
+        screen.queryByRole('link', { name: label }),
+      ).not.toBeInTheDocument()
+      expect(await count()).toBe(decision === 'approve' ? 8 : 5)
+    },
+  )
+
   it.each(['processes', 'gantt'])(
     'uses saved progress formatting in %s without changing process values',
     async (mode) => {
