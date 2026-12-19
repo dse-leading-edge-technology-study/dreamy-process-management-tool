@@ -323,6 +323,56 @@ describe('my work tabs and access', () => {
     await userEvent.type(input, '55')
     return { api, target, input }
   }
+  it('cancels completion without writing and can save progress alone', async () => {
+    const { api, input, target } = await openFirstProcess()
+    await userEvent.clear(input)
+    await userEvent.type(input, '100')
+    expect(await screen.findByText(/状態は「未着手」のまま/)).toBeVisible()
+    await userEvent.click(
+      screen.getByRole('button', { name: '完了登録へ進む' }),
+    )
+    await userEvent.click(await screen.findByRole('button', { name: '取消' }))
+    expect(input).toHaveValue(100)
+    expect((await api.get('processes', target.id)).version).toBe(target.version)
+    await userEvent.click(screen.getByRole('button', { name: '進捗のみ保存' }))
+    await waitFor(async () =>
+      expect(await api.get('processes', target.id)).toMatchObject({
+        status: target.status,
+        progress: 100,
+        actualStartDate: target.actualStartDate,
+        actualEndDate: target.actualEndDate,
+      }),
+    )
+  })
+  it('confirms status and actual dates before completing the same process', async () => {
+    const api = setup()
+    const target = await api.get('processes', 'process-1-3')
+    const open = await screen.findByRole('button', { name: target.names.ja })
+    await userEvent.click(open)
+    const progress = await screen.findByLabelText('進捗率（%）')
+    await userEvent.clear(progress)
+    await userEvent.type(progress, '100')
+    await userEvent.click(
+      screen.getByRole('button', { name: '完了登録へ進む' }),
+    )
+    const editor = within(
+      await screen.findByRole('dialog', { name: '工程の編集' }),
+    )
+    expect(
+      await editor.findByRole('button', { name: /完了 状態/ }),
+    ).toBeEnabled()
+    expect(editor.getByLabelText('進捗（%）')).toHaveValue(100)
+    await userEvent.type(editor.getByLabelText('実績開始日'), target.startDate)
+    await userEvent.type(editor.getByLabelText('実績終了日'), target.endDate)
+    await userEvent.click(editor.getByRole('button', { name: '保存' }))
+    await waitFor(() => expect(open).not.toBeInTheDocument())
+    expect(await api.get('processes', target.id)).toMatchObject({
+      status: 'completed',
+      progress: 100,
+      actualStartDate: target.startDate,
+      actualEndDate: target.endDate,
+    })
+  })
   it('confirms before discarding unsaved progress from footer actions', async () => {
     await openFirstProcess()
     const closers = screen.getAllByRole('button', { name: '閉じる' })

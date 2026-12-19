@@ -32,3 +32,36 @@ test('saving a long form reveals the first invalid control and its error', async
     page.getByRole('heading', { name: '工程詳細', exact: true }).first(),
   ).toBeVisible()
 })
+
+test('100% stays open until completion and actual dates are confirmed', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 749 })
+  await page.goto('/my-work')
+  const row = page
+    .getByRole('row')
+    .filter({ hasText: '東工場 生産ライン更新' })
+    .filter({ hasText: '組立' })
+  const progress = page.getByLabel('進捗率（%）')
+  await row.getByRole('button', { name: '組立' }).click()
+  await progress.fill('100')
+  await expect(page.getByText(/状態は「未着手」のまま/)).toBeVisible()
+  await page.getByRole('button', { name: '進捗のみ保存' }).click()
+  await expect(row).toContainText('100.0%')
+  await row.getByRole('button', { name: '組立' }).click()
+  await page.getByRole('button', { name: '完了登録へ進む' }).click()
+  const editor = page.getByRole('dialog', { name: '工程の編集' })
+  await editor.getByLabel('実績開始日').fill('2026-11-10')
+  await editor.getByLabel('実績終了日').fill('2026-11-13')
+  await editor.getByRole('button', { name: '保存' }).click()
+  await expect(editor).not.toBeVisible()
+  await expect(row).toHaveCount(0)
+  await page.reload()
+  await expect(
+    page.getByRole('row').filter({ hasText: '調達' }).first(),
+  ).toBeVisible()
+  await expect(row).toHaveCount(0)
+  await page.goto('/projects/project-1/processes/process-1-3')
+  await expect(page.getByText('完了', { exact: true }).first()).toBeVisible()
+  await expect(page.getByText('100.0%', { exact: true })).toBeVisible()
+})

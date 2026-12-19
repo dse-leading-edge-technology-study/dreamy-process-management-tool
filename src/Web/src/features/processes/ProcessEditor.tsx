@@ -63,6 +63,7 @@ interface EditForm {
 export interface ProcessEditorProps {
   projectId: string
   process?: Process
+  completing?: boolean
   wbsId?: string
   draft?: Record<string, AttributeValue>
   onClose: () => void
@@ -95,6 +96,7 @@ function defaults(process?: Process): EditForm {
 export function ProcessEditor({
   projectId,
   process,
+  completing,
   wbsId,
   draft,
   onClose,
@@ -145,7 +147,11 @@ export function ProcessEditor({
     setValue,
     setError,
     formState: { isDirty, errors, submitCount },
-  } = useForm<EditForm>({ defaultValues: defaults(process) })
+  } = useForm<EditForm>({
+    defaultValues: completing
+      ? { ...defaults(process), progress: '100', status: 'completed' }
+      : defaults(process),
+  })
   useEffect(() => {
     if (!sourceWbs.data || process || isDirty) return
     const wbs = sourceWbs.data
