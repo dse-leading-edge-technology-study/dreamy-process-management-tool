@@ -3,7 +3,13 @@ import { Link } from 'react-router-dom'
 import type { MyViewPanel, Process, Project } from '../../shared/api'
 import { useDisplayPreferences } from '../../shared/hooks'
 import { useTranslation } from '../../shared/i18n'
-import { Button, DataTable, EmptyState, TruncatedText } from '../../shared/ui'
+import {
+  Button,
+  DataTable,
+  EmptyState,
+  TruncatedText,
+  type Column,
+} from '../../shared/ui'
 import { processProgressText } from '../../features/processes/progressText'
 import { processWarnings } from '../my-work/model'
 import styles from './myViews.module.css'
@@ -31,6 +37,75 @@ export function ProcessTable({
   const last = Math.ceil(rows.length / pageSize) - 1
   const current = Math.min(page, last)
   const from = current * pageSize
+  const code: Column<Process> = {
+    key: 'code',
+    kind: 'code',
+    label: t('capacity:code'),
+    render: (row) => (
+      <Link
+        to={
+          '/projects/' +
+          encodeURIComponent(row.projectId) +
+          '/processes/' +
+          encodeURIComponent(row.id)
+        }
+      >
+        {row.code || t('common:processDetail')}
+      </Link>
+    ),
+  }
+  const name: Column<Process> = {
+    key: 'name',
+    kind: 'name',
+    label: t('capacity:name'),
+    render: (row) => (
+      <TruncatedText text={row.names[display.language] || row.name} />
+    ),
+  }
+  const projectId: Column<Process> = {
+    key: 'projectId',
+    kind: 'name',
+    label: t('capacity:project'),
+    render: (row) => {
+      const project = projects.get(row.projectId)!
+      return (
+        <Link
+          to={'/projects/' + encodeURIComponent(row.projectId) + '/processes'}
+        >
+          <TruncatedText
+            text={project.names[display.language] || project.name}
+          />
+        </Link>
+      )
+    },
+  }
+  const endDate: Column<Process> = {
+    key: 'endDate',
+    kind: 'date',
+    label: t('capacity:endDate'),
+    render: (row) => display.formatDate(row.endDate),
+  }
+  const status: Column<Process> = {
+    key: 'status',
+    kind: 'status',
+    label: t('capacity:status'),
+    render: (row) => {
+      const warnings = processWarnings(row, today)
+      return warnings.length ? (
+        <strong className={styles.warning}>
+          {warnings.map((key) => t(key)).join(' · ')}
+        </strong>
+      ) : (
+        t('capacity:processStatuses.' + row.status)
+      )
+    },
+  }
+  const progress: Column<Process> = {
+    key: 'progress',
+    kind: 'number',
+    label: t('progress'),
+    render: (row) => processProgressText(row, display),
+  }
   return (
     <>
       <DataTable
@@ -42,81 +117,13 @@ export function ProcessTable({
         captionVisuallyHidden
         rows={rows.slice(from, from + pageSize)}
         rowKey={(row) => row.id}
-        columns={[
-          {
-            key: 'code',
-            kind: 'code',
-            label: t('capacity:code'),
-            render: (row) => (
-              <Link
-                to={
-                  '/projects/' +
-                  encodeURIComponent(row.projectId) +
-                  '/processes/' +
-                  encodeURIComponent(row.id)
-                }
-              >
-                {row.code || t('common:processDetail')}
-              </Link>
-            ),
-          },
-          {
-            key: 'name',
-            kind: 'name',
-            label: t('capacity:name'),
-            render: (row) => (
-              <TruncatedText text={row.names[display.language] || row.name} />
-            ),
-          },
-          {
-            key: 'projectId',
-            kind: 'name',
-            label: t('capacity:project'),
-            render: (row) => {
-              const project = projects.get(row.projectId)!
-              return (
-                <Link
-                  to={
-                    '/projects/' +
-                    encodeURIComponent(row.projectId) +
-                    '/processes'
-                  }
-                >
-                  <TruncatedText
-                    text={project.names[display.language] || project.name}
-                  />
-                </Link>
-              )
-            },
-          },
-          {
-            key: 'endDate',
-            kind: 'date',
-            label: t('capacity:endDate'),
-            render: (row) => display.formatDate(row.endDate),
-          },
-          {
-            key: 'status',
-            kind: 'status',
-            label: t('capacity:status'),
-            render: (row) => {
-              const warnings = processWarnings(row, today)
-              return warnings.length ? (
-                <strong className={styles.warning}>
-                  {warnings.map((key) => t(key)).join(' · ')}
-                </strong>
-              ) : (
-                t('capacity:processStatuses.' + row.status)
-              )
-            },
-          },
-          {
-            key: 'progress',
-            kind: 'number',
-            label: t('progress'),
-            render: (row) => processProgressText(row, display),
-          },
-        ]}
+        columns={
+          panel === 'contributors'
+            ? [code, name, projectId]
+            : panel === 'warnings'
+              ? [code, name, status, endDate, projectId]
+              : [code, name, progress, endDate, status, projectId]
+        }
       />
       {last > 0 && (
         <div className={styles.row}>
