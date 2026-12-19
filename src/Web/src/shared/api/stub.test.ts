@@ -1460,6 +1460,74 @@ describe('persistent workspace adapter', () => {
       optional: null,
     })
   })
+  it('fills legacy blank WBS numbers once without changing user data or other projects', async () => {
+    const db = new WorkspaceDatabase(crypto.randomUUID())
+    try {
+      await db.initialize()
+      const root = (await db.read('wbs', 'wbs-1-1'))!
+      const child = (await db.read('wbs', 'wbs-1-2'))!
+      const other = (await db.read('wbs', 'wbs-2-1'))!
+      await db.put('wbs', { ...root, code: '' })
+      await db.put('wbs', { ...child, code: ' ' })
+      await db.metadata.put({ key: 'schemaVersion', value: 12 })
+      await db.initialize()
+      expect(await db.read('wbs', root.id)).toEqual(root)
+      expect(await db.read('wbs', child.id)).toEqual({ ...child, code: '1.1' })
+      expect(await db.read('wbs', other.id)).toEqual(other)
+      const repaired = await db.all('wbs')
+      await db.initialize()
+      expect(await db.all('wbs')).toEqual(repaired)
+    } finally {
+      await db.delete()
+    }
+  })
+  it('numbers new tasks under preserve and reserves moved numbers across the project', async () => {
+    const databaseName = crypto.randomUUID()
+    const api = client(databaseName)
+    const projectId = 'project-4'
+    const { defaults } = await api.getWbsMetadata(projectId)
+    const task = {
+      ...defaults,
+      projectId,
+      name: 'Task',
+      names: { ja: '作業', en: 'Task' },
+      description: '',
+      code: '',
+      parentId: null,
+      order: 1,
+      startDate: null,
+      endDate: null,
+      assigneeIds: [],
+      processIds: [],
+      comments: [],
+      progressBasis: '',
+    }
+    const root = await api.create('wbs', task)
+    const other = await api.create('wbs', { ...task, order: 2 })
+    expect([root.code, other.code]).toEqual(['1', '2'])
+    const child = await api.create('wbs', { ...task, parentId: root.id })
+    expect(child.code).toBe('1.1')
+    const moved = await api.update('wbs', child.id, {
+      version: child.version,
+      parentId: other.id,
+    })
+    expect(moved.code).toBe(child.code)
+    const next = await api.create('wbs', { ...task, parentId: root.id })
+    expect(next.code).toBe('1.2')
+    const renumbered = await api.update('wbs', child.id, {
+      version: moved.version,
+      numberingPolicy: 'renumber',
+    })
+    expect(renumbered.code).toBe('2.1')
+    const reopened = client(databaseName)
+    const saved = (await reopened.list('wbs', { projectId })).items
+    expect(saved.map((row) => row.code).sort()).toEqual([
+      '1',
+      '1.2',
+      '2',
+      '2.1',
+    ])
+  })
   it('supports nullable WBS dates, metadata-driven creation and numbering', async () => {
     const api = client()
     const metadata = await api.getWbsMetadata('project-1')
@@ -1480,7 +1548,8 @@ describe('persistent workspace adapter', () => {
       progressBasis: '',
       comments: [],
     })
-    expect((await api.get('wbs', row.id)).code).toBe('2')
+    // The seeded root and its children already hold preserved numbers 1–5.
+    expect((await api.get('wbs', row.id)).code).toBe('6')
     expect((await api.get('wbs', row.id)).startDate).toBeNull()
   })
   it('duplicates a hierarchy, real documents and assignments with safe actual-value defaults', async () => {

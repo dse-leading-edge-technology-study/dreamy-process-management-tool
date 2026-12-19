@@ -4,6 +4,7 @@ import { Controller, useFieldArray, useForm, useWatch } from 'react-hook-form'
 import { Link } from 'react-router-dom'
 import {
   useCollection,
+  useCollectionPages,
   useApi,
   useSave,
   useSession,
@@ -109,7 +110,7 @@ export function WbsEditor({
     projectId,
     conditions: [{ field: 'kind', operator: 'eq', value: 'attachment' }],
   })
-  const processes = useCollection('processes', { projectId })
+  const processes = useCollectionPages('processes', { projectId })
   const aggregation =
     task?.progressAggregation ?? metadata.progressAggregationDefaults
   const [hierarchyOpen, setHierarchyOpen] = useState(false)
@@ -908,7 +909,7 @@ export function WbsEditor({
                   control={form.control}
                   render={({ field }) => (
                     <div className={styles.choices}>
-                      {(processes.data?.items ?? []).map((process) => (
+                      {(processes.data ?? []).map((process) => (
                         <div key={process.id}>
                           <CheckboxField
                             label={`${process.code} ${process.names[i18n.resolvedLanguage === 'en' ? 'en' : 'ja'] || process.name}`}

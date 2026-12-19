@@ -1,4 +1,5 @@
 import Dexie from 'dexie'
+import { wbsNumberChanges } from './wbsNumbering'
 import { isResourceKind } from './resourceLevels'
 import type { Entity, ResourceMap, ResourceName } from './types'
 import { defaultPreferences, resourceNames, seedData } from './seed'
@@ -278,6 +279,7 @@ export class WorkspaceDatabase extends Dexie {
       })
     this.version(11).stores({ entities: '&key,resource', metadata: '&key' })
     this.version(12).stores({ entities: '&key,resource', metadata: '&key' })
+    this.version(13).stores({ entities: '&key,resource', metadata: '&key' })
     this.entities = this.table<StoredEntity, string>('entities')
     this.metadata = this.table<Metadata, string>('metadata')
   }
@@ -287,12 +289,13 @@ export class WorkspaceDatabase extends Dexie {
       await this.transaction('rw', this.entities, this.metadata, async () => {
         if (await this.metadata.get('initialized')) {
           const schema = (await this.metadata.get('schemaVersion'))?.value
-          if (schema === 12) return
-          if (schema !== 9 && schema !== 10 && schema !== 11)
+          if (schema === 13) return
+          if (schema !== 9 && schema !== 10 && schema !== 11 && schema !== 12)
             throw problem(503, 'indexeddb-schema-incompatible')
-          if (schema !== 11) await this.migrateResourceKinds()
-          await this.retireResourcePlaceholder()
-          await this.metadata.put({ key: 'schemaVersion', value: 12 })
+          if (schema < 11) await this.migrateResourceKinds()
+          if (schema < 12) await this.retireResourcePlaceholder()
+          await this.backfillWbsNumbers()
+          await this.metadata.put({ key: 'schemaVersion', value: 13 })
           return
         }
         const seed = seedData()
@@ -308,13 +311,29 @@ export class WorkspaceDatabase extends Dexie {
         await this.metadata.bulkPut([
           { key: 'preferences', value: defaultPreferences },
           { key: 'session', value: true },
-          { key: 'schemaVersion', value: 12 },
+          { key: 'schemaVersion', value: 13 },
           { key: 'initialized', value: true },
         ])
       })
     } catch (error) {
       if (error instanceof ApiError) throw error
       throw problem(503, 'indexeddb-initialization-failed')
+    }
+  }
+  private async backfillWbsNumbers() {
+    const projects = new Map<string, ResourceMap['wbs'][]>()
+    for (const task of await this.all('wbs')) {
+      if (task.deletedAt) continue
+      const rows = projects.get(task.projectId) ?? []
+      rows.push(task)
+      projects.set(task.projectId, rows)
+    }
+    for (const rows of projects.values()) {
+      const numbers = wbsNumberChanges(rows, 'backfill')
+      for (const row of rows) {
+        const code = numbers.get(row.id)
+        if (code) await this.put('wbs', { ...row, code })
+      }
     }
   }
   private async migrateResourceKinds() {

@@ -1,10 +1,14 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { formatProgressNumber } from '../../features/processes/progressText'
+import {
+  formatProgressNumber,
+  processProgressText,
+} from '../../features/processes/progressText'
 import {
   useApi,
   useCollection,
+  useCollectionPages,
   useEntity,
   useSession,
   type Wbs,
@@ -59,8 +63,8 @@ export default function WbsPage() {
   const [related, setRelated] = useState(false)
   const [hierarchy, setHierarchy] = useState(false)
   const [scale, setScale] = useState<'day' | 'week' | 'month'>('day')
-  const tasks = useCollection('wbs', { projectId: id })
-  const processes = useCollection('processes', { projectId: id })
+  const tasks = useCollectionPages('wbs', { projectId: id })
+  const processes = useCollectionPages('processes', { projectId: id })
   const documents = useCollection('jobs', {
     projectId: id,
     conditions: [{ field: 'kind', operator: 'eq', value: 'attachment' }],
@@ -71,14 +75,14 @@ export default function WbsPage() {
     queryFn: () => api.getWbsMetadata(id),
   })
   const session = useSession()
-  const selected = tasks.data?.items.find((task) => task.id === selectedIds[0])
+  const selected = tasks.data?.find((task) => task.id === selectedIds[0])
   const action = params.get('action')
   const issueLinkOpen =
     (action === 'issue' || (action === 'edit' && Boolean(selected))) &&
     dismissedQuery !== query &&
     Boolean(tasks.data) &&
     (!querySelection || Boolean(selected))
-  const allRows = hierarchyRows(tasks.data?.items ?? [])
+  const allRows = hierarchyRows(tasks.data ?? [])
   const rows = allRows.filter((task) =>
     `${task.code} ${task.name}`
       .toLocaleLowerCase()
@@ -101,6 +105,10 @@ export default function WbsPage() {
           }
         : null))
     : null
+  const manualProgress = (task: Wbs) =>
+    (task.progressPolicy ?? metadata.data?.defaults.progressPolicy) ===
+      'manual' &&
+    !(metadata.data?.mode === 'same' && task.processIds.length > 0)
   const date = (value: string | null) =>
     value ? display.formatDate(value) : t('unscheduled')
   return (
@@ -264,10 +272,19 @@ export default function WbsPage() {
                 key: 'progress',
                 label: t('progress'),
                 kind: 'number',
-                render: (task) =>
-                  task.progress === null
-                    ? t('missing')
-                    : formatProgressNumber(task.progress, display),
+                minWidth: language === 'en' ? 172 : 120,
+                render: (task) => (
+                  <span className={styles.progress}>
+                    {manualProgress(task) && (
+                      <span className={styles.manual}>{t('manual')}</span>
+                    )}
+                    <span>
+                      {task.progress === null
+                        ? t('missing')
+                        : formatProgressNumber(task.progress, display)}
+                    </span>
+                  </span>
+                ),
               },
               {
                 key: 'remainingEffort',
@@ -303,7 +320,7 @@ export default function WbsPage() {
                     {task.warnings?.map((warning, index) => (
                       <li key={`${warning.code}:${index}`}>
                         {warning.processId &&
-                        processes.data?.items.some(
+                        processes.data?.some(
                           (process) => process.id === warning.processId,
                         ) ? (
                           <Link
@@ -419,8 +436,8 @@ export default function WbsPage() {
                 label: t('issueProcesses'),
                 render: (record) => (
                   <ul>
-                    {processes.data?.items
-                      .filter((process) =>
+                    {processes.data
+                      ?.filter((process) =>
                         record.relatedProcessIds?.includes(process.id),
                       )
                       .map((process) => (
@@ -448,7 +465,7 @@ export default function WbsPage() {
           key={`${activeEditor.task?.id ?? 'new'}:${Boolean(activeEditor.startWithIssue)}`}
           task={activeEditor.task}
           projectId={id}
-          tasks={tasks.data?.items ?? []}
+          tasks={tasks.data ?? []}
           metadata={metadata.data}
           evidenceOnly={activeEditor.evidence}
           startWithIssue={activeEditor.startWithIssue}
@@ -474,7 +491,7 @@ export default function WbsPage() {
               label: t('name'),
               render: (task) => (
                 <span style={{ paddingInlineStart: task.depth * 16 }}>
-                  {task.name}
+                  {task.names[language] || task.name}
                 </span>
               ),
             },
@@ -503,15 +520,53 @@ export default function WbsPage() {
       </Dialog>
       <Dialog
         title={t('related')}
-        open={related}
+        open={related && Boolean(selected)}
         onClose={() => setRelated(false)}
+        footer={
+          selected && (
+            <Button
+              variant="primary"
+              disabled={!canEdit || !metadata.data}
+              disabledReason={t(
+                `common:disabledReasons.${!canEdit ? 'permission' : 'loading'}`,
+              )}
+              onClick={() => {
+                setRelated(false)
+                setEditor({ task: selected, evidence: false })
+              }}
+            >
+              {t('edit')}
+            </Button>
+          )
+        }
       >
+        {selected && (
+          <>
+            <p className={styles.relatedTask}>
+              <strong>
+                {selected.code} {selected.names[language] || selected.name}
+              </strong>
+              <StatusBadge
+                status={selected.status}
+                label={t(selected.status)}
+              />
+              {selected.progress === null
+                ? t('missing')
+                : `${formatProgressNumber(selected.progress, display)}%`}
+            </p>
+            {manualProgress(selected) && (
+              <p>{t(canEdit ? 'manualHint' : 'manualReadOnly')}</p>
+            )}
+          </>
+        )}
         {processes.isError ? (
           <ErrorState onRetry={() => void processes.refetch()} />
+        ) : processes.isPending ? (
+          <p role="status">{t('loading')}</p>
         ) : (
           <DataTable
             tableId="wbs-4"
-            rows={(processes.data?.items ?? []).filter(
+            rows={processes.data.filter(
               (process) =>
                 selected?.processIds.includes(process.id) ||
                 process.wbsId === selected?.id,
@@ -521,11 +576,43 @@ export default function WbsPage() {
               navigate(`/projects/${id}/processes/${process.id}`)
             }
             columns={[
-              { key: 'code', label: t('code') },
+              {
+                key: 'code',
+                label: t('processCode'),
+                kind: 'code',
+                width: 128,
+                render: (process) => process.code || t('common:processDetail'),
+              },
               {
                 key: 'name',
-                label: t('name'),
+                label: t('processName'),
+                kind: 'name',
+                grow: true,
+                width: 148,
                 render: (process) => process.names[language] || process.name,
+              },
+              {
+                key: 'status',
+                label: t('status'),
+                kind: 'status',
+                width: 136,
+                render: (process) => (
+                  <StatusBadge
+                    status={process.status}
+                    label={t(
+                      process.status === 'not-started'
+                        ? 'open'
+                        : process.status,
+                    )}
+                  />
+                ),
+              },
+              {
+                key: 'progress',
+                label: t('processProgress'),
+                kind: 'number',
+                width: 104,
+                render: (process) => processProgressText(process, display),
               },
             ]}
           />
