@@ -54,6 +54,7 @@ import type {
 } from './types'
 import { ApiError, problem } from './errors'
 import { WorkspaceDatabase, touch } from './database'
+import { wbsNumberChanges } from './wbsNumbering'
 import { isResourceKind, machine } from './resourceLevels'
 import { readHierarchy, saveHierarchy } from './resourceSettings'
 import { syntheticUser } from './seed'
@@ -2577,6 +2578,11 @@ class PersistentWorkspaceApi implements StubApi {
           await this.db.metadata.delete(`deletion:${id}`)
         }
       }
+      if (resource === 'wbs') {
+        await this.reconcileWbs((entity as ResourceMap['wbs']).projectId)
+        await this.record(resource, entity)
+        return this.require(resource, id, true)
+      }
       if (resource !== 'projects') await this.record(resource, entity)
       return entity
     })
@@ -2728,25 +2734,16 @@ class PersistentWorkspaceApi implements StubApi {
   }
   private async reconcileWbs(projectId: string) {
     const configuration = await this.wbsConfiguration()
-    const rows = (await this.db.all('wbs'))
-      .filter((row) => row.projectId === projectId && !row.deletedAt)
-      .sort((a, b) => a.order - b.order || a.id.localeCompare(b.id))
-    const renumber = async (
-      parentId: string | null,
-      prefix = '',
-    ): Promise<void> => {
-      let position = 0
-      for (const row of rows.filter((row) => row.parentId === parentId)) {
-        position++
-        const code = prefix ? `${prefix}.${position}` : `${position}`
-        if (row.numberingPolicy === 'renumber' && row.code !== code) {
-          row.code = code
-          await this.db.put('wbs', touch(row))
-        }
-        await renumber(row.id, row.code)
-      }
+    const rows = (await this.db.all('wbs')).filter(
+      (row) => row.projectId === projectId && !row.deletedAt,
+    )
+    const numbers = wbsNumberChanges(rows, 'save')
+    for (const [index, row] of rows.entries()) {
+      const code = numbers.get(row.id)
+      if (!code) continue
+      rows[index] = touch({ ...row, code })
+      await this.db.put('wbs', rows[index])
     }
-    await renumber(null)
     for (let depth = 0; depth < rows.length; depth++) {
       let changed = false
       for (const row of rows) {
