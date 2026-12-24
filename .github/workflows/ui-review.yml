@@ -1,0 +1,25 @@
+name: UI review artifacts
+
+on:
+  pull_request:
+    paths:
+      - 'docs/implementation/ui-review-*/**'
+
+permissions:
+  contents: read
+
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Upload comparison screenshots and reproduction steps
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-review-pr-${{ github.event.number }}
+          path: |
+            docs/implementation/ui-review-*/README.md
+            docs/implementation/ui-review-*/images/*.png
+          if-no-files-found: error
