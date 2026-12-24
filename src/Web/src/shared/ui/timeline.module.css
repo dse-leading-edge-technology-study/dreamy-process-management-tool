@@ -1,4 +1,5 @@
 .viewport {
+  scroll-padding-left: var(--axis-left);
   overflow: auto;
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -29,7 +30,7 @@
   width: var(--label-width, 240px);
   flex-shrink: 0;
   position: sticky;
-  left: 0;
+  left: var(--label-left);
   z-index: 6;
   padding: var(--density-timeline-corner-padding, 6px 12px);
   border-right: 1px solid var(--border);
@@ -55,7 +56,7 @@
 }
 .periodLabel {
   position: sticky;
-  left: var(--label-width, 240px);
+  left: var(--axis-left);
   align-self: center;
   padding: 0 4px;
   max-width: 100%;
@@ -131,15 +132,17 @@
 }
 .progressFill {
   position: absolute;
-  inset-block: 0;
+  /* Keep the progress indicator off the letters and above the actual dates. */
+  top: 0;
   left: 0;
+  height: 2px;
+  border-radius: 2px;
   background: currentColor;
-  opacity: 0.2;
   pointer-events: none;
 }
 .label {
   position: sticky;
-  left: 0;
+  left: var(--label-left);
   width: var(--label-width, 240px);
   flex-shrink: 0;
   display: flex;
@@ -247,19 +250,22 @@
   pointer-events: none;
 }
 .bar {
+  --bar-background: var(--bar-color, var(--primary));
   display: flex;
   position: absolute;
   top: 8px;
   height: 24px;
   border-radius: 4px;
-  background: var(--bar-color, var(--primary));
-  color: var(--primary-text);
-  box-shadow: 0 1px 2px #0002;
+  background: var(--bar-background);
+  color: var(--text);
+  /* A user-selected color may be identical to the grid behind it. */
+  box-shadow:
+    inset 0 0 0 1px var(--control-border),
+    0 1px 2px #0002;
   min-width: 4px;
 }
 .bar[data-status='completed'] {
-  background: var(--success);
-  color: var(--surface);
+  --bar-background: var(--success);
 }
 .bar[data-gesture-active='true'] {
   opacity: 0.35;
@@ -306,6 +312,16 @@
 .barText {
   display: inline-block;
   width: max-content;
+  /* A theme-matched surface keeps names legible on older browsers. */
+  background: var(--surface);
+}
+@supports (color: contrast-color(white)) {
+  .bar {
+    color: contrast-color(var(--bar-background));
+  }
+  .barText {
+    background: transparent;
+  }
 }
 .barText[data-outside='true'] {
   position: absolute;
@@ -322,13 +338,24 @@
   cursor: grabbing;
 }
 .handle {
-  width: 8px;
+  display: inline-grid;
+  place-items: center;
+  width: 12px;
   flex-shrink: 0;
+  padding: 0;
   border: 0;
-  background: #ffffff33;
+  color: inherit;
+  background: color-mix(in srgb, currentColor 14%, transparent);
   cursor: ew-resize;
   touch-action: pan-y;
   border-radius: inherit;
+}
+.handle:not(:disabled)::before {
+  content: '';
+  width: 2px;
+  height: 46%;
+  background: currentColor;
+  border-radius: 2px;
 }
 .handle:focus-visible {
   width: 16px;

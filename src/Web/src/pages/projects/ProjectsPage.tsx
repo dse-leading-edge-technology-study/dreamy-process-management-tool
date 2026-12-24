@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { formatProgressNumber } from '../../features/processes/progressText'
@@ -66,7 +66,26 @@ export default function ProjectsPage() {
   const [selected, setSelected] = useState<string[]>([])
   const [opening, setOpening] = useState(false)
   const [denied, setDenied] = useState(false)
-  const [editor, setEditor] = useState<{ project?: Project } | null>(null)
+  const searchInput = useRef<HTMLInputElement>(null)
+  const [editor, setEditor] = useState<{
+    project?: Project
+    opener: HTMLButtonElement
+  } | null>(null)
+  useEffect(() => {
+    if (!editor) return
+    const { opener } = editor
+    const searchField = searchInput.current
+    // Fetching edit metadata temporarily disables the opener. Wait for the
+    // dialog to unmount and the filtered list to commit before restoring it.
+    return () => {
+      requestAnimationFrame(() => {
+        if (document.activeElement !== document.body) return
+        const target =
+          opener.isConnected && !opener.disabled ? opener : searchField
+        target?.focus({ preventScroll: true })
+      })
+    }
+  }, [editor])
   const locale = i18n.resolvedLanguage === 'en' ? 'en' : 'ja'
   const items = projects.data?.items ?? []
   const selectedIds = retainAuthorizedSelection(selected, items)
@@ -257,10 +276,13 @@ export default function ProjectsPage() {
           aria-label={t('editProject', {
             name: project.names[locale] || project.names.ja,
           })}
-          onClick={async () => {
+          onClick={async ({ currentTarget: opener }) => {
             setOpening(true)
             try {
-              setEditor({ project: await api.get('projects', project.id) })
+              setEditor({
+                project: await api.get('projects', project.id),
+                opener,
+              })
             } catch {
               setDenied(true)
             } finally {
@@ -375,11 +397,11 @@ export default function ProjectsPage() {
         primaryAction={
           <Button
             variant="primary"
-            disabled={!metadata.data?.canCreate}
+            disabled={!metadata.data?.canCreate || opening}
             disabledReason={t(
-              `common:disabledReasons.${metadata.data ? 'permission' : 'loading'}`,
+              `common:disabledReasons.${opening ? 'pending' : metadata.data ? 'permission' : 'loading'}`,
             )}
-            onClick={() => setEditor({})}
+            onClick={({ currentTarget: opener }) => setEditor({ opener })}
           >
             {t('addProject')}
           </Button>
@@ -398,6 +420,7 @@ export default function ProjectsPage() {
             }}
           >
             <Field
+              ref={searchInput}
               label={t('searchName')}
               value={search}
               onChange={setSearch}

@@ -255,6 +255,9 @@ function VersionsWorkspace({ projectId }: { projectId: string }) {
               {
                 key: 'name',
                 label: t('name'),
+                kind: 'name',
+                minWidth: 120,
+                whiteSpace: 'nowrap',
                 sortable: true,
                 render: versionName,
                 sortValue: versionName,
@@ -272,30 +275,35 @@ function VersionsWorkspace({ projectId }: { projectId: string }) {
               {
                 key: 'tags',
                 label: t('tags'),
+                minWidth: 80,
                 render: (row) => tagsLabel(row.tags),
               },
               {
                 key: 'approvedBy',
                 label: t('approval'),
+                minWidth: 144,
                 render: (row) => <VersionApproval version={row} />,
               },
               {
                 key: 'approvedAt',
                 label: t('approvedAt'),
+                kind: 'date',
                 render: (row) => <VersionApprovalTime version={row} />,
                 sortable: true,
               },
               {
                 key: 'updatedAt',
                 label: t('time'),
+                kind: 'date',
                 render: (row) => display.formatDateTime(row.updatedAt),
                 sortable: true,
               },
               {
                 key: 'actions',
                 label: t('actions'),
+                kind: 'actions',
                 render: (row) => (
-                  <Toolbar>
+                  <Toolbar style={{ flexWrap: 'nowrap' }}>
                     <Button
                       size="compact"
                       disabled={

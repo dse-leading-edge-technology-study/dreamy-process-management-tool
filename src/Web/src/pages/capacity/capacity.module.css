@@ -10,7 +10,8 @@
   display: flex;
   flex: 1 1 0;
   flex-direction: column;
-  min-height: 0;
+  /* Let main scroll before either the chart or timeline collapses. */
+  min-height: 384px;
 }
 .charts {
   flex: 0 1 auto;
@@ -111,7 +112,7 @@
   text-overflow: ellipsis;
 }
 /* Leave room for both series and the first ten timeline rows on a laptop. */
-@media (max-height: 800px) {
+@media (max-height: 800px), (max-width: 760px) {
   .page .charts {
     max-height: min(140px, 30vh);
   }
@@ -284,4 +285,13 @@ button.cell:focus-visible {
 }
 .details dd {
   margin: 0;
+}
+
+.timelineCard > [role='region']:not(.charts) {
+  min-height: 192px;
+}
+@media (max-width: 520px) {
+  .legend {
+    grid-template-columns: repeat(2, auto);
+  }
 }

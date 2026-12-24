@@ -73,6 +73,19 @@ describe('preference-formatted date field', () => {
     expect(screen.getByTestId('value')).toBeEmptyDOMElement()
   })
 
+  it('keeps native date errors visible after a form clears its own error', async () => {
+    render(
+      <Field label="End" type="date" error="" value="" onChange={() => {}} />,
+    )
+    const input = screen.getByLabelText('End') as HTMLInputElement
+    await userEvent.type(input, '2026-02-30')
+    expect(input).toHaveAttribute('aria-invalid', 'true')
+    expect(input).toHaveAccessibleDescription(input.validationMessage)
+    await userEvent.clear(input)
+    expect(input).toHaveAttribute('aria-invalid', 'false')
+    expect(input).not.toHaveAttribute('aria-describedby')
+  })
+
   it('keeps min/max ranges, blocks invalid text natively and uses a text keyboard', async () => {
     render(
       <form>

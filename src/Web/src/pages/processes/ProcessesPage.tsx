@@ -22,7 +22,7 @@ import {
   useSearchParams,
 } from 'react-router-dom'
 import { useInfiniteQuery, useQueries, useQuery } from '@tanstack/react-query'
-import { ChevronDown, ChevronRight } from 'lucide-react'
+import { ChevronDown, ChevronRight, Hourglass } from 'lucide-react'
 import { Menu, MenuItem } from 'react-aria-components'
 import {
   useApi,
@@ -270,6 +270,30 @@ export default function ProcessesPage() {
   }
   const [columnPicker, setColumnPicker] = useState(false)
   const viewMenu = useRef<HTMLDetailsElement>(null)
+  const viewOptions = useRef<HTMLDivElement>(null)
+  const [viewOpen, setViewOpen] = useState(false)
+  useLayoutEffect(() => {
+    const panel = viewOptions.current
+    if (!viewOpen || !panel) return
+    const fit = () => {
+      const available =
+        window.innerHeight - panel.getBoundingClientRect().top - 8
+      panel.style.setProperty(
+        '--view-available',
+        `${Math.max(120, available)}px`,
+      )
+    }
+    fit()
+    const observer = new ResizeObserver(fit)
+    if (panel.offsetParent) observer.observe(panel.offsetParent)
+    window.addEventListener('resize', fit)
+    window.addEventListener('scroll', fit, true)
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize', fit)
+      window.removeEventListener('scroll', fit, true)
+    }
+  }, [viewOpen])
   useEffect(() => {
     function dismissOnOutsideClick(event: globalThis.MouseEvent) {
       const menu = viewMenu.current
@@ -1348,9 +1372,13 @@ export default function ProcessesPage() {
                 ]}
               />
             )}
-            <details ref={viewMenu} className={styles.viewMenu}>
+            <details
+              ref={viewMenu}
+              className={styles.viewMenu}
+              onToggle={(event) => setViewOpen(event.currentTarget.open)}
+            >
               <summary>{t('view')}</summary>
-              <div className={styles.viewOptions}>
+              <div ref={viewOptions} className={styles.viewOptions}>
                 <SegmentedControl
                   label={t('mode')}
                   value={state.mode}
@@ -1571,16 +1599,29 @@ export default function ProcessesPage() {
           </FilterBar>
         }
         summary={
-          <>
+          <span className={styles.processSummary}>
             {!cross && primaryProject && (
               <PendingGeneration projectId={primaryProject} />
             )}
-            <span role="status">
-              {t('selected', { count: state.selectedIds.length })}
+            <span className={styles.selectionCount}>
+              <span className={styles.hierarchyProgress} role="status">
+                {hierarchyQueries.some((query) => query.isPending) && (
+                  <Hourglass
+                    size={14}
+                    role="img"
+                    aria-label={t('checkingHierarchy')}
+                  >
+                    <title>{t('checkingHierarchy')}</title>
+                  </Hourglass>
+                )}
+              </span>
+              <span role="status">
+                {t('selected', { count: state.selectedIds.length })}
+              </span>
             </span>
             {cross && <StatusBadge status="info" label={t('readOnly')} />}
             {accepted && <StatusBadge status="pending" label={t('pending')} />}
-          </>
+          </span>
         }
       />
       <div className={styles.controls}>
@@ -1589,9 +1630,6 @@ export default function ProcessesPage() {
         )}
         {!validateDates(state.startDate, state.endDate) && (
           <p role="alert">{t('invalidDate')}</p>
-        )}
-        {hierarchyQueries.some((query) => query.isPending) && (
-          <p role="status">{t('loading')}</p>
         )}
         {hierarchyError && (
           <ErrorState

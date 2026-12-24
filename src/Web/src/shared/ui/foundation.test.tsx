@@ -118,7 +118,11 @@ describe('shared controls', () => {
             onClose={() => {}}
             footer={
               <>
-                <Button disabled={accepted} onClick={() => setConfirming(true)}>
+                <Button
+                  disabled={accepted}
+                  disabledReason="Already approved"
+                  onClick={() => setConfirming(true)}
+                >
                   Approve
                 </Button>
                 <Button>Refresh</Button>

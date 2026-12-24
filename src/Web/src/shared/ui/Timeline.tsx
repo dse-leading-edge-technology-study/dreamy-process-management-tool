@@ -21,6 +21,7 @@ import {
 import { getLocale, useTranslation } from '../i18n'
 import { RotateCcw } from 'lucide-react'
 import { Button, IconButton } from './Button'
+import { revealInline } from './revealInline'
 import { ColumnResizer } from './ColumnResizer'
 import { useColumnWidths } from './columnWidthsContext'
 import { SelectField } from './Fields'
@@ -197,7 +198,7 @@ export function Timeline({
   onScrollChange,
   onVisibleRangeChange,
   renderOverlay,
-  labelWidth = 240,
+  labelWidth,
   labelResizeDisabled = false,
   onLabelWidthChange,
   labelColumns,
@@ -399,10 +400,15 @@ export function Timeline({
         labelPaneOverhead,
       )
     : 0
+  // For the default single label (resource or WBS), leave dates in sight
+  // on first load. Explicit and saved widths still take precedence.
+  const defaultLabelWidth = viewportWidth
+    ? Math.min(240, viewportWidth - labelPaneMinWidth)
+    : 240
   const paneWidth = showLabels
     ? clampWidth(
         Math.max(
-          resizingWidth ?? labelWidth,
+          resizingWidth ?? labelWidth ?? defaultLabelWidth,
           labelColumnsCustomized ? labelColumnsWidth : 0,
         ),
       )
@@ -686,6 +692,9 @@ export function Timeline({
     element.addEventListener('pointercancel', cancel)
     ownerDocument.addEventListener('lostpointercapture', loseCapture, true)
   }
+  // Keep wide labels accessible at their saved size, but let them scroll
+  // away when pinning would cover the date axis and its controls.
+  const pinLabels = viewportWidth - paneWidth >= labelPaneMinWidth
   if (length <= 0) return <div role="status">{t('empty')}</div>
   return (
     <>
@@ -701,6 +710,9 @@ export function Timeline({
                   height,
                   headerHeight + rowVirtualizer.getTotalSize() + 18,
                 ),
+            '--label-left': pinLabels ? '0px' : 'auto',
+            '--axis-left': pinLabels ? `${paneWidth}px` : '0px',
+            scrollPaddingTop: headerHeight,
             '--label-width': `${paneWidth}px`,
             '--label-lead': `${labelLeadWidth}px`,
             ...(labelLayout.grid > 0
@@ -723,6 +735,15 @@ export function Timeline({
         role="region"
         aria-label={regionLabel ?? t('timeline')}
         tabIndex={0}
+        onFocusCapture={({ currentTarget, target }) => {
+          if (
+            !target.matches(':focus-visible') ||
+            target === currentTarget ||
+            (pinLabels && target.closest(`.${styles.corner}, .${styles.label}`))
+          )
+            return
+          revealInline(currentTarget, target, pinLabels ? paneWidth : 0)
+        }}
         onScroll={(event) =>
           onScrollChange?.({
             scrollLeft: event.currentTarget.scrollLeft,

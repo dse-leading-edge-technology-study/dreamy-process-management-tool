@@ -11,6 +11,7 @@ import {
 import { createPortal } from 'react-dom'
 import { useTranslation } from '../i18n'
 import { Button } from './Button'
+import { revealInline } from './revealInline'
 import { ColumnResizer } from './ColumnResizer'
 import {
   clampColumnWidth,
@@ -38,7 +39,7 @@ export interface Column<T> {
   grow?: boolean
   whiteSpace?: CSSProperties['whiteSpace']
   // Keep this column visible while scrolling sideways. The first column is
-  // always pinned; later pinned columns must follow it without gaps.
+  // pinned when space permits; later pinned columns must follow it without gaps.
   pinned?: boolean
 }
 export interface DataTableProps<T> {
@@ -140,6 +141,19 @@ function hasFocusableContent(cell: HTMLElement) {
   )
 }
 
+function tooltipPlacement(target: HTMLElement): CSSProperties {
+  const rect = target.getBoundingClientRect()
+  const above = rect.top > window.innerHeight - rect.bottom
+  const available = above ? rect.top : window.innerHeight - rect.bottom
+  return {
+    left: Math.max(8, Math.min(rect.left, window.innerWidth - 328)),
+    ...(above
+      ? { bottom: window.innerHeight - rect.top - 1 }
+      : { top: rect.bottom - 1 }),
+    maxHeight: `min(60dvh, ${Math.max(0, available - 8)}px)`,
+  }
+}
+
 export function DataTable<T>({
   columns,
   rows,
@@ -187,6 +201,7 @@ export function DataTable<T>({
   // Widths of the columns the user has not changed, measured before the table
   // switches to fixed column widths.
   const [natural, setNatural] = useState<ColumnWidths>({})
+  const [viewportWidth, setViewportWidth] = useState(0)
   const [rendered, setRendered] = useState<ColumnWidths>({})
   const needsMeasure =
     customized &&
@@ -233,6 +248,7 @@ export function DataTable<T>({
     let frame: number | undefined
     const update = () => {
       frame = undefined
+      setViewportWidth(container.current?.clientWidth ?? 0)
       const next: ColumnWidths = {}
       for (const [key, header] of headers.current) {
         const width = Math.round(header.getBoundingClientRect().width)
@@ -248,6 +264,7 @@ export function DataTable<T>({
     const observer = new ResizeObserver(() => {
       if (frame === undefined) frame = requestAnimationFrame(update)
     })
+    if (container.current) observer.observe(container.current)
     for (const header of headers.current.values()) observer.observe(header)
     update()
     return () => {
@@ -304,13 +321,20 @@ export function DataTable<T>({
   const hintId = useId()
   const headerId = useId()
   const pinnedOffsets = new Map<string, number>()
-  {
-    let left = onSelectionChange ? selectionWidth : 0
-    for (const [index, item] of columns.entries()) {
-      if (index > 0 && !item.pinned) break
-      pinnedOffsets.set(item.key, left)
-      left += currentWidth(item)
-    }
+  // Leave at least one ordinary column's worth of space to scroll through.
+  // Use the actual pane width: split views can be narrow even on a large screen.
+  let pinnedLeft = onSelectionChange ? selectionWidth : 0
+  const budget = (viewportWidth || Infinity) - fallbackColumnWidth
+  const actions = columns.find((item) => item.kind === 'actions')
+  const actionWidth = actions ? currentWidth(actions) : 0
+  const pinActions = pinnedLeft + actionWidth <= budget
+  const pinnedRight = pinActions ? actionWidth : 0
+  for (const [index, item] of columns.entries()) {
+    if (item.kind === 'actions' || (index > 0 && !item.pinned)) break
+    const width = currentWidth(item)
+    if (pinnedLeft + width + pinnedRight > budget) break
+    pinnedOffsets.set(item.key, pinnedLeft)
+    pinnedLeft += width
   }
   const columnWidth = (item: Column<T>) =>
     widths[item.key] ?? (isFlexible(item) ? undefined : natural[item.key])
@@ -329,36 +353,54 @@ export function DataTable<T>({
     rowId: RowId
     key: string
     text: string
-    left: number
-    top: number
-    above: boolean
+    position: CSSProperties
     target: HTMLElement
   } | null>(null)
   function showTooltip(target: HTMLElement, rowId: RowId, key: string) {
     const clipped = clippedContent(target)
     if (!clipped) return
-    const rect = target.getBoundingClientRect()
-    const above = rect.bottom + 120 > window.innerHeight
     setTooltip({
       rowId,
       key,
       text: clipped.textContent?.trim() ?? '',
-      left: Math.max(8, Math.min(rect.left, window.innerWidth - 328)),
-      top: above ? rect.top + 1 : rect.bottom - 1,
-      above,
+      position: tooltipPlacement(target),
       target,
     })
   }
+  const tooltipTarget = tooltip?.target
   useEffect(() => {
-    if (!tooltip) return
-    const hide = () => setTooltip(null)
-    window.addEventListener('scroll', hide, true)
-    window.addEventListener('resize', hide)
-    return () => {
-      window.removeEventListener('scroll', hide, true)
-      window.removeEventListener('resize', hide)
+    if (!tooltipTarget) return
+    // Focus can scroll both a clipped cell and its table. Keep the text
+    // anchored while the focused cell is in view, and let long tips scroll.
+    const follow = (event: Event) => {
+      if (event.target === tooltipRef.current) return
+      const bounds = container.current?.getBoundingClientRect()
+      const rect = tooltipTarget.getBoundingClientRect()
+      if (
+        !bounds ||
+        !tooltipTarget.contains(document.activeElement) ||
+        rect.right <= bounds.left ||
+        rect.left >= bounds.right ||
+        rect.bottom <= bounds.top ||
+        rect.top >= bounds.bottom ||
+        rect.bottom <= 0 ||
+        rect.top >= window.innerHeight
+      ) {
+        setTooltip(null)
+        return
+      }
+      const position = tooltipPlacement(tooltipTarget)
+      setTooltip((current) =>
+        current?.target === tooltipTarget ? { ...current, position } : current,
+      )
     }
-  }, [tooltip])
+    window.addEventListener('scroll', follow, true)
+    window.addEventListener('resize', follow)
+    return () => {
+      window.removeEventListener('scroll', follow, true)
+      window.removeEventListener('resize', follow)
+    }
+  }, [tooltipTarget])
   useEffect(() => {
     const element = container.current
     if (!element) return
@@ -459,7 +501,26 @@ export function DataTable<T>({
     <>
       <div
         ref={container}
+        style={{
+          scrollPaddingLeft: pinnedLeft,
+          scrollPaddingRight: pinnedRight,
+        }}
         className={`${styles.tableScroll} ${fill ? styles.tableFill : ''}`}
+        onFocusCapture={({ currentTarget, target }) => {
+          if (
+            !target.matches(':focus-visible') ||
+            target.closest('[data-pinned="true"], [data-kind="selection"]') ||
+            (pinActions && target.closest('[data-kind="actions"]'))
+          )
+            return
+          const cell = target.closest<HTMLElement>('th, td')
+          // A long link can be wider than the cell that clips it.
+          const visibleTarget =
+            cell && target.getBoundingClientRect().width > cell.clientWidth
+              ? cell
+              : target
+          revealInline(currentTarget, visibleTarget, pinnedLeft, pinnedRight)
+        }}
         onScroll={(event) =>
           onScrollChange?.({
             scrollLeft: event.currentTarget.scrollLeft,
@@ -470,6 +531,7 @@ export function DataTable<T>({
         <table
           className={styles.table}
           data-sticky={stickyHeader}
+          data-scroll-actions={!pinActions || undefined}
           data-resized={fixedLayout || undefined}
           style={{
             ...(rowHeight === undefined
@@ -779,11 +841,7 @@ export function DataTable<T>({
               id={tooltipId}
               role="tooltip"
               className={styles.codeTooltip}
-              style={{
-                left: tooltip.left,
-                top: tooltip.top,
-                transform: tooltip.above ? 'translateY(-100%)' : undefined,
-              }}
+              style={tooltip.position}
               onMouseLeave={() => {
                 if (!tooltip.target.contains(document.activeElement))
                   setTooltip(null)

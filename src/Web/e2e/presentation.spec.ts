@@ -22,8 +22,11 @@ function recorder(page: Page, info: TestInfo) {
   }
 }
 
-async function assertTextContrast(page: Page) {
-  const ratios = await page.evaluate(() => {
+async function assertTextContrast(
+  page: Page,
+  sample: 'theme' | 'bars' | 'placeholders' = 'theme',
+) {
+  const ratios = await page.evaluate((sample) => {
     const styles = getComputedStyle(document.documentElement)
     function luminance(value: string) {
       const hex = value.slice(1)
@@ -51,22 +54,98 @@ async function assertTextContrast(page: Page) {
         return result + linear * [0.2126, 0.7152, 0.0722][index]!
       }, 0)
     }
+    function measure(pair: string, color: string, background: string) {
+      const first = luminance(color)
+      const second = luminance(background)
+      return {
+        pair,
+        ratio:
+          (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05),
+      }
+    }
+    if (sample === 'bars')
+      return Array.from(
+        document.querySelectorAll('[data-status] [data-outside="false"]'),
+        (name) => {
+          const text = getComputedStyle(name)
+          const bar = getComputedStyle(name.closest('[data-status]')!)
+          return measure(
+            name.textContent ?? '',
+            text.color,
+            text.backgroundColor === 'rgba(0, 0, 0, 0)'
+              ? bar.backgroundColor
+              : text.backgroundColor,
+          )
+        },
+      )
+    if (sample === 'placeholders')
+      return Array.from(
+        document.querySelectorAll<HTMLInputElement>('input:placeholder-shown'),
+        (field) =>
+          measure(
+            field.placeholder,
+            getComputedStyle(field, '::placeholder').color,
+            getComputedStyle(field).backgroundColor,
+          ),
+      )
     return ['--text', '--muted', '--primary'].flatMap((foreground) =>
-      ['--surface', '--bg'].map((background) => {
-        const first = luminance(styles.getPropertyValue(foreground).trim())
-        const second = luminance(styles.getPropertyValue(background).trim())
-        return {
-          pair: `${foreground} on ${background}`,
-          ratio:
-            (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05),
-        }
-      }),
+      ['--surface', '--bg'].map((background) =>
+        measure(
+          `${foreground} on ${background}`,
+          styles.getPropertyValue(foreground).trim(),
+          styles.getPropertyValue(background).trim(),
+        ),
+      ),
     )
-  })
+  }, sample)
+  expect(ratios.length).toBeGreaterThan(0)
   for (const { pair, ratio } of ratios) {
     expect(ratio, pair).toBeGreaterThanOrEqual(4.5)
   }
 }
+
+test('Gantt names, resize handles and date hints remain legible in both themes', async ({
+  page,
+}) => {
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme })
+    await page.goto('/projects/project-1/gantt?from=2026-11-01&to=2026-11-30')
+    await expect(page.locator('html')).toHaveAttribute(
+      'data-theme',
+      colorScheme,
+    )
+    const bar = page
+      .locator('[data-status]')
+      .filter({ hasText: '試験' })
+      .first()
+    await expect(bar.locator('[data-outside="false"]')).toBeVisible()
+    await assertTextContrast(page, 'bars')
+    // Custom colors are independent of the theme.
+    const handles = bar.getByRole('button', { name: /^期間変更/ })
+    await expect(handles).toHaveCount(2)
+    for (const color of ['#ffffff', '#102449']) {
+      await bar.evaluate((element, value) => {
+        element.style.setProperty('--bar-color', value)
+      }, color)
+      await assertTextContrast(page, 'bars')
+      const grips = await handles.evaluateAll((buttons) =>
+        buttons.map((button) => {
+          const grip = getComputedStyle(button, '::before')
+          const background = getComputedStyle(button.closest('[data-status]')!)
+          return (
+            grip.content !== 'none' &&
+            parseFloat(grip.height) > 0 &&
+            grip.backgroundColor !== background.backgroundColor
+          )
+        }),
+      )
+      expect(grips).toEqual([true, true])
+    }
+    await page.goto('/cross-projects/process-types')
+    await expect(page.getByLabel('期間開始', { exact: true })).toBeVisible()
+    await assertTextContrast(page, 'placeholders')
+  }
+})
 
 test('saved English date preferences and both themes remain usable on desktop and tablet', async ({
   page,

@@ -19,7 +19,7 @@ import type {
   UpdateInput,
 } from '../../shared/api'
 import { useTranslation } from '../../shared/i18n'
-import { useDisplayPreferences } from '../../shared/hooks'
+import { useDisplayPreferences, useInvalidDates } from '../../shared/hooks'
 import {
   Button,
   CheckboxField,
@@ -158,8 +158,10 @@ export function ProcessEditor({
       ? { ...defaults(process), progress: '100', status: 'completed' }
       : defaults(process),
   })
+  const { invalidDates, trackInvalid } = useInvalidDates()
+  const hasChanges = isDirty || invalidDates.length > 0
   useEffect(() => {
-    if (!sourceWbs.data || process || isDirty) return
+    if (!sourceWbs.data || process || hasChanges) return
     const wbs = sourceWbs.data
     reset({
       ...defaults(),
@@ -173,7 +175,7 @@ export function ProcessEditor({
         parents.data?.items.find((process) => process.wbsId === wbs.parentId)
           ?.id ?? '',
     })
-  }, [sourceWbs.data, process, reset, isDirty, parents.data])
+  }, [sourceWbs.data, process, reset, hasChanges, parents.data])
   useEffect(() => {
     if (!draft) return
     for (const name of [
@@ -353,7 +355,6 @@ export function ProcessEditor({
     enabled: conflicting && Boolean(base),
     queryFn: ({ signal }) => api.get('processes', base!.id, signal),
   })
-  const [invalidDates, setInvalidDates] = useState<string[]>([])
   // Wait for validation (including dynamic attributes) to render. Revalidating
   // while the user types must not move focus to the next error.
   useEffect(() => {
@@ -410,14 +411,6 @@ export function ProcessEditor({
     }
   }
   const feedback = firstError()
-  const trackInvalid = (name: string) => (invalid: boolean) =>
-    setInvalidDates((current) =>
-      current.includes(name) === invalid
-        ? current
-        : invalid
-          ? [...current, name]
-          : current.filter((item) => item !== name),
-    )
   const submit = handleSubmit((form) => {
     // Unparsable date text is emitted as '' and must not be saved as empty.
     if (invalidDates.length > 0) return
@@ -453,7 +446,7 @@ export function ProcessEditor({
   })
   const cancel = () => {
     if (mutation.isPending) return
-    if (isDirty) setConfirmCancel(true)
+    if (hasChanges) setConfirmCancel(true)
     else onClose()
   }
   const field = (
@@ -506,8 +499,9 @@ export function ProcessEditor({
     <Dialog
       open
       title={t(base ? 'edit' : 'create')}
-      dirty={isDirty}
-      onClose={mutation.isPending ? () => {} : onClose}
+      dirty={hasChanges}
+      pending={mutation.isPending}
+      onClose={onClose}
       footer={
         <>
           {feedback && (

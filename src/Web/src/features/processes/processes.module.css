@@ -26,6 +26,26 @@
   position: relative;
   z-index: 10;
 }
+.processSummary {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  white-space: normal;
+}
+.selectionCount {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  white-space: nowrap;
+}
+/* Parent lookups finish after rows are usable. Reserve the icon's space so
+   the controls never rewrap and move a row away from the pointer. */
+.hierarchyProgress {
+  display: flex;
+  width: 14px;
+}
 .scaleField {
   flex-direction: var(--density-scale-selector-direction, column);
   align-items: var(--density-scale-selector-align, stretch);
@@ -65,7 +85,8 @@
   top: 100%;
   left: 0;
   width: min(720px, 100%);
-  max-height: 65vh;
+  max-height: min(65dvh, var(--view-available, 65dvh));
+  grid-template-columns: minmax(0, 1fr);
   overflow: auto;
   padding: 16px;
   display: grid;
