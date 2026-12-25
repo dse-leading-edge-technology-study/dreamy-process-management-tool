@@ -20,9 +20,7 @@ async function decide(
   ).toHaveText(reason)
 }
 
-test('generation links to its approval after reload and clears the notice when approved', async ({
-  page,
-}) => {
+async function requestGeneration(page: Page) {
   await page.setViewportSize({ width: 1024, height: 768 })
   await page.goto('/projects/project-1/generation')
   await page
@@ -35,6 +33,13 @@ test('generation links to its approval after reload and clears the notice when a
   await page.getByRole('button', { name: '確認', exact: true }).click()
   const notice = page.getByRole('link', { name: '工程生成 3件・承認待ち' })
   await expect(notice).toBeInViewport()
+  return notice
+}
+
+test('generation links to its approval after reload and clears the notice when approved', async ({
+  page,
+}) => {
+  const notice = await requestGeneration(page)
   await page.reload()
   await expect(
     page.getByRole('button', { name: 'GEN-1', exact: true }),
@@ -51,6 +56,30 @@ test('generation links to its approval after reload and clears the notice when a
     page.getByRole('button', { name: 'GEN-1', exact: true }),
   ).toBeVisible()
   await expect(notice).toHaveCount(0)
+})
+
+test('the pending generation link and selection count fit a narrow process list', async ({
+  page,
+}) => {
+  await requestGeneration(page)
+  await page.goto('/settings')
+  await page.getByLabel('言語', { exact: true }).selectOption('en')
+  await page.getByLabel('表示密度', { exact: true }).selectOption('standard')
+  await page.getByRole('button', { name: '保存', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible()
+  await page.setViewportSize({ width: 320, height: 568 })
+  await page.goto('/projects/project-1/processes')
+  const notice = page.getByRole('link', {
+    name: 'Generation (3) pending approval',
+  })
+  await expect(notice).toBeInViewport({ ratio: 0.99 })
+  await expect(page.getByText('0 selected', { exact: true })).toBeInViewport({
+    ratio: 0.99,
+  })
+  const main = page.getByRole('main')
+  expect(await main.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+  await notice.click()
+  await expect(page.getByRole('dialog', { name: '工程の追加' })).toBeVisible()
 })
 
 test('the requester can find a return and propose a new shift from the original dates', async ({

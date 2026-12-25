@@ -13,7 +13,7 @@ beforeEach(() => i18n.changeLanguage('ja'))
 afterEach(async () => {
   for (const api of clients.splice(0)) await api.dispose()
 })
-function setup(api: ReturnType<typeof createStubApi>, project: Project) {
+function setup(api: ReturnType<typeof createStubApi>, project?: Project) {
   const onClose = vi.fn()
   render(
     <QueryClientProvider
@@ -69,6 +69,25 @@ describe('project basic information validation and concurrency', () => {
       endDate: project.startDate,
     })
   })
+  it('focuses the invalid date and clears the error when the start is corrected', async () => {
+    const { api, project } = await client()
+    const update = vi.spyOn(api, 'update')
+    setup(api, project)
+    const start = await screen.findByLabelText(/^開始日/)
+    const end = screen.getByLabelText(/^完了日/)
+    fireEvent.change(end, {
+      target: { value: addDays(project.startDate!, -1) },
+    })
+    await userEvent.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() => expect(end).toHaveFocus())
+    expect(end).toHaveAccessibleDescription('完了日は開始日以降にしてください')
+    fireEvent.change(start, {
+      target: { value: addDays(project.startDate!, -2) },
+    })
+    expect(end).toHaveAttribute('aria-invalid', 'false')
+    expect(update).not.toHaveBeenCalled()
+  })
+
   it('does not overwrite a concurrent change and retains the draft until confirmed discard', async () => {
     const { api, project } = await client()
     const closed = setup(api, project)
@@ -93,6 +112,22 @@ describe('project basic information validation and concurrency', () => {
     await userEvent.click(screen.getByRole('button', { name: '破棄' }))
     expect(closed).toHaveBeenCalledOnce()
   })
+  it('keeps the create title during metadata loading, failure and retry', async () => {
+    const { api } = await client()
+    vi.spyOn(api, 'getProjectMetadata').mockRejectedValueOnce(
+      new Error('metadata unavailable'),
+    )
+    setup(api)
+    const createDialog = () =>
+      screen.getByRole('dialog', { name: '案件を追加' })
+    expect(createDialog()).toBeVisible()
+    await screen.findByRole('heading', { name: 'データを取得できませんでした' })
+    expect(createDialog()).toBeVisible()
+    await userEvent.click(screen.getByRole('button', { name: '再試行' }))
+    await screen.findByLabelText(/^案件番号/)
+    expect(createDialog()).toBeVisible()
+  })
+
   it('retries failed field metadata and allows clean cancellation without a discard prompt', async () => {
     const { api, project } = await client()
     vi.spyOn(api, 'getProjectMetadata').mockRejectedValueOnce(

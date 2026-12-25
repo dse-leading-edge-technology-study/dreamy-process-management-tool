@@ -6,3 +6,22 @@
   background: var(--info-bg);
   font-weight: 600;
 }
+
+.editor,
+.fields,
+.scheduleFields {
+  display: grid;
+  align-items: start;
+  gap: var(--space-2);
+  grid-template-columns: minmax(0, 1fr);
+}
+.fields {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 176px), 1fr));
+}
+/* Keep each date aligned with its partner when validation text appears. */
+.scheduleFields {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+}
+.editor :is(input, select, textarea) {
+  scroll-margin-block-end: 3em;
+}

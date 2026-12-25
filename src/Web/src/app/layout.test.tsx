@@ -15,7 +15,7 @@ import {
 
 const { state, user, projectState, refetch } = vi.hoisted(() => ({
   state: { density: 'compact' as 'compact' | 'standard' },
-  projectState: { failed: false },
+  projectState: { failed: false, fetching: false },
   refetch: vi.fn(),
   user: {
     name: 'Workspace user',
@@ -27,6 +27,7 @@ beforeEach(() => {
   state.density = 'compact'
   document.documentElement.removeAttribute('data-density')
   projectState.failed = false
+  projectState.fetching = false
   refetch.mockClear()
   user.name = 'Workspace user'
   user.initials = 'WU'
@@ -41,6 +42,7 @@ vi.mock('../shared/api', () => ({
   }),
   useEntity: (_resource: string, id: string) => ({
     isError: projectState.failed,
+    isFetching: projectState.fetching,
     refetch,
     data: id
       ? {
@@ -370,9 +372,8 @@ describe('workspace shell', () => {
       '',
     )
   })
-  it('hides stale project identity on a failed refresh and exposes retry', async () => {
-    projectState.failed = true
-    render(
+  function projectShell() {
+    return (
       <AppProviders>
         <MemoryRouter initialEntries={['/projects/p/wbs']}>
           <Routes>
@@ -381,13 +382,38 @@ describe('workspace shell', () => {
             </Route>
           </Routes>
         </MemoryRouter>
-      </AppProviders>,
+      </AppProviders>
     )
+  }
+  it('hides stale project identity on a failed refresh and exposes retry', async () => {
+    projectState.failed = true
+    render(projectShell())
     expect(screen.queryByText('東工場')).not.toBeInTheDocument()
-    expect(screen.getAllByText('データを取得できませんでした')).toHaveLength(1)
-    await userEvent.click(screen.getByRole('button', { name: '再試行' }))
+    expect(screen.getAllByText('案件名を取得できませんでした')).toHaveLength(1)
+    const retry = screen.getByRole('button', { name: '再試行' })
+    expect(retry).toHaveAccessibleDescription('案件名を取得できませんでした')
+    await userEvent.click(retry)
     expect(refetch).toHaveBeenCalledTimes(1)
   })
+  it.each([false, true])(
+    'after retry succeeds, restores the list link unless focus moved (moved=%s)',
+    async (moved) => {
+      projectState.failed = true
+      const view = render(projectShell())
+      const breadcrumb = screen.getByRole('navigation', { name: 'パンくず' })
+      const list = within(breadcrumb).getByRole('link', { name: '案件一覧' })
+      const overview = screen.getByRole('link', { name: '概要' })
+      await userEvent.click(screen.getByRole('button', { name: '再試行' }))
+      projectState.fetching = true
+      projectState.failed = false
+      view.rerender(projectShell())
+      if (moved) overview.focus()
+      projectState.fetching = false
+      view.rerender(projectShell())
+      expect(breadcrumb).toHaveTextContent('東工場')
+      expect(moved ? overview : list).toHaveFocus()
+    },
+  )
   it('keeps project context on import/export without a project switcher', async () => {
     render(
       <AppProviders>
@@ -537,6 +563,13 @@ describe('tablet overlay menu', () => {
     await userEvent.keyboard('{Escape}')
     expect(button).toHaveAttribute('aria-expanded', 'false')
     expect(button).toHaveFocus()
+  })
+  it('closes the overlay when tabbing backwards from the menu button', async () => {
+    const { button } = renderShell()
+    await userEvent.click(button)
+    await userEvent.tab({ shift: true })
+    expect(button).toHaveAttribute('aria-expanded', 'false')
+    expect(button).not.toHaveFocus()
   })
   it('ignores Escape handled elsewhere and resets when the width changes', async () => {
     const { button } = renderShell()

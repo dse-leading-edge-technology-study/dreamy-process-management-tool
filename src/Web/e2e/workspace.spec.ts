@@ -70,20 +70,19 @@ test('gantt names fit inside or outside bars and task pane width survives reload
   await page.screenshot({
     path: join(screenshotFolder, '03-reloaded.png'),
   })
-  const overlaps = await timeline
-    .locator('[data-has-milestones="true"]')
-    .evaluateAll((rows) =>
-      rows.some((row) => {
-        const bar = row.querySelector('[data-status]')?.getBoundingClientRect()
-        return (
-          bar &&
-          [...row.querySelectorAll('[role="img"]')].some((milestone) => {
-            const point = milestone.getBoundingClientRect()
-            return point.top < bar.bottom && point.bottom > bar.top
-          })
-        )
-      }),
-    )
+  // The process type icon in the label pane also has role="img".
+  const milestones = timeline.getByRole('img', { name: /^マイルストーン: / })
+  await expect(milestones.first()).toBeVisible()
+  const overlaps = await milestones.evaluateAll((points) =>
+    points.some((milestone) => {
+      const bar = milestone
+        .closest('[data-has-milestones="true"]')!
+        .querySelector('[data-status]')!
+        .getBoundingClientRect()
+      const point = milestone.getBoundingClientRect()
+      return point.top < bar.bottom && point.bottom > bar.top
+    }),
+  )
   expect(overlaps).toBe(false)
   await timeline.getByRole('button', { name: 'ガントの表示列' }).click()
   const assignees = page

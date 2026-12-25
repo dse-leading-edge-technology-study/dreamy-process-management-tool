@@ -18,6 +18,8 @@ API クライアントは HTTP とブラウザ内に保存するスタブを切�
 
 デザインと共通部品の方針は [DESIGN.md](src/Web/DESIGN.md)、元の仕様は [仕様書一覧](docs/specifications/process-management/index.md)、画面操作は [画面設計](docs/external-design/process-management/screens/SCR-001-workspace.md) を参照してください。
 
+[UI 操作検査・修正記録（2026年12月24日）](docs/implementation/ui-review-2026-12-24/README.md) に、再現手順、修正前後の画面と検証結果をまとめています。
+
 ## API の切り替え
 
 Web の `VITE_API_MODE` を `stub` または `http` に設定します。リポジトリの `.env` は `stub` を初期値としています。変更する場合は `src/Web/.env.local` または起動環境で指定します。スタブはブラウザ内の IndexedDB を使い、再読み込み後も変更を保持します。HTTP で通信に失敗しても、スタブには切り替わりません。

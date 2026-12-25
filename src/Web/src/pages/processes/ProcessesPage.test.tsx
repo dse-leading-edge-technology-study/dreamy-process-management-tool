@@ -508,6 +508,10 @@ describe('integrated process workspace', () => {
       expect(
         await list.findByRole('button', { name: parent.code }),
       ).toBeVisible()
+      const progress = screen.getByRole('img', {
+        name: 'Checking parent processes',
+      })
+      expect(progress).toBeVisible()
       release()
       await waitFor(() =>
         expect(list.getByRole('button', { name: parent.code })).toHaveAttribute(
@@ -515,6 +519,7 @@ describe('integrated process workspace', () => {
           'true',
         ),
       )
+      expect(progress).not.toBeInTheDocument()
       expect(
         listSpy.mock.calls.some(
           ([resource, filters]) =>

@@ -100,7 +100,14 @@ function restoreParentFocus(
     ...(footer?.querySelectorAll<HTMLElement>(selector) ?? []),
     ...root.querySelectorAll<HTMLElement>(selector),
   ]
-  const target = candidates.find(available) ?? root
+  // A disabled button's explanation loses its tab stop as soon as a pending
+  // request completes. It remains reachable by Tab, but is not a safe fallback.
+  const target =
+    candidates.find(
+      (element) =>
+        !element.classList.contains(styles.disabledAction) &&
+        available(element),
+    ) ?? root
   target.focus({ preventScroll: true })
 }
 

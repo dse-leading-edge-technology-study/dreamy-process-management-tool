@@ -115,6 +115,7 @@
   overflow: auto;
 }
 .projectNav {
+  flex-shrink: 0;
   display: flex;
   flex-direction: var(--density-project-nav-direction, column);
   align-items: var(--density-project-nav-align, stretch);
@@ -129,7 +130,6 @@
 }
 .compactProjectNav {
   flex-direction: row;
-  flex-wrap: wrap;
   align-items: stretch;
   gap: 12px;
   min-height: 48px;
@@ -137,7 +137,9 @@
 }
 .compactProjectNav .breadcrumb {
   flex-wrap: nowrap;
-  flex: 0 1 auto;
+  /* Shorten the project name first, then let the tab strip scroll. */
+  flex: 0 100 auto;
+  min-width: 10em;
   align-self: center;
 }
 .compactProjectNav .breadcrumb > :not(.projectName) {
@@ -145,6 +147,22 @@
 }
 .compactProjectNav .breadcrumb > a {
   white-space: nowrap;
+}
+.compactProjectNav:has(> .projectError) .breadcrumb {
+  min-width: 0;
+  flex-shrink: 0;
+}
+/* Keep a failed lookup local to the project bar, including in landscape. */
+.projectError {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  overflow-wrap: anywhere;
+}
+.projectError > svg {
+  flex: none;
+  color: var(--danger);
 }
 .compactProjectNav .projectDivider {
   display: block;
@@ -164,7 +182,7 @@
   background: var(--border);
 }
 .projectNav.compactProjectNav .projectLinks {
-  flex: 1 0 auto;
+  flex: 1 1 auto;
 }
 .projectActions {
   flex: 0 0 auto;
@@ -172,6 +190,7 @@
   margin-left: auto;
 }
 .projectNav .projectLinks {
+  max-width: 100%;
   flex: var(--density-project-links-flex, 0 0 auto);
   /* The project bar draws the baseline; the tabs' underline overlays it. */
   box-shadow: none;
@@ -208,6 +227,9 @@
 }
 /* Tablet widths keep the full content width: the menu is an icon rail that opens over it. */
 @media (max-width: 1279px) {
+  .compactProjectNav {
+    gap: var(--space-2);
+  }
   .shell,
   .shell[data-collapsed='true'] {
     grid-template-columns: 64px minmax(0, 1fr);
@@ -267,5 +289,43 @@
   }
   .projectNav {
     padding-inline: 12px;
+  }
+}
+
+/* Keep the breadcrumb and action together, with a scrollable tab strip below. */
+@media (max-width: 900px) {
+  .projectNav.compactProjectNav {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--space-1) var(--space-2);
+    padding-top: var(--space-2);
+  }
+  .compactProjectNav .breadcrumb {
+    flex-wrap: wrap;
+    row-gap: 0;
+    min-width: 0;
+  }
+  .compactProjectNav .projectName {
+    flex: 1 1 4em;
+    max-width: 100%;
+    min-width: 0;
+  }
+  .compactProjectNav .projectDivider,
+  .projectActions:empty {
+    display: none;
+  }
+  .projectActions {
+    grid-area: 1 / 2;
+  }
+  .projectNav .projectLinks {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 520px) {
+  .header:has(.pageTitle:not(:empty)) .brand > span:last-child {
+    display: none;
+  }
+  .header {
+    gap: var(--space-2);
   }
 }

@@ -1,6 +1,15 @@
-import { useEffect, useState, type FocusEvent, type KeyboardEvent } from 'react'
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FocusEvent,
+  type KeyboardEvent,
+} from 'react'
 import { NavLink, Link, Outlet, useLocation, useParams } from 'react-router-dom'
 import {
+  AlertCircle,
   BriefcaseBusiness,
   ListChecks,
   LayoutDashboard,
@@ -16,11 +25,12 @@ import {
   Network,
   ChartColumn,
 } from 'lucide-react'
+import { revealInline } from '../shared/ui/revealInline'
 import { i18n, useTranslation } from '../shared/i18n'
 import { useSession, usePreferences, useEntity } from '../shared/api'
 import { useMediaQuery, useTheme } from '../shared/hooks'
 import {
-  ErrorState,
+  Button,
   IconButton,
   tabClassName,
   tabListClassName,
@@ -87,12 +97,49 @@ function ProjectNavigation({
     ? undefined
     : (projectName ?? (project.data?.names[locale] || project.data?.names.ja))
   const showTabs = location.pathname !== '/jobs'
+  const errorId = useId()
+  const listLink = useRef<HTMLAnchorElement>(null)
+  const retry = useRef<HTMLButtonElement>(null)
+  const retryProjectId = useRef<string | null>(null)
+  // A retry can unmount the button while the project is loading. Restore
+  // keyboard position only if the user has not moved to another control.
+  useLayoutEffect(() => {
+    if (project.isFetching || !retryProjectId.current) return
+    if (
+      retryProjectId.current === projectId &&
+      document.activeElement === document.body
+    ) {
+      const target = retry.current ?? listLink.current
+      target?.focus({ preventScroll: true })
+    }
+    retryProjectId.current = null
+  }, [project.isFetching, projectId])
+  const links = useRef<HTMLElement>(null)
+  useLayoutEffect(() => {
+    const strip = links.current
+    const active = strip?.querySelector<HTMLElement>('[aria-current="page"]')
+    if (!strip || !active) return
+    // During keyboard navigation, resizing must preserve the focused link
+    // even if the active page is at the other end of the strip.
+    const reveal = () =>
+      revealInline(
+        strip,
+        strip.querySelector<HTMLElement>('a:focus-visible') ?? active,
+      )
+    reveal()
+    const observer = new ResizeObserver(reveal)
+    observer.observe(strip)
+    observer.observe(active)
+    return () => observer.disconnect()
+  }, [location.pathname, locale])
   return (
     <div
       className={`${styles.projectNav} ${actionsRef ? styles.compactProjectNav : ''} ${showTabs ? '' : styles.breadcrumbOnly}`}
     >
       <nav className={styles.breadcrumb} aria-label={t('breadcrumb')}>
-        <Link to="/projects">{t('projects')}</Link>
+        <Link ref={listLink} to="/projects">
+          {t('projects')}
+        </Link>
         {!project.isError && (
           <>
             <span aria-hidden="true">›</span>
@@ -110,13 +157,39 @@ function ProjectNavigation({
         )}
       </nav>
       {project.isError && (
-        <ErrorState title={t('error')} onRetry={() => void project.refetch()} />
+        <div className={styles.projectError} role="alert">
+          <AlertCircle size={16} aria-hidden="true" />
+          <strong id={errorId}>{t('projectNameError')}</strong>
+          <Button
+            ref={retry}
+            aria-describedby={errorId}
+            pending={project.isFetching}
+            onClick={() => {
+              retryProjectId.current = projectId
+              void project.refetch()
+            }}
+          >
+            {t('retry')}
+          </Button>
+        </div>
       )}
       {showTabs && (
         <span className={styles.projectDivider} aria-hidden="true" />
       )}
       {showTabs && (
         <nav
+          ref={links}
+          onFocus={({ currentTarget, target }) => {
+            if (target.matches(':focus-visible'))
+              revealInline(currentTarget, target)
+          }}
+          onBlur={({ currentTarget, relatedTarget }) => {
+            if (currentTarget.contains(relatedTarget)) return
+            const active = currentTarget.querySelector<HTMLElement>(
+              '[aria-current="page"]',
+            )
+            if (active) revealInline(currentTarget, active)
+          }}
           className={`${tabListClassName} ${styles.projectLinks}`}
           aria-label={t('projectNavigation')}
         >
@@ -239,7 +312,11 @@ export function AppLayout({
             label={t('menu')}
             aria-expanded={menuOpen}
             aria-controls={sidebarId}
-            onKeyDown={closeOverlayOnEscape}
+            onKeyDown={(event) => {
+              if (overlayOpen && event.key === 'Tab' && event.shiftKey)
+                setOverlayOpen(false)
+              else closeOverlayOnEscape(event)
+            }}
             onClick={() =>
               tablet ? setOverlayOpen(!overlayOpen) : setCollapsed(!collapsed)
             }

@@ -21,7 +21,8 @@ export function PendingGeneration({ projectId }: { projectId: string }) {
         {t('retryGenerationStatus')}
       </Button>
     )
-  if (requests.isPending) return <span role="status">{t('loading')}</span>
+  if (requests.isPending)
+    return <span role="status">{t('checkingGeneration')}</span>
   const pending = requests.data
   // Navigation identifies the just-submitted request, never its current status.
   const request =
@@ -44,15 +45,10 @@ export function PendingGeneration({ projectId }: { projectId: string }) {
         })}
       </Link>
       {pending.length > 1 && (
-        <>
-          {' '}
-          ·{' '}
-          <Link to={`/approvals?${filters}`}>
-            {t('generationRequests', { count: pending.length })}
-          </Link>
-        </>
+        <Link to={`/approvals?${filters}`}>
+          {t('generationRequests', { count: pending.length })}
+        </Link>
       )}
-      {' · '}
     </>
   )
 }

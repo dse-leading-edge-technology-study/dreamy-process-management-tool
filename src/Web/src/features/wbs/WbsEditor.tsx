@@ -14,7 +14,7 @@ import {
   type Change,
 } from '../../shared/api'
 import { useTranslation } from '../../shared/i18n'
-import { useDisplayPreferences } from '../../shared/hooks'
+import { useDisplayPreferences, useInvalidDates } from '../../shared/hooks'
 import {
   Button,
   CheckboxField,
@@ -97,15 +97,7 @@ export function WbsEditor({
   const [datePreview, setDatePreview] = useState<Change | null>(null)
   const [operationKey, setOperationKey] = useState('')
   const [newIssueId] = useState(() => crypto.randomUUID())
-  const [invalidDates, setInvalidDates] = useState<string[]>([])
-  const trackInvalid = (name: string) => (invalid: boolean) =>
-    setInvalidDates((current) =>
-      current.includes(name) === invalid
-        ? current
-        : invalid
-          ? [...current, name]
-          : current.filter((item) => item !== name),
-    )
+  const { invalidDates, trackInvalid } = useInvalidDates()
   const documents = useCollection('jobs', {
     projectId,
     conditions: [{ field: 'kind', operator: 'eq', value: 'attachment' }],
@@ -468,10 +460,9 @@ export function WbsEditor({
               : 'add',
       )}
       open
-      onClose={() => {
-        if (!pending) onClose()
-      }}
-      dirty={form.formState.isDirty}
+      onClose={onClose}
+      pending={pending}
+      dirty={form.formState.isDirty || invalidDates.length > 0}
       footer={
         <>
           <Button

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import {
   ApiError,
@@ -8,6 +8,7 @@ import {
   type Project,
   type ProjectMetadata,
 } from '../../shared/api'
+import { useInvalidDates } from '../../shared/hooks'
 import { useTranslation } from '../../shared/i18n'
 import { AttributeField } from '../../features/processes/AttributeField'
 import { validateDefinition } from '../../features/processes/validateDefinition'
@@ -21,9 +22,9 @@ import {
   Field,
   SelectField,
   TextAreaField,
-  Toolbar,
 } from '../../shared/ui'
 import { namespace } from './messages'
+import styles from './projects.module.css'
 
 function ProjectForm({
   project,
@@ -82,10 +83,13 @@ function ProjectForm({
   const [productionNumbers, setProductionNumbers] = useState(
     initial.productionNumbers?.join('\n') ?? '',
   )
+  const form = useRef<HTMLFormElement>(null)
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [confirmClose, setConfirmClose] = useState(false)
   const save = useSave('projects')
+  const { invalidDates, trackInvalid } = useInvalidDates()
   const dirty =
+    invalidDates.length > 0 ||
     JSON.stringify(draft) !== JSON.stringify(initial) ||
     projectId !== (project?.id ?? metadata.defaults.id ?? '') ||
     progress !==
@@ -95,19 +99,35 @@ function ProjectForm({
   const definition = (id: string) =>
     metadata.fields.find((field) => field.id === id)
   const attributes = metadata.attributes ?? []
-  const [invalidAttributes, setInvalidAttributes] = useState<
-    Record<string, boolean>
-  >({})
+  const reversedDates =
+    draft.startDate && draft.endDate && draft.endDate < draft.startDate
   const permitted = project ? metadata.canEdit : metadata.canCreate
   const disabled = (id: string) =>
     save.isPending || !permitted || definition(id)?.editable === false
+  function clearError(key: string) {
+    setErrors((current) => {
+      const next = { ...current }
+      delete next[key]
+      return next
+    })
+    save.reset()
+  }
+  function showErrors(next: Record<string, string>) {
+    setErrors(next)
+    if (Object.keys(next).length || reversedDates)
+      requestAnimationFrame(() => {
+        form.current
+          ?.querySelector<HTMLElement>('[aria-invalid="true"]:not(:disabled)')
+          ?.focus()
+      })
+  }
   const change = <K extends keyof CreateInput<'projects'>>(
     key: K,
     value: CreateInput<'projects'>[K],
+    errorKey: string = key,
   ) => {
     setDraft((current) => ({ ...current, [key]: value }))
-    setErrors((current) => ({ ...current, [key]: '' }))
-    save.reset()
+    clearError(errorKey)
   }
   const requestClose = () => {
     if (dirty) setConfirmClose(true)
@@ -134,7 +154,7 @@ function ProjectForm({
             : values[field.id as keyof typeof values]
       if (
         field.required &&
-        (value === '' ||
+        ((typeof value === 'string' && !value.trim()) ||
           value === null ||
           value === undefined ||
           (Array.isArray(value) && !value.length))
@@ -158,8 +178,6 @@ function ProjectForm({
         numericProgress > progressDefinition.maximum)
     )
       nextErrors.progress = t('invalidNumber')
-    if (draft.startDate && draft.endDate && draft.endDate < draft.startDate)
-      nextErrors.endDate = t('reversedDates')
     for (const attribute of attributes) {
       const value = draft.attributes[attribute.id]
       const key = `attributes.${attribute.id}`
@@ -169,13 +187,13 @@ function ProjectForm({
       )
         nextErrors[key] = t('required')
       else if (
-        invalidAttributes[attribute.id] ||
+        invalidDates.includes(key) ||
         !validateDefinition(value, attribute)
       )
         nextErrors[key] = t('invalidField')
     }
-    setErrors(nextErrors)
-    if (Object.keys(nextErrors).length || !permitted) return
+    showErrors(nextErrors)
+    if (Object.keys(nextErrors).length || reversedDates || !permitted) return
     try {
       const input = { ...values, progress: numericProgress }
       if (project)
@@ -193,7 +211,7 @@ function ProjectForm({
       onClose()
     } catch (error) {
       if (error instanceof ApiError && error.problem.errors)
-        setErrors(
+        showErrors(
           Object.fromEntries(
             Object.keys(error.problem.errors).map((key) => [
               key,
@@ -228,6 +246,7 @@ function ProjectForm({
     <Dialog
       title={t(project ? 'editBasics' : 'addProject')}
       open
+      pending={save.isPending}
       onClose={requestClose}
       footer={
         <>
@@ -254,24 +273,29 @@ function ProjectForm({
       }
     >
       <form
+        ref={form}
         id="project-basics"
+        className={styles.editor}
         onSubmit={(event) => {
           event.preventDefault()
           void submit()
         }}
       >
-        <Toolbar>
+        <div className={styles.fields}>
           <Field
             label={t('projectId')}
             value={projectId}
-            onChange={setProjectId}
+            onChange={(value) => {
+              setProjectId(value)
+              clearError('id')
+            }}
             readOnly={Boolean(project) || definition('id')?.editable === false}
             disabled={save.isPending}
             error={errors.id}
           />
           {textField('code', t('code'))}
           {textField('name', t('name'))}
-        </Toolbar>
+        </div>
         <TextAreaField
           label={t('description')}
           value={draft.description}
@@ -279,7 +303,7 @@ function ProjectForm({
           disabled={disabled('description')}
           error={errors.description}
         />
-        <Toolbar>
+        <div className={styles.fields}>
           {textField('customer', t('customer'))}
           {textField('department', t('department'))}
           <SelectField
@@ -298,13 +322,14 @@ function ProjectForm({
             disabled={disabled('ownerId')}
             error={errors.ownerId}
           />
-        </Toolbar>
-        <Toolbar>
+        </div>
+        <div className={styles.scheduleFields}>
           <Field
             label={t('start')}
             type="date"
             value={draft.startDate}
             onChange={(value) => change('startDate', value)}
+            onInvalidChange={trackInvalid('startDate')}
             required={definition('startDate')?.required}
             disabled={disabled('startDate')}
             error={errors.startDate}
@@ -314,9 +339,10 @@ function ProjectForm({
             type="date"
             value={draft.endDate}
             onChange={(value) => change('endDate', value)}
+            onInvalidChange={trackInvalid('endDate')}
             required={definition('endDate')?.required}
             disabled={disabled('endDate')}
-            error={errors.endDate}
+            error={reversedDates ? t('reversedDates') : errors.endDate}
           />
           <SelectField
             native
@@ -338,14 +364,17 @@ function ProjectForm({
             label={t('progress')}
             type="number"
             value={progress}
-            onChange={setProgress}
+            onChange={(value) => {
+              setProgress(value)
+              clearError('progress')
+            }}
             min={definition('progress')?.minimum}
             max={definition('progress')?.maximum}
             step="any"
             disabled={disabled('progress')}
             error={errors.progress}
           />
-        </Toolbar>
+        </div>
         <SelectField
           native
           label={t('calendar')}
@@ -362,57 +391,58 @@ function ProjectForm({
           required={definition('calendarId')?.required}
           error={errors.calendarId}
         />
-        <Toolbar>
+        <div className={styles.fields}>
           <TextAreaField
             label={t('orders')}
             value={orderNumbers}
-            onChange={setOrderNumbers}
+            onChange={(value) => {
+              setOrderNumbers(value)
+              clearError('orderNumbers')
+            }}
             disabled={disabled('orderNumbers')}
             error={errors.orderNumbers}
           />
           <TextAreaField
             label={t('productions')}
             value={productionNumbers}
-            onChange={setProductionNumbers}
+            onChange={(value) => {
+              setProductionNumbers(value)
+              clearError('productionNumbers')
+            }}
             disabled={disabled('productionNumbers')}
             error={errors.productionNumbers}
           />
-        </Toolbar>
+        </div>
         {attributes.length > 0 && (
           <Card title={t('attributes')}>
-            <Toolbar>
+            <div className={styles.fields}>
               {attributes.map((attribute) => (
                 <AttributeField
                   key={attribute.id}
                   definition={attribute}
                   value={draft.attributes[attribute.id] ?? null}
                   onChange={(value) => {
-                    change('attributes', {
-                      ...draft.attributes,
-                      [attribute.id]: value,
-                    })
-                    setErrors((current) => ({
-                      ...current,
-                      [`attributes.${attribute.id}`]: '',
-                    }))
+                    change(
+                      'attributes',
+                      {
+                        ...draft.attributes,
+                        [attribute.id]: value,
+                      },
+                      `attributes.${attribute.id}`,
+                    )
                   }}
-                  onInvalidChange={(invalid) =>
-                    setInvalidAttributes((current) => ({
-                      ...current,
-                      [attribute.id]: invalid,
-                    }))
-                  }
+                  onInvalidChange={trackInvalid(`attributes.${attribute.id}`)}
                   disabled={
                     save.isPending || !permitted || attribute.editable === false
                   }
                   error={errors[`attributes.${attribute.id}`]}
                 />
               ))}
-            </Toolbar>
+            </div>
           </Card>
         )}
         <Card title={t('translations')}>
-          <Toolbar>
+          <div className={styles.fields}>
             {(['ja', 'en'] as const).map((language) => (
               <Field
                 key={language}
@@ -424,7 +454,7 @@ function ProjectForm({
                 disabled={disabled('names')}
               />
             ))}
-          </Toolbar>
+          </div>
         </Card>
         {save.isError && <ErrorState title={t('saveError')} />}
       </form>
@@ -456,16 +486,18 @@ export default function ProjectEditor({
     queryKey: ['workspace', 'project-metadata', project?.id],
     queryFn: () => api.getProjectMetadata(project?.id),
   })
-  if (metadata.isPending)
+  if (metadata.isPending || metadata.isError)
     return (
-      <Dialog title={t('editBasics')} open onClose={onClose}>
-        <EmptyState title={t('loading')} />
-      </Dialog>
-    )
-  if (metadata.isError)
-    return (
-      <Dialog title={t('editBasics')} open onClose={onClose}>
-        <ErrorState onRetry={() => void metadata.refetch()} />
+      <Dialog
+        title={t(project ? 'editBasics' : 'addProject')}
+        open
+        onClose={onClose}
+      >
+        {metadata.isPending ? (
+          <EmptyState title={t('loading')} />
+        ) : (
+          <ErrorState onRetry={() => void metadata.refetch()} />
+        )}
       </Dialog>
     )
   return (

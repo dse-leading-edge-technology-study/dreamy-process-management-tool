@@ -111,7 +111,7 @@ export function Field({
     reportInvalid.current?.(unparsable)
   }, [unparsable])
   useEffect(() => () => reportInvalid.current?.(false), [])
-  const shownError = error ?? message
+  const shownError = error || message
   const inputProps = isDate
     ? { ...rest, type: 'text', placeholder: dateFormat }
     : { ...rest, min, max }
