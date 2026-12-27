@@ -6,8 +6,11 @@ export function decideProposal(
   decision: 'approve' | 'return',
   reason: string,
   idempotencyKey?: string,
+  confirmedProjectVersion?: number,
 ) {
   return api.decideChange({
+    ...(decision === 'approve' &&
+      confirmedProjectVersion !== undefined && { confirmedProjectVersion }),
     changeId: proposal.id,
     version: proposal.version,
     decision,

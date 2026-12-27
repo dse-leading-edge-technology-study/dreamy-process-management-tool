@@ -110,6 +110,21 @@ const select = (
   options: string[],
   value = options[0],
 ) => field(id, ja, en, 'select', value, options)
+// The first option is also the safe default for settings saved before
+// the option was introduced. Existing choices are never overwritten.
+function policyChoice(
+  id: string,
+  ja: string,
+  en: string,
+  options: [string, string, string][],
+): FieldDefinition {
+  return {
+    ...field(id, ja, en, 'select', options[0][0]),
+    required: true,
+    includeInSavedSchema: true,
+    options: options.map(([code, ja, en]) => ({ code, names: { ja, en } })),
+  }
+}
 const dates = () => [
   field('validFrom', '有効開始', 'Valid from', 'date'),
   field('validTo', '有効終了', 'Valid to', 'date'),
@@ -383,6 +398,16 @@ export function masterDefinitions(
         '実績解除承認',
         'Actual release approval',
         true,
+      ),
+      policyChoice(
+        'scheduleConflict',
+        '申請外の工程が変わったとき',
+        'Other processes changed after submission',
+        [
+          ['allow-approval', 'そのまま承認可能', 'Allow approval'],
+          ['confirm-again', '注意を表示して再確認', 'Warn and confirm again'],
+          ['stop-approval', '承認を止める', 'Block approval'],
+        ],
       ),
       bool('reasonRequired', '理由必須', 'Reason required', true),
     ]),

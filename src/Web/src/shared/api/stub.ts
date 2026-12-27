@@ -2619,6 +2619,50 @@ class PersistentWorkspaceApi implements StubApi {
     if (project.version !== version) throw problem(409, 'stale-change-set')
     return project
   }
+  private async checkScheduleApproval(
+    change: Change,
+    confirmedVersion: number | undefined,
+  ) {
+    const project = await this.require('projects', change.projectId)
+    if (project.version === change.baseVersion) return
+    const published = (await this.db.all('masters')).filter(
+      (row) =>
+        row.kind === 'approval' &&
+        row.status === 'published' &&
+        !row.deletedAt &&
+        row.values.enabled !== false,
+    )
+    const target = (row: Master) =>
+      row.values.target || row.values.kind || 'all'
+    const specific = published.filter((row) => target(row) === 'schedule')
+    // With several equally specific rules, a less restrictive rule must
+    // never silently disable the additional confirmation or the block.
+    const options = (
+      specific.length
+        ? specific
+        : published.filter((row) => target(row) === 'all')
+    ).map((row) => row.values.scheduleConflict)
+    const blocked = options.includes('stop-approval')
+    if (
+      !blocked &&
+      (!options.includes('confirm-again') ||
+        confirmedVersion === project.version)
+    )
+      return
+    // Report affected processes first. Their conflicts cannot be confirmed away.
+    for (const diff of change.diffs) {
+      if (diff.resource !== 'processes' || !diff.before) continue
+      const current = await this.db.read('processes', diff.entityId)
+      if (current?.version !== diff.before.version)
+        throw problem(409, 'stale-change-set', {
+          process: [(diff.before as Process).name],
+        })
+    }
+    if (blocked) throw problem(409, 'schedule-approval-blocked')
+    throw problem(409, 'schedule-approval-confirmation', {
+      projectVersion: [String(project.version)],
+    })
+  }
   private async wbsConfiguration() {
     const masters = (await this.db.all('masters')).filter(
       (master) => master.status === 'published' && !master.deletedAt,
@@ -3177,7 +3221,12 @@ class PersistentWorkspaceApi implements StubApi {
         if (input.decision === 'approve') {
           // Schedule proposals carry versions for every affected process.
           // Other workflows (e.g. project restore) depend on the whole snapshot.
-          if (change.kind !== 'master' && change.kind !== 'schedule')
+          if (change.kind === 'schedule')
+            await this.checkScheduleApproval(
+              change,
+              input.confirmedProjectVersion,
+            )
+          else if (change.kind !== 'master')
             await this.baseProject(change.projectId, change.baseVersion)
           if (change.kind === 'actual-release') {
             const process = await this.require(

@@ -457,6 +457,8 @@ export interface FieldDefinition {
   required: boolean
   editable: boolean
   searchable: boolean
+  // New built-in policy controls may extend a previously saved master schema.
+  includeInSavedSchema?: boolean
   precision?: number
   unit?: string
   options?: { code: string; names: LocalizedName }[]
@@ -856,6 +858,8 @@ export interface DecideChangeInput {
   version: number
   decision: 'approve' | 'return'
   reason: string
+  /** Project revision shown to the approver for unrelated schedule changes. */
+  confirmedProjectVersion?: number
   idempotencyKey?: string
 }
 export interface GenerationInput {

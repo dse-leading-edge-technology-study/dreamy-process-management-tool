@@ -1,11 +1,12 @@
 import 'fake-indexeddb/auto'
 import { afterEach, describe, expect, it } from 'vitest'
+import { WorkspaceDatabase } from '../../shared/api/database'
 import { createStubApi } from '../../shared/api/stub'
 import { decideProposal, requestRestore } from './workflow'
 
 const clients: ReturnType<typeof createStubApi>[] = []
-function client() {
-  const api = createStubApi({ databaseName: crypto.randomUUID() })
+function client(databaseName = crypto.randomUUID()) {
+  const api = createStubApi({ databaseName })
   clients.push(api)
   return api
 }
@@ -36,6 +37,71 @@ async function pending(
     idempotencyKey: crypto.randomUUID(),
   })
 }
+async function withPolicy(mode: string) {
+  const name = crypto.randomUUID()
+  const db = new WorkspaceDatabase(name)
+  await db.initialize()
+  const rule = (await db.read('masters', 'master-approval'))!
+  await db.put('masters', {
+    ...rule,
+    values: { ...rule.values, scheduleConflict: mode },
+  })
+  db.close()
+  const api = client(name)
+  const proposal = await pending(api)
+  async function edit(processId = 'process-1-4') {
+    const row = await api.get('processes', processId)
+    await api.update('processes', row.id, {
+      version: row.version,
+      description: 'Change ' + row.version,
+    })
+    return (await api.get('projects', 'project-1')).version
+  }
+  const version = await edit()
+  const approve = (version?: number) =>
+    decideProposal(api, proposal, 'approve', 'OK', crypto.randomUUID(), version)
+  return { api, proposal, edit, version, approve }
+}
+describe('unrelated schedule changes', () => {
+  it('confirms only the revision the approver saw and checks again after a new edit', async () => {
+    const { edit, approve, version } = await withPolicy('confirm-again')
+    const required = (v: number) => ({
+      problem: {
+        code: 'schedule-approval-confirmation',
+        errors: { projectVersion: [String(v)] },
+      },
+    })
+    await expect(approve()).rejects.toMatchObject(required(version))
+    const later = await edit()
+    await expect(approve(version)).rejects.toMatchObject(required(later))
+    expect((await approve(later)).status).toBe('approved')
+  })
+  it('blocks approval under the strict policy but always permits a return', async () => {
+    const { api, proposal, approve, version } =
+      await withPolicy('stop-approval')
+    await expect(approve(version)).rejects.toMatchObject({
+      problem: { code: 'schedule-approval-blocked' },
+    })
+    expect(
+      (await decideProposal(api, proposal, 'return', 'Revise')).status,
+    ).toBe('returned')
+  })
+  it.each(['confirm-again', 'stop-approval'])(
+    'reports changes to the target before applying %s',
+    async (mode) => {
+      const { api, proposal, edit, approve } = await withPolicy(mode)
+      const version = await edit('process-1-3')
+      const expected = {
+        problem: { code: 'stale-change-set', errors: { process: ['組立'] } },
+      }
+      await expect(approve()).rejects.toMatchObject(expected)
+      await expect(approve(version)).rejects.toMatchObject(expected)
+      expect(
+        (await decideProposal(api, proposal, 'return', 'Revise')).status,
+      ).toBe('returned')
+    },
+  )
+})
 describe('governance transitions', () => {
   it('approves only after server revalidation and leaves canonical values unchanged on stale approval', async () => {
     const api = client()
