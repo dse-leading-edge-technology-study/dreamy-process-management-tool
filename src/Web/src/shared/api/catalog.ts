@@ -538,6 +538,28 @@ export function masterDefinitions(
         'Draft reason required',
         'boolean',
       ),
+      {
+        ...select(
+          'projectDeletion',
+          '工程がある' + terms.ja.project + 'の削除',
+          'Deleting a ' + lowerFirst(terms.en.project) + ' with processes',
+          ['reject', 'cascade'],
+        ),
+        required: true,
+        options: [
+          {
+            code: 'reject',
+            names: { ja: '削除を断る', en: 'Prevent deletion' },
+          },
+          {
+            code: 'cascade',
+            names: {
+              ja: '工程ごと削除済みにする',
+              en: 'Delete together with processes',
+            },
+          },
+        ],
+      },
     ],
     allocation: [
       number('weight1', '配分重み1', 'Allocation weight 1'),

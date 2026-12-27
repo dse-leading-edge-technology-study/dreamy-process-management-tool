@@ -178,6 +178,13 @@ export function createHttpApi(options: HttpOptions = {}): WorkspaceApi {
         undefined,
         input.version,
       ),
+    getDeletionImpact: (resource, entityId, signal) =>
+      request(
+        `${collectionPath(resource)}/${id(entityId)}/deletion-impact`,
+        'GET',
+        undefined,
+        signal,
+      ),
     delete: <K extends ResourceName>(
       resource: K,
       entityId: string,

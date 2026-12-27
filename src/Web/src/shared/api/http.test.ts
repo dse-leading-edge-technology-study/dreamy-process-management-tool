@@ -95,6 +95,16 @@ describe('HTTP API boundary', () => {
     const cases: [() => Promise<unknown>, string, string][] = [
       [() => api.get('processes', 'task'), '/processes/task', 'GET'],
       [
+        () => api.getDeletionImpact('projects', 'project/1'),
+        '/projects/project%2F1/deletion-impact',
+        'GET',
+      ],
+      [
+        () => api.getDeletionImpact('wbs', 'task'),
+        '/wbs/task/deletion-impact',
+        'GET',
+      ],
+      [
         () => api.list('wbs', { projectId: 'p' }),
         '/projects/p/wbs?projectId=p',
         'GET',

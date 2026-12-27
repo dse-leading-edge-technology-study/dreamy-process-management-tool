@@ -31,6 +31,7 @@ import {
   Timeline,
 } from '../../shared/ui'
 import { hierarchyRows, timelineForWbs } from '../../features/wbs/planning'
+import { RecoveryMenu } from '../../features/recovery/RecoveryMenu'
 import { WbsEditor } from '../../features/wbs/WbsEditor'
 import styles from './wbs.module.css'
 
@@ -171,6 +172,25 @@ export default function WbsPage() {
             >
               {t('related')}
             </Button>
+            <RecoveryMenu
+              key={id}
+              resource="wbs"
+              projectId={id}
+              editable={
+                canEdit &&
+                Boolean(
+                  session.data?.user?.roles.some(
+                    (role) => role === 'employee' || role === 'admin',
+                  ),
+                )
+              }
+              selected={
+                selectedIds.length === 1
+                  ? rows.find((row) => row.id === selectedIds[0])
+                  : undefined
+              }
+              clearSelection={() => setSelectedIds([])}
+            />
           </>
         }
         filters={

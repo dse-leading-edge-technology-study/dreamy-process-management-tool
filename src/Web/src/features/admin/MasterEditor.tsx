@@ -122,11 +122,20 @@ export function MasterEditor({
     )
   const [parameters, setParameters] = useState(''),
     [expected, setExpected] = useState('')
-  const savedFields = base?.draft?.schema?.length
+  const storedFields = base?.draft?.schema?.length
     ? base.draft.schema
     : base?.schema?.length
       ? base.schema
       : definition.fields
+  // Existing policy schemas predate the option for projects with processes.
+  const deletionPolicy =
+    definition.kind === 'version-policy' &&
+    !storedFields.some((field) => field.id === 'projectDeletion')
+      ? definition.fields.find((field) => field.id === 'projectDeletion')
+      : undefined
+  const savedFields = deletionPolicy
+    ? [...storedFields, deletionPolicy]
+    : storedFields
   const rawFields = withCurrentLabels(
     definition.kind === 'attribute'
       ? definition.fields.map(

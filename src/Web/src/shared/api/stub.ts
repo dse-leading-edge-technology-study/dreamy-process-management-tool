@@ -1,3 +1,4 @@
+import { deletionImpact, setProjectProcessesDeleted } from './deletionImpact'
 import type {
   AttachmentInput,
   AttributeValue,
@@ -2379,6 +2380,25 @@ class PersistentWorkspaceApi implements StubApi {
           : entity
     })
   }
+  async getDeletionImpact(
+    resource: 'projects' | 'wbs',
+    id: string,
+    signal?: AbortSignal,
+  ) {
+    await this.gate(signal)
+    this.writable(resource)
+    return this.db.transaction(
+      'r',
+      this.db.entities,
+      this.db.metadata,
+      async () => {
+        const row = await this.require(resource, id, true)
+        const result = await deletionImpact(this.db, row)
+        signal?.throwIfAborted()
+        return result
+      },
+    )
+  }
   async delete<K extends ResourceName>(
     resource: K,
     id: string,
@@ -2404,8 +2424,21 @@ class PersistentWorkspaceApi implements StubApi {
     if (['changes', 'versions', 'jobs'].includes(resource))
       throw problem(422, 'immutable-history')
     return this.write(async () => {
-      const previous = await this.require(resource, id, true)
-      requireVersion(previous, version)
+      const authorized = await this.require(resource, id, true)
+      requireVersion(authorized, version)
+      // Never persist a calculated progress value or display-only warnings.
+      const previous =
+        resource === 'projects' || resource === 'wbs'
+          ? (await this.db.read(resource, id))!
+          : authorized
+      if (resource === 'projects' || resource === 'wbs') {
+        const impact = await deletionImpact(
+          this.db,
+          previous as ResourceMap['projects' | 'wbs'],
+        )
+        if (impact.deleted === deleted) throw problem(412, 'version-conflict')
+        if (impact.blockedBy) throw problem(422, impact.blockedBy)
+      }
       if (resource === 'masters') {
         const master = previous as Master
         if (master.kind === 'resource') this.checkMaster('resource', 'canEdit')
@@ -2467,14 +2500,6 @@ class PersistentWorkspaceApi implements StubApi {
         throw problem(422, 'has-children')
       if (
         deleted &&
-        resource === 'wbs' &&
-        (await this.db.all('processes')).some(
-          (row) => !row.deletedAt && row.wbsId === id,
-        )
-      )
-        throw problem(422, 'in-use')
-      if (
-        deleted &&
         resource === 'resources' &&
         (await this.db.all('processes')).some(
           (row) =>
@@ -2512,6 +2537,15 @@ class PersistentWorkspaceApi implements StubApi {
       }
       const entity = touch({ ...previous, deletedAt: deleted ? now() : null })
       await this.db.put(resource, entity)
+      if (resource === 'projects') {
+        await setProjectProcessesDeleted(
+          this.db,
+          previous as Project,
+          entity.deletedAt,
+          (before, after, action) =>
+            this.recordProcessHistory(before, after, action),
+        )
+      }
       if (resource === 'masters') {
         const master = previous as Master
         if (master.kind === 'resource') {

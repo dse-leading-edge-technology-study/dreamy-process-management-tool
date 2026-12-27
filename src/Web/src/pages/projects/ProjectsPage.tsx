@@ -31,6 +31,7 @@ import {
 } from '../../shared/ui'
 import { filterProjects, retainAuthorizedSelection } from './model'
 import { namespace } from './messages'
+import { RecoveryMenu } from '../../features/recovery/RecoveryMenu'
 import ProjectEditor from './ProjectEditor'
 import styles from './projects.module.css'
 
@@ -392,6 +393,16 @@ export default function ProjectsPage() {
             >
               {t('crossGantt')}
             </Button>
+            <RecoveryMenu
+              resource="projects"
+              editable={Boolean(metadata.data?.canEdit)}
+              selected={
+                selectedIds.length === 1
+                  ? visible.find((row) => row.id === selectedIds[0])
+                  : undefined
+              }
+              clearSelection={() => setSelected([])}
+            />
           </>
         }
         primaryAction={
