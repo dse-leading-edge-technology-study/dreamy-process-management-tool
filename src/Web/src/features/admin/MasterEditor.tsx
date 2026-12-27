@@ -1,3 +1,4 @@
+import { SettingsHistory } from '../settings-history/SettingsHistory'
 import { useRef, useState } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
@@ -642,6 +643,11 @@ export function MasterEditor({
       }
     >
       <div className={styles.form}>
+        {base && (
+          <div>
+            <SettingsHistory target={{ kind: base.kind, id: base.id }} />
+          </div>
+        )}
         {hierarchy && editable && (
           <p className={styles.hint}>{t('hierarchy.publication')}</p>
         )}

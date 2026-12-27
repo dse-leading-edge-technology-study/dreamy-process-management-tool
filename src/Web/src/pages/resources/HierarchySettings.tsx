@@ -1,3 +1,4 @@
+import { SettingsHistory } from '../../features/settings-history/SettingsHistory'
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ArrowUp, Minus } from 'lucide-react'
@@ -86,6 +87,11 @@ export function HierarchySettings({
         </>
       }
     >
+      <div>
+        <SettingsHistory
+          target={{ kind: 'resource-hierarchy', id: 'resource-hierarchy' }}
+        />
+      </div>
       <fieldset
         className={`${styles.editorFields} ${styles.hierarchyFields}`}
         disabled={save.isPending}

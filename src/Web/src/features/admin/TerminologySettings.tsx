@@ -1,3 +1,4 @@
+import { SettingsHistory } from '../settings-history/SettingsHistory'
 import { useState, type FormEvent } from 'react'
 import {
   ApiError,
@@ -106,7 +107,12 @@ export function TerminologySettings({
       onRetry={() => void terminology.refetch()}
     />
   ) : (
-    <Card title={t('terminology.title')}>
+    <Card
+      title={t('terminology.title')}
+      actions={
+        <SettingsHistory target={{ kind: 'terminology', id: 'terminology' }} />
+      }
+    >
       <form className={styles.form} onSubmit={submit} noValidate>
         <p>{t('terminology.description')}</p>
         <div className={styles.grid}>

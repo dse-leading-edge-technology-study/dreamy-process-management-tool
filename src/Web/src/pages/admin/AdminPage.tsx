@@ -1,3 +1,4 @@
+import { SettingsHistory } from '../../features/settings-history/SettingsHistory'
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Navigate, useSearchParams } from 'react-router-dom'
@@ -106,6 +107,7 @@ export default function AdminPage() {
         onRefresh={() => void collection.refetch()}
         actions={
           <>
+            <SettingsHistory />
             {adminFallback && (
               <Button onClick={() => setIconsOpen(true)}>
                 {t('icons.title')}

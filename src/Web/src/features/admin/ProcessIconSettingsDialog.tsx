@@ -1,3 +1,4 @@
+import { SettingsHistory } from '../settings-history/SettingsHistory'
 import { useState } from 'react'
 import {
   ApiError,
@@ -61,6 +62,11 @@ export function ProcessIconSettingsDialog({
         )
       }
     >
+      <div>
+        <SettingsHistory
+          target={{ kind: 'process-icons', id: 'process-icons' }}
+        />
+      </div>
       {icons.isPending && <p role="status">{t('loading')}</p>}
       {icons.isError && <ErrorState onRetry={() => void icons.refetch()} />}
       {value && (

@@ -464,6 +464,8 @@ export function createHttpApi(options: HttpOptions = {}): WorkspaceApi {
       ),
     getProcessMetadata: (projectId) =>
       request<ProcessMetadata>(`/projects/${id(projectId)}/process-metadata`),
+    getSettingsHistory: (signal) =>
+      request('/admin/settings-history', 'GET', undefined, signal),
     saveResourceHierarchy: (input) =>
       request<ResourceHierarchy>(
         '/admin/resource-hierarchy',

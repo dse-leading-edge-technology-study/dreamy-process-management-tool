@@ -337,6 +337,7 @@ describe('HTTP API boundary', () => {
         '/admin/terminology',
         'PUT',
       ],
+      [() => api.getSettingsHistory(), '/admin/settings-history', 'GET'],
       [() => api.getSession(), '/me/session', 'GET'],
     ]
     for (const [invoke, path, method] of cases) {
