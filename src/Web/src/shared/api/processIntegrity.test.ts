@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { WorkspaceDatabase } from './database'
 import type { ProcessEntryPolicy } from './types'
 import { createStubApi } from './stub'
@@ -285,4 +285,87 @@ it('validates the reviewed set as a whole without altering or auto-numbering pro
   expect(() => validateProposedEntries(swap, [a, b], policy)).toThrow(
     'completion-date-required',
   )
+})
+
+it('shares the catalog and process list across patch validations and still checks every edit', async () => {
+  api = open()
+  const projectId = 'project-4'
+  const project = await api.get('projects', projectId)
+  const rows = (await api.list('processes', { projectId })).items
+    .filter((row) => !row.fixed && !row.actualStartDate && !row.actualEndDate)
+    .slice(0, 12)
+  expect(rows).toHaveLength(12)
+  const request = {
+    projectId,
+    baseVersion: project.version,
+    reason: 'Set the color of the selected processes',
+    edits: [],
+    aggregateParent: false,
+    patches: rows.map((row) => ({
+      processId: row.id,
+      changes: { barColor: '#3366aa' },
+    })),
+  }
+  const all = vi.spyOn(WorkspaceDatabase.prototype, 'all')
+  try {
+    const preview = await api.previewChange(request)
+    expect(preview.diffs.map((row) => row.entityId)).toEqual(
+      rows.map((row) => row.id),
+    )
+    const reads = (resource: string) =>
+      all.mock.calls.filter(([key]) => key === resource).length
+    // Count the access refresh and the calendar lookup as well as validation.
+    expect(reads('processes')).toBe(1)
+    expect(reads('masters')).toBeLessThanOrEqual(3)
+  } finally {
+    all.mockRestore()
+  }
+  // A bad patch at the end must still reject the preview, without applying
+  // the valid color changes that preceded it.
+  await expect(
+    api.previewChange({
+      ...request,
+      patches: [
+        ...request.patches.slice(0, -1),
+        { processId: rows.at(-1)!.id, changes: { status: 'completed' } },
+      ],
+    }),
+  ).rejects.toMatchObject({ problem: { code: 'completion-date-required' } })
+  expect((await api.get('processes', rows[0].id)).barColor).toBe(
+    rows[0].barColor,
+  )
+})
+
+it('refreshes global reservations between previews without disclosing hidden project names', async () => {
+  const databaseName = crypto.randomUUID()
+  api = createStubApi({ databaseName, scenario: { projectIds: ['project-1'] } })
+  const project = await api.get('projects', 'project-1')
+  const row = await api.get('processes', 'process-1-3')
+  const preview = () =>
+    api.previewChange({
+      projectId: project.id,
+      baseVersion: project.version,
+      reason: 'Color',
+      edits: [],
+      aggregateParent: false,
+      patches: [{ processId: row.id, changes: { barColor: '#3366aa' } }],
+    })
+  await expect(preview()).resolves.toMatchObject({
+    diffs: [{ entityId: row.id }],
+  })
+  const db = new WorkspaceDatabase(databaseName)
+  try {
+    const policy = (await db.read('masters', 'master-progress-policy'))!
+    const hidden = (await db.read('processes', 'process-2-4'))!
+    await db.put('processes', { ...hidden, code: row.code })
+    await db.put('masters', {
+      ...policy,
+      values: { ...policy.values, duplicateCode: 'all-projects' },
+    })
+    await expect(preview()).rejects.toMatchObject({
+      problem: { code: 'duplicate-process-code', errors: { code: [] } },
+    })
+  } finally {
+    db.close()
+  }
 })

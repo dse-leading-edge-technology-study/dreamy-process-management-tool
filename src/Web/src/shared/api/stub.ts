@@ -1300,6 +1300,7 @@ class PersistentWorkspaceApi implements StubApi {
     resource: K,
     entity: ResourceMap[K],
     proposedProcesses?: Process[],
+    batch?: { processes: Process[]; masters: Master[] },
   ) {
     validateEntityShape(resource, entity)
     const processLookup = async (id: string): Promise<Process> => {
@@ -1355,10 +1356,12 @@ class PersistentWorkspaceApi implements StubApi {
     }
     if (resource === 'processes') {
       const process = entity as Process
-      const policy = processEntryPolicy(await this.db.all('masters'))
+      const policy = processEntryPolicy(
+        batch?.masters ?? (await this.db.all('masters')),
+      )
       const stored =
         !proposedProcesses || policy.duplicateCode === 'all-projects'
-          ? await this.db.all('processes')
+          ? (batch?.processes ?? (await this.db.all('processes')))
           : []
       // Drafts and imports supply the proposed rows of the current project.
       // Use stored rows for the other projects, including private ones.
@@ -1436,7 +1439,7 @@ class PersistentWorkspaceApi implements StubApi {
     if (projectId) await this.require('projects', String(projectId))
     const parentId = field(entity, 'parentId')
     if (parentId && ['processes', 'wbs', 'resources'].includes(resource)) {
-      const masters = await this.db.all('masters')
+      const masters = batch?.masters ?? (await this.db.all('masters'))
       const type = masters.find(
         (master) =>
           master.kind === 'process-type' &&
@@ -1537,7 +1540,7 @@ class PersistentWorkspaceApi implements StubApi {
     if (resource === 'processes' || resource === 'projects') {
       const owner = entity as Process | Project
       const definitions = publishedAttributes(
-        await this.db.all('masters'),
+        batch?.masters ?? (await this.db.all('masters')),
         resource === 'projects' ? 'project' : 'process',
       )
       const errors: Record<string, string[]> = {}
@@ -2878,6 +2881,18 @@ class PersistentWorkspaceApi implements StubApi {
     this.writable('processes')
     return this.write(async () => {
       await this.baseProject(input.projectId, input.baseVersion)
+      // The preview writes no processes. Validate every patch against the
+      // same transaction snapshot, and discard it before the next request.
+      const processes = await this.db.all('processes')
+      const all = processes.filter(
+        (row) => row.projectId === input.projectId && !row.deletedAt,
+      )
+      const batch = input.patches?.length
+        ? {
+            processes,
+            masters: await this.db.all('masters'),
+          }
+        : undefined
       const diffs: ChangeDiff[] = [],
         exclusions: Change['exclusions'] = []
       const candidates = new Map<string, Process>()
@@ -2932,12 +2947,9 @@ class PersistentWorkspaceApi implements StubApi {
           ...(candidates.get(before.id) ?? before),
           ...patch.changes,
         }
-        await this.validate('processes', after)
+        await this.validate('processes', after, all, batch)
         candidates.set(before.id, after)
       }
-      const all = (await this.db.all('processes')).filter(
-        (row) => row.projectId === input.projectId && !row.deletedAt,
-      )
       if (input.includeChildren) {
         const expanded = new Set<string>()
         for (let depth = 0; depth < 10; depth++) {
