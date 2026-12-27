@@ -62,3 +62,38 @@ test('60件を選択後に186件すべてを一括変更と日程変更の対象
   await expect(page.getByText('6件選択', { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: /条件に合う/ })).toHaveCount(0)
 })
+
+test('一部の工程を選択しても表示メニューから表示モードを切り替えられる', async ({
+  page,
+}) => {
+  await page.goto('/projects/project-1/processes')
+  await page.getByRole('checkbox', { name: /引渡しを選択$/ }).check()
+  const menu = page.locator('summary', { hasText: /^表示$/ })
+  for (const [width, mode] of [
+    [1440, '左右分割'],
+    [1024, '上下分割'],
+  ] as const) {
+    await page.setViewportSize({ width, height: 768 })
+    await expect(
+      page.getByRole('button', { name: /条件に合う5件すべてを選択/ }),
+    ).toBeVisible()
+    await menu.click()
+    const option = page.getByRole('button', { name: mode, exact: true })
+    await expect(option).toBeVisible()
+    await page.screenshot({
+      path:
+        '../../screenshots/' +
+        new Date().toISOString().slice(0, 10) +
+        '/selected-view-' +
+        width +
+        '.png',
+    })
+    await option.click({ timeout: 5000 })
+    await expect(option).toBeHidden()
+    await expect(page.getByText('1件選択', { exact: true })).toBeVisible()
+    await menu.click()
+    await expect(option).toHaveAttribute('aria-pressed', 'true')
+    await page.keyboard.press('Escape')
+    await expect(option).toBeHidden()
+  }
+})

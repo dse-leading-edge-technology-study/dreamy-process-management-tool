@@ -7,3 +7,11 @@ Aspire と Chromium の日本語表示で e2e/select-all-processes.spec.ts を�
 ![select-matches](images/select-matches.png)
 
 ![bulk-matches](images/bulk-matches.png)
+
+## 一部を選択したままの表示切り替え
+
+1 件選択時の「表示」メニューを 1440px と 1024px で確認しました。背後の全件選択ボタンにクリックを奪われることなく、左右分割、上下分割に移動できます。選択件数と切り替え後の選択表示を確認し、Escape でもメニューを閉じられることを確認しました。
+
+![selected-view-1440](images/selected-view-1440.png)
+
+![selected-view-1024](images/selected-view-1024.png)
