@@ -134,7 +134,7 @@ export const ja = {
     'read-only': 'この列は取込で変更できません',
     'duplicate-code': '同じ工程番号があります',
     'not-found': '参照先が見つかりません',
-    'invalid-reference': '同じ案件内の別の工程を指定してください',
+    'invalid-reference': '同じ{{project}}内の別の工程を指定してください',
     'protected-process': '日程固定または実績のある工程は取り込めません',
     'version-conflict': '更新版が変わりました',
     'preview-required': '日程変更は承認が必要です',

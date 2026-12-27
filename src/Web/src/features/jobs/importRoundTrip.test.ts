@@ -128,3 +128,46 @@ it('flags changed read-only columns, duplicate codes and foreign IDs before comm
   )
   expect((await api.get('processes', row.id)).names.ja).toBe('Changed')
 })
+
+it('moves detailed allocation periods together with the imported schedule after approval', async () => {
+  const target = await api.get('processes', 'process-1-3')
+  const row = await api.update('processes', target.id, {
+    version: target.version,
+    resourceAllocations: [
+      {
+        id: 'period',
+        resourceId: 'resource-person-1',
+        role: 'main',
+        plannedEffort: 16,
+        requiredPersons: null,
+        requiredMachines: null,
+        allocationRate: null,
+        unit: 'h',
+        effectiveStartDate: target.startDate,
+        effectiveEndDate: target.endDate,
+        assigneeIds: [],
+        responsibleId: null,
+      },
+    ],
+  })
+  const next = { startDate: '2027-01-04', endDate: '2027-01-11' }
+  const job = await api.createImport({
+    ...input(),
+    rows: [{ id: row.id, name: row.name, version: row.version, ...next }],
+  })
+  const pending = await api.commitImport(job.id, job.version)
+  expect(pending.rows[0].status).toBe('pending')
+  expect((await api.get('processes', row.id)).startDate).toBe(row.startDate)
+  const change = await api.get('changes', pending.rows[0].approvalId!)
+  await api.decideChange({
+    changeId: change.id,
+    version: change.version,
+    decision: 'approve',
+    reason: 'Reviewed',
+  })
+  expect(
+    (await api.get('processes', row.id)).resourceAllocations,
+  ).toMatchObject([
+    { effectiveStartDate: next.startDate, effectiveEndDate: next.endDate },
+  ])
+})

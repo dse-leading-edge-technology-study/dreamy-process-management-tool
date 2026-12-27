@@ -1,3 +1,4 @@
+import { movedAllocations } from './allocationDates'
 import type { AttributeValue, JobRow, Process, Project } from './types'
 
 // An explicit ID must never fall back to a different process with the same
@@ -131,6 +132,10 @@ export function importedProcess(
   ): string[] =>
     typeof values[key] === 'string' ? JSON.parse(values[key]) : base[key]
   const dependencies = ids('dependencies')
+  const dates = {
+    startDate: String(values.startDate),
+    endDate: String(values.endDate),
+  }
   const nullable = (
     key: 'actualStartDate' | 'actualEndDate' | 'parentId' | 'wbsId',
   ) => (key in values ? (values[key] as string | null) : base[key])
@@ -147,8 +152,10 @@ export function importedProcess(
     wbsId: nullable('wbsId'),
     order: (values.order ?? base.order) as number,
     status: (values.status ?? base.status) as Process['status'],
-    startDate: String(values.startDate),
-    endDate: String(values.endDate),
+    ...dates,
+    ...(base.resourceAllocations?.length
+      ? { resourceAllocations: movedAllocations(base, dates) }
+      : {}),
     actualStartDate: nullable('actualStartDate'),
     actualEndDate: nullable('actualEndDate'),
     fixed: (values.fixed ?? base.fixed) as boolean,
