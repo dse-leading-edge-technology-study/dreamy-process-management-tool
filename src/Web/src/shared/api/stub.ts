@@ -4555,10 +4555,34 @@ class PersistentWorkspaceApi implements StubApi {
         projectIds.has(row.projectId) &&
         this.visible('processes', row),
     )
-    const parents = new Set(live.map((row) => row.parentId))
+    const masters = await this.db.all('masters')
+    const policy = masters.find(
+      (master) =>
+        master.kind === 'capacity-policy' &&
+        master.status === 'published' &&
+        !master.deletedAt,
+    )
+    const scope = policy?.values.capacityScope
+    const excluded = new Set<string>()
+    if (scope === 'unassigned') {
+      const parents = new Map(live.map((row) => [row.id, row.parentId]))
+      for (const row of live) {
+        if (!row.resourceIds.length && !row.resourceAllocations?.length)
+          continue
+        // Stop when an already visited branch is reached. All of its
+        // ancestors are already excluded, even for a deep hierarchy.
+        let parent = row.parentId
+        while (parent && !excluded.has(parent)) {
+          excluded.add(parent)
+          parent = parents.get(parent) ?? null
+        }
+      }
+    } else if (scope !== 'all') {
+      for (const row of live) if (row.parentId) excluded.add(row.parentId)
+    }
     const processes = live.filter(
       (row) =>
-        !parents.has(row.id) && row.startDate <= end && row.endDate >= start,
+        !excluded.has(row.id) && row.startDate <= end && row.endDate >= start,
     )
     // Index once instead of scanning every process for each resource and date.
     const assignments = new Map<string, Process[]>()
@@ -4572,7 +4596,6 @@ class PersistentWorkspaceApi implements StubApi {
         else assignments.set(id, [process])
       }
     }
-    const masters = await this.db.all('masters')
     const calendars = new Map(
       masters
         .filter((row) => row.kind === 'calendar')
@@ -4685,7 +4708,9 @@ class PersistentWorkspaceApi implements StubApi {
         })
         const demand =
           contributions.length &&
-          contributions.every((item) => item.demand === null)
+          (contributions.every((item) => item.demand === null) ||
+            (policy?.values.missingDemand === 'unknown-total' &&
+              contributions.some((item) => item.incomplete)))
             ? null
             : contributions.reduce((sum, item) => sum + (item.demand ?? 0), 0)
         const capacity =
@@ -4702,15 +4727,14 @@ class PersistentWorkspaceApi implements StubApi {
           remaining:
             capacity === null || demand === null ? null : capacity - demand,
           contributions,
+          ...(policy?.values.missingDemand === 'unknown-total' && {
+            strictDemand: true,
+          }),
           processIds: contributors.map((row) => row.id),
           unit: resource.unit,
         })
       }
     }
-    const policy = masters.find(
-      (master) =>
-        master.kind === 'capacity-policy' && master.status === 'published',
-    )
     return {
       items,
       calculatedAt: now(),

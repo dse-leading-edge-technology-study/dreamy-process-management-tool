@@ -110,6 +110,21 @@ const select = (
   options: string[],
   value = options[0],
 ) => field(id, ja, en, 'select', value, options)
+// The first option is also the safe default for settings saved before
+// the option was introduced. Existing choices are never overwritten.
+function policyChoice(
+  id: string,
+  ja: string,
+  en: string,
+  options: [string, string, string][],
+): FieldDefinition {
+  return {
+    ...field(id, ja, en, 'select', options[0][0]),
+    required: true,
+    includeInSavedSchema: true,
+    options: options.map(([code, ja, en]) => ({ code, names: { ja, en } })),
+  }
+}
 const dates = () => [
   field('validFrom', '有効開始', 'Valid from', 'date'),
   field('validTo', '有効終了', 'Valid to', 'date'),
@@ -282,6 +297,33 @@ export function masterDefinitions(
       text('unit', '単位', 'Unit', 'h'),
       number('warningThreshold', '超過閾値', 'Overload threshold'),
       bool('combineUnits', '異単位合算', 'Combine units'),
+      policyChoice(
+        'capacityScope',
+        '負荷に含める工程',
+        'Processes included in demand',
+        [
+          ['leaves', '末端工程のみ', 'Leaf processes only'],
+          [
+            'unassigned',
+            '下位工程に割当がない親も含める',
+            'Include parents without assigned descendants',
+          ],
+          ['all', 'すべての工程', 'All processes'],
+        ],
+      ),
+      policyChoice(
+        'missingDemand',
+        '未入力工数の扱い',
+        'Missing effort in demand',
+        [
+          [
+            'partial',
+            '入力済みの分を集計し、未入力を表示',
+            'Show known demand and flag omissions',
+          ],
+          ['unknown-total', '合計を不明にする', 'Mark the total as unknown'],
+        ],
+      ),
     ]),
     definition('progress-policy', '進捗方針', 'Progress policy', [
       select('weight', '重み', 'Weight', ['planned-effort', 'equal', 'manual']),

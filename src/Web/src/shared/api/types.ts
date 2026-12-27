@@ -457,6 +457,8 @@ export interface FieldDefinition {
   required: boolean
   editable: boolean
   searchable: boolean
+  // New built-in policy controls may extend a previously saved master schema.
+  includeInSavedSchema?: boolean
   precision?: number
   unit?: string
   options?: { code: string; names: LocalizedName }[]
@@ -989,6 +991,8 @@ export interface FinalizeVersionInput {
   orderNumber?: string
 }
 export interface CapacityRow {
+  // Carry the published rule through weekly, cross-project and resource rollups.
+  strictDemand?: boolean
   /** Known effort in this bucket, with any missing allocations flagged separately. */
   contributions?: {
     processId: string

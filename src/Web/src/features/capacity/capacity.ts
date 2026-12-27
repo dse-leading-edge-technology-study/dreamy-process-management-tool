@@ -65,11 +65,14 @@ function mergeDemand(a: CapacityInput, b: CapacityInput) {
     )
   }
   const contributions = [...byProcess.values()]
+  const strictDemand = a.strictDemand || b.strictDemand
   const demand =
-    contributions.length && contributions.every((item) => item.demand === null)
+    contributions.length &&
+    (contributions.every((item) => item.demand === null) ||
+      (strictDemand && contributions.some((item) => item.incomplete)))
       ? null
       : contributions.reduce((sum, item) => sum + (item.demand ?? 0), 0)
-  return { demand, contributions }
+  return { demand, contributions, ...(strictDemand && { strictDemand: true }) }
 }
 
 export async function loadProjectCapacity(
@@ -105,11 +108,11 @@ export function combineProjectCapacity(
       }
       if (previous.capacity !== row.capacity)
         throw new Error('Inconsistent capacity for shared resource')
-      const { demand, contributions } = mergeDemand(previous, row)
+      const merged = mergeDemand(previous, row)
+      const { demand } = merged
       rows.set(key, {
         ...previous,
-        contributions,
-        demand,
+        ...merged,
         remaining:
           previous.capacity === null || demand === null
             ? null
@@ -166,12 +169,12 @@ export function rollupResourceCapacity(
         })
       } else {
         const totalCapacity = addNullable(prior.capacity, capacity)
-        const { demand, contributions } = mergeDemand(prior, row)
+        const merged = mergeDemand(prior, row)
+        const { demand } = merged
         result.set(key, {
           ...prior,
           capacity: totalCapacity,
-          contributions,
-          demand,
+          ...merged,
           remaining:
             totalCapacity === null || demand === null
               ? null
@@ -279,8 +282,11 @@ export function displayedContributions(row: CapacityInput | undefined) {
       : [{ id: item.processId, exact: item.demand * 100 }],
   )
   const remainder =
-    Math.round((row?.demand ?? 0) * 100) -
-    known.reduce((sum, item) => sum + Math.floor(item.exact), 0)
+    Math.round(
+      row?.demand == null
+        ? known.reduce((sum, item) => sum + item.exact, 0)
+        : row.demand * 100,
+    ) - known.reduce((sum, item) => sum + Math.floor(item.exact), 0)
   const fraction = (value: number) => value - Math.floor(value)
   known.sort((a, b) => fraction(b.exact) - fraction(a.exact))
   return new Map(
