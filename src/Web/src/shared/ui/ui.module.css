@@ -570,6 +570,10 @@ textarea.input {
   border-radius: var(--radius);
   background: var(--surface);
 }
+.dialogBody > .tableScroll:not(.tableFill) {
+  flex: none;
+  max-height: none;
+}
 .tableFill {
   max-height: none;
   flex: 1 1 0;
