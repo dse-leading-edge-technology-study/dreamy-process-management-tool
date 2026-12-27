@@ -176,6 +176,7 @@ test('工程の新規登録を破棄するときは一度だけ確認し、登�
   const confirm = page.getByRole('dialog', { name: '変更を破棄しますか？' })
   await confirm.getByRole('button', { name: '編集を続ける' }).click()
   await expect(name).toHaveValue('破棄する工程')
+  await expect(name).toBeFocused()
   await page.keyboard.press('Escape')
   await confirm.getByRole('button', { name: '破棄', exact: true }).click()
   await expect(page).toHaveURL(/\/projects\/project-1\/processes$/)
