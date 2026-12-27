@@ -44,6 +44,7 @@ function PreferencesForm({ preferences }: { preferences: Preferences }) {
     'progressFractionDigits',
     'progressRounding',
     'density',
+    'ganttOpening',
     'weekStartsOn',
     'capacityProjectId',
     'capacityChart',
@@ -110,6 +111,10 @@ function PreferencesForm({ preferences }: { preferences: Preferences }) {
             : latest.progressRounding,
         density:
           draft.density !== base.density ? draft.density : latest.density,
+        ganttOpening:
+          draft.ganttOpening !== base.ganttOpening
+            ? draft.ganttOpening
+            : latest.ganttOpening,
         weekStartsOn:
           draft.weekStartsOn !== base.weekStartsOn
             ? draft.weekStartsOn
@@ -184,6 +189,24 @@ function PreferencesForm({ preferences }: { preferences: Preferences }) {
               value,
               label: t(value),
             }))}
+          />
+          <SelectField
+            native
+            label={t('ganttOpening')}
+            name="ganttOpening"
+            value={draft.ganttOpening ?? 'today'}
+            onChange={(value) =>
+              change(
+                'ganttOpening',
+                value === 'start' || value === 'previous' ? value : undefined,
+              )
+            }
+            disabled={save.isPending}
+            options={[
+              { value: 'today', label: t('today') },
+              { value: 'start', label: t('projectStart') },
+              { value: 'previous', label: t('previous') },
+            ]}
           />
         </fieldset>
         <fieldset className={formLayout.section}>

@@ -104,7 +104,6 @@ function interactiveTimeline(type: DependencyType, compressHolidays = false) {
           {...context}
           processes={processes}
           drafts={[]}
-          today="2026-11-30"
           showDependencies
         />
       )}
@@ -175,7 +174,6 @@ function expectConnection(
       rowHeight={40}
       width={1000}
       drafts={[]}
-      today="2026-11-30"
       showDependencies
     />,
   )
@@ -382,7 +380,6 @@ describe('schedule overlay lanes', () => {
               processes={processes}
               baseline={baseline}
               drafts={[draft]}
-              today="2026-11-30"
               showDependencies={false}
               showKeyPlans
             />
@@ -468,7 +465,6 @@ describe('schedule overlay lanes', () => {
             processes={processes}
             baseline={baseline}
             drafts={[]}
-            today="2026-11-30"
             showDependencies={false}
             showKeyPlans
           />
@@ -549,7 +545,6 @@ describe('schedule overlay lanes', () => {
             processes={[process]}
             baseline={undefined}
             drafts={[]}
-            today="2026-11-30"
             showDependencies={false}
             showKeyPlans
           />

@@ -4723,6 +4723,8 @@ class PersistentWorkspaceApi implements StubApi {
         !['ja', 'en'].includes(input.locale) ||
         !['light', 'dark', 'system'].includes(input.theme) ||
         !['HH:mm', 'h:mm a'].includes(input.timeFormat) ||
+        (input.ganttOpening !== undefined &&
+          !['today', 'start', 'previous'].includes(input.ganttOpening)) ||
         !['yyyy-MM-dd', 'dd/MM/yyyy', 'MM/dd/yyyy'].includes(
           input.dateFormat,
         ) ||

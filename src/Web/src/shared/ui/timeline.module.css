@@ -242,6 +242,25 @@
   position: relative;
   flex-shrink: 0;
 }
+.todayLine {
+  position: absolute;
+  inset-block: 0;
+  width: 2px;
+  background: var(--danger);
+  pointer-events: none;
+  z-index: 2;
+}
+.track .revealBar[data-direction] {
+  position: absolute;
+  z-index: 2;
+  top: 50%;
+  transform: translateY(-50%);
+  width: var(--control-compact);
+  padding: 0;
+}
+.track .revealBar[data-direction='right'] {
+  transform: translate(-100%, -50%);
+}
 .holiday {
   position: absolute;
   inset-block: 0;

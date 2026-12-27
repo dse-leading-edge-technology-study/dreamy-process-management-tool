@@ -17,6 +17,8 @@ import {
 } from '../../shared/api'
 import { useTranslation } from '../../shared/i18n'
 import { useDisplayPreferences } from '../../shared/hooks'
+import { useTimelineNavigation } from '../../shared/hooks/useTimelineNavigation'
+import { addDays, toDateOnly } from '../../shared/lib/dateOnly'
 import {
   Button,
   Card,
@@ -95,6 +97,31 @@ export default function WbsPage() {
   const timeline = timelineForWbs(
     rows.map((task) => ({ ...task, name: task.names[language] || task.name })),
   )
+  const today = toDateOnly(new Date(), display.timeZone)
+  const [includeToday, setIncludeToday] = useState<string>()
+  // A task may extend beyond the project dates. Keep its bar reachable too.
+  let startDate = project.data?.startDate ?? today
+  let endDate = project.data?.endDate ?? today
+  for (const task of allRows) {
+    if (task.startDate && task.startDate < startDate) startDate = task.startDate
+    if (task.endDate && task.endDate > endDate) endDate = task.endDate
+  }
+  if (includeToday === id) {
+    if (today < startDate) startDate = addDays(today, -7)
+    if (today > endDate) endDate = addDays(today, 7)
+  }
+  const { navigation, showToday } = useTimelineNavigation({
+    screen: 'wbs',
+    userId: session.data?.user?.id,
+    projectId: id,
+    project: project.data,
+    rows,
+    today,
+    preference: display.preferences?.ganttOpening,
+    period: { startDate, endDate },
+    ready:
+      !!project.data && tasks.isSuccess && !display.isPending && !!session.data,
+  })
   const canEdit = Boolean(
     session.data?.user && !session.data.user.roles.includes('guest'),
   )
@@ -190,6 +217,16 @@ export default function WbsPage() {
                 label: t(value),
               }))}
             />
+            <Button
+              onClick={() => {
+                setIncludeToday(id)
+                showToday()
+              }}
+              disabled={!project.data || !tasks.isSuccess}
+              disabledReason={t('common:disabledReasons.loading')}
+            >
+              {t('today')}
+            </Button>
           </FilterBar>
         }
       />
@@ -363,8 +400,9 @@ export default function WbsPage() {
             dateFormat={display.dateFormat}
             weekStartsOn={display.weekStartsOn}
             density={display.density}
-            start={project.data.startDate}
-            end={project.data.endDate}
+            start={startDate}
+            end={endDate}
+            navigation={navigation}
             scale={scale}
             selectedIds={selectedIds}
             onSelectionChange={setSelectedIds}

@@ -771,6 +771,7 @@ export interface Preferences {
   progressRounding?: 'round' | 'truncate'
   density: 'compact' | 'standard'
   weekStartsOn: 0 | 1
+  ganttOpening?: 'today' | 'start' | 'previous'
   columns: Record<string, string[]>
   summaryMetrics: string[]
   summaryAlerts: string[]

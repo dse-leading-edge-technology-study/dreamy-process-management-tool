@@ -46,7 +46,6 @@ export function ScheduleOverlay({
   width,
   baseline,
   drafts,
-  today,
   showDependencies,
   gesturePreview,
   milestoneRowIds,
@@ -60,7 +59,6 @@ export function ScheduleOverlay({
   width: number
   baseline?: Version
   drafts: Change[]
-  today: string
   showDependencies: boolean
   gesturePreview?: TimelineGesturePreview | null
   milestoneRowIds?: ReadonlySet<string>
@@ -94,12 +92,6 @@ export function ScheduleOverlay({
           />
         </marker>
       </defs>
-      <line
-        x1={position(today)}
-        x2={position(today)}
-        y1={0}
-        y2={rows.length * rowHeight}
-      />
       {processes.flatMap((process) => {
         const rowIndex = index.get(process.id)
         if (rowIndex == null) return []
