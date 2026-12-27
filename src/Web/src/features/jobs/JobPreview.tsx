@@ -250,22 +250,25 @@ export function JobPreview({
             rowKey={(row) => row.row}
             caption={t('validation')}
             columns={[
-              { key: 'row', label: t('row') },
+              { key: 'row', label: t('row'), kind: 'number' },
               {
                 key: 'action',
                 label: t('action'),
+                whiteSpace: 'nowrap',
                 render: (row) =>
                   t(`actions.${action(row)}`, { defaultValue: action(row) }),
               },
               {
                 key: 'id',
                 label: t('fields.id'),
+                kind: 'code',
                 render: (row) =>
                   String(row.values.id ?? row.values.code ?? '—'),
               },
               {
                 key: 'status',
                 label: t('status'),
+                kind: 'status',
                 render: (row) => (
                   <>
                     <StatusBadge
