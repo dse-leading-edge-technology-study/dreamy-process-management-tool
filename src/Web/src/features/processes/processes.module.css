@@ -239,12 +239,24 @@
   color: var(--danger);
   font-size: var(--font-sm);
 }
+.form input[type='checkbox'] {
+  flex: none;
+}
 .resourceAssignments {
+  grid-column: 1 / -1;
   min-width: 0;
+}
+.assigneeChoices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr));
+  column-gap: var(--space-3);
 }
 .resourceChoices {
   display: flex;
   flex-direction: column;
+}
+.resourceChoices,
+.assigneeChoices {
   max-height: calc(7 * var(--density-checkbox-height) + 2 * var(--space-1));
   overflow: auto;
   overflow-wrap: anywhere;

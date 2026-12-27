@@ -17,6 +17,7 @@ import type {
   SchedulePreviewInput,
 } from '../../shared/api'
 import { useTranslation } from '../../shared/i18n'
+import { withAssigneeLabels } from './assigneeLabels'
 import { useDisplayPreferences } from '../../shared/hooks'
 import {
   Button,
@@ -92,6 +93,7 @@ export function ChangeDialog({
   const resources = useCollectionPages('resources', { projectId })
   const display = useDisplayPreferences()
   const metadata = useQuery({
+    select: (data) => withAssigneeLabels(data, resources.data),
     queryKey: ['process-metadata', projectId],
     queryFn: () => api.getProcessMetadata(projectId),
   })

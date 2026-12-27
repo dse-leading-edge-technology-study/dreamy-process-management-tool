@@ -16,6 +16,7 @@ import type {
   Process,
 } from '../../shared/api'
 import { useTranslation } from '../../shared/i18n'
+import { withAssigneeLabels } from './assigneeLabels'
 import { useDisplayPreferences } from '../../shared/hooks'
 import {
   Button,
@@ -81,16 +82,17 @@ export function ProcessDetail({
   const [confirming, setConfirming] = useState(initialAction === 'delete')
   const [duplicating, setDuplicating] = useState(initialAction === 'duplicate')
   const [releasing, setReleasing] = useState(false)
+  const resources = useCollectionPages('resources', {
+    projectId: process.projectId,
+  })
   const metadata = useQuery({
+    select: (data) => withAssigneeLabels(data, resources.data),
     queryKey: ['process-metadata', process.projectId],
     queryFn: () => api.getProcessMetadata(process.projectId),
   })
   const related = useCollection('processes', {
     projectId: process.projectId,
     includeDeleted: true,
-  })
-  const resources = useCollectionPages('resources', {
-    projectId: process.projectId,
   })
   const pendingChanges = useCollection('changes', {
     projectId: process.projectId,

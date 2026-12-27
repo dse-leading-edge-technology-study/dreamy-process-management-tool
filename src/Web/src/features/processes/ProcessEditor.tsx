@@ -19,6 +19,7 @@ import type {
   UpdateInput,
 } from '../../shared/api'
 import { useTranslation } from '../../shared/i18n'
+import { withAssigneeLabels } from './assigneeLabels'
 import { useDisplayPreferences, useInvalidDates } from '../../shared/hooks'
 import {
   Button,
@@ -131,6 +132,7 @@ export function ProcessEditor({
   const parents = useCollection('processes', { projectId })
   const sourceWbs = useEntity('wbs', wbsId)
   const metadata = useQuery({
+    select: (data) => withAssigneeLabels(data, resources.data),
     queryKey: ['process-metadata', projectId],
     queryFn: () => api.getProcessMetadata(projectId),
   })
@@ -730,24 +732,29 @@ export function ProcessEditor({
           >
             {t('defaultColor', { ns: 'processes' })}
           </Button>
-          <fieldset disabled={fieldDisabled('assigneeIds')}>
+          <fieldset
+            className={styles.resourceAssignments}
+            disabled={fieldDisabled('assigneeIds')}
+          >
             <legend>{t('assignees')}</legend>
-            {metadata.data?.assignees?.map((person) => (
-              <CheckboxField
-                key={person.id}
-                label={person.names[locale] || person.names.ja}
-                checked={values.assigneeIds.includes(person.id)}
-                onChange={(checked) =>
-                  setValue(
-                    'assigneeIds',
-                    checked
-                      ? [...values.assigneeIds, person.id]
-                      : values.assigneeIds.filter((id) => id !== person.id),
-                    { shouldDirty: true },
-                  )
-                }
-              />
-            ))}
+            <div className={styles.assigneeChoices}>
+              {metadata.data?.assignees?.map((person) => (
+                <CheckboxField
+                  key={person.id}
+                  label={person.names[locale] || person.names.ja}
+                  checked={values.assigneeIds.includes(person.id)}
+                  onChange={(checked) =>
+                    setValue(
+                      'assigneeIds',
+                      checked
+                        ? [...values.assigneeIds, person.id]
+                        : values.assigneeIds.filter((id) => id !== person.id),
+                      { shouldDirty: true },
+                    )
+                  }
+                />
+              ))}
+            </div>
           </fieldset>
           <fieldset
             className={styles.resourceAssignments}
