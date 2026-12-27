@@ -8,3 +8,9 @@ Chromium で日付を 2026-11-18（東京）に固定し、1440 × 850 と 1024 
 ![progress-list](images/progress-list.png)
 
 ![summary-warnings](images/summary-warnings.png)
+
+## 遅れの警告を閉じるタイミング
+
+Chromium の 1280 × 824 で、既存の「納期警告」に自動で対応完了にする設定が出ることを確認。「担当者が閉じるまで残す」を選び、下書きを保存した。
+
+![delay-resolution](images/delay-resolution.png)

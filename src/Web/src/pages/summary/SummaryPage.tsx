@@ -212,6 +212,7 @@ export default function SummaryPage() {
             currentAlerts.items,
             currentProcesses.items,
             toDateOnly(new Date(current.calculatedAt), display.timeZone),
+            current.delayResolution,
           ),
           delayed: metric('delayed')?.value ?? undefined,
           progress: metricValue('progress'),
@@ -329,6 +330,7 @@ export default function SummaryPage() {
     alerts.data?.items ?? [],
     processes.data ?? [],
     today,
+    summary.data.delayResolution,
   ).filter((alert) => preferences.data!.summaryAlerts.includes(alert.type))
   const alertLink = (alert: Alert) =>
     alert.processId

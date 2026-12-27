@@ -463,6 +463,8 @@ export interface FieldDefinition {
   required: boolean
   editable: boolean
   searchable: boolean
+  // New built-in policy controls may extend a previously saved master schema.
+  includeInSavedSchema?: boolean
   precision?: number
   unit?: string
   options?: { code: string; names: LocalizedName }[]
@@ -966,6 +968,7 @@ export interface SummaryMetric {
   missingCount?: number
 }
 export interface ProjectSummary {
+  delayResolution?: 'auto-resolve' | 'manual-resolve'
   project: Project
   metrics: SummaryMetric[]
   calculatedAt: string

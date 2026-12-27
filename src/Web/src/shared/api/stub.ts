@@ -73,6 +73,7 @@ import {
 import { evaluateArithmetic } from './expression'
 import { toDateOnly } from '../lib/dateOnly'
 import { currentSummaryAlerts } from '../lib/summaryAlerts'
+import { processDelayDays } from '../lib/processDelay'
 import { validateEntityShape } from './validation'
 import {
   allocateEffort,
@@ -1711,6 +1712,62 @@ class PersistentWorkspaceApi implements StubApi {
       await this.linkProcess(process, after)
     }
   }
+  private async delayResolution(): Promise<
+    NonNullable<ProjectSummary['delayResolution']>
+  > {
+    const rules = (await this.db.all('masters')).filter(
+      (row) =>
+        row.kind === 'alert-rule' &&
+        row.status === 'published' &&
+        !row.deletedAt &&
+        row.values.enabled !== false,
+    )
+    const specific = rules.filter((row) =>
+      ['end', 'work-due'].includes(String(row.values.event)),
+    )
+    return (specific.length ? specific : rules).some(
+      (row) => row.values.delayResolution === 'manual-resolve',
+    )
+      ? 'manual-resolve'
+      : 'auto-resolve'
+  }
+  // Closing stored alerts is part of the same write as the schedule change.
+  // Rendering a summary, including an export or preview, remains read-only.
+  private async resolveClearedDelays(projectId: string, processes: Process[]) {
+    const active = (await this.db.all('alerts')).filter(
+      (row) =>
+        !row.deletedAt &&
+        row.projectId === projectId &&
+        row.processId &&
+        row.type === 'delay' &&
+        row.status !== 'resolved',
+    )
+    if (!active.length || (await this.delayResolution()) !== 'auto-resolve')
+      return
+    const prefs = (await this.db.metadata.get('preferences'))!
+      .value as Preferences
+    const today = toDateOnly(new Date(), prefs.timeZone)
+    const rollup = await this.processRollup(processes)
+    const byId = new Map(
+      processes.map((row) => [
+        row.id,
+        this.applyRollup(row, rollup.get(row.id)),
+      ]),
+    )
+    for (const alert of active) {
+      const process = byId.get(alert.processId!)
+      if (
+        process &&
+        process.status !== 'completed' &&
+        processDelayDays(process, today) !== null
+      )
+        continue
+      await this.db.put(
+        'alerts',
+        touch({ ...alert, status: 'resolved' as const, resolvedAt: now() }),
+      )
+    }
+  }
   private async snapshot(
     projectId: string,
     changeId: string | null = null,
@@ -1726,6 +1783,7 @@ class PersistentWorkspaceApi implements StubApi {
     const wbs = (await this.db.all('wbs')).filter(
       (row) => row.projectId === projectId && !row.deletedAt,
     )
+    await this.resolveClearedDelays(projectId, processes)
     await this.db.put('projects', project)
     const versions = (await this.db.all('versions')).filter(
       (row) => row.projectId === projectId,
@@ -5195,12 +5253,16 @@ class PersistentWorkspaceApi implements StubApi {
     )
     const prefs = (await this.db.metadata.get('preferences'))!
       .value as Preferences
+    const delayResolution = await this.delayResolution()
+    const calculatedAt = now()
+    const today = toDateOnly(new Date(calculatedAt), prefs.timeZone)
     const alerts = currentSummaryAlerts(
       (await this.db.all('alerts')).filter(
         (row) => row.projectId === projectId && this.visible('alerts', row),
       ),
       processes,
-      toDateOnly(new Date(), prefs.timeZone),
+      today,
+      delayResolution,
     )
     const progressDisplay = this.projectProgress(
       project,
@@ -5210,7 +5272,8 @@ class PersistentWorkspaceApi implements StubApi {
     )
     return {
       project: { ...project, progressDisplay },
-      calculatedAt: now(),
+      delayResolution,
+      calculatedAt,
       metrics: [
         {
           id: 'progress',
@@ -5276,11 +5339,11 @@ class PersistentWorkspaceApi implements StubApi {
         {
           id: 'delayed',
           names: { ja: '遅延工程', en: 'Delayed processes' },
-          value: new Set(
-            alerts
-              .filter((row) => row.type === 'delay' && row.processId)
-              .map((row) => row.processId),
-          ).size,
+          value: processes.filter(
+            (row) =>
+              row.status !== 'completed' &&
+              processDelayDays(row, today) !== null,
+          ).length,
           unit: null,
         },
         {
@@ -5495,6 +5558,13 @@ class PersistentWorkspaceApi implements StubApi {
         )
       }
       for (const definition of master.draft?.schema ?? master.schema ?? []) {
+        // An older policy may not have a value for a newly added control.
+        // Fill omitted settings only. Explicit empty values still fail validation.
+        if (
+          definition.includeInSavedSchema &&
+          candidate[definition.id] === undefined
+        )
+          candidate[definition.id] = definition.defaultValue
         const value = candidate[definition.id]
         if (
           definition.required &&

@@ -237,16 +237,6 @@ export function MasterEditor({
           : definition.kind === 'approval'
             ? ['exceptions']
             : []
-  // A policy created before the project progress setting keeps its old schema.
-  if (
-    definition.kind === 'progress-policy' &&
-    !fields.some((field) => field.id === 'projectProgress')
-  ) {
-    const setting = definition.fields.find(
-      (field) => field.id === 'projectProgress',
-    )
-    if (setting) fields.push(setting)
-  }
   const visibleFields = fields.filter((field) => !hidden.includes(field.id))
   const values = {
     ...definition.defaults,

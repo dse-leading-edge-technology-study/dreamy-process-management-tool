@@ -823,6 +823,7 @@ it('offers manual entry when an existing progress policy has an older saved sche
       fields: [
         {
           ...field('projectProgress', 'select'),
+          includeInSavedSchema: true,
           options: ['processes', 'manual'].map((code) => ({
             code,
             names: { ja: code, en: code },

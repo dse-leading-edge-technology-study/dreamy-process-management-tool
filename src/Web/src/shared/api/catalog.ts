@@ -110,6 +110,21 @@ const select = (
   options: string[],
   value = options[0],
 ) => field(id, ja, en, 'select', value, options)
+// The first option is also the safe default for settings saved before
+// the option was introduced. Existing choices are never overwritten.
+function policyChoice(
+  id: string,
+  ja: string,
+  en: string,
+  options: [string, string, string][],
+): FieldDefinition {
+  return {
+    ...field(id, ja, en, 'select', options[0][0]),
+    required: true,
+    includeInSavedSchema: true,
+    options: options.map(([code, ja, en]) => ({ code, names: { ja, en } })),
+  }
+}
 const dates = () => [
   field('validFrom', '有効開始', 'Valid from', 'date'),
   field('validTo', '有効終了', 'Valid to', 'date'),
@@ -291,21 +306,15 @@ export function masterDefinitions(
         'exclude',
       ]),
       number('rounding', '丸め単位', 'Rounding'),
-      {
-        ...select(
-          'projectProgress',
-          terms.ja.project + 'の進捗',
-          terms.en.project + ' progress',
-          ['processes', 'manual'],
-        ),
-        options: [
-          {
-            code: 'processes',
-            names: { ja: '工程から集計', en: 'Calculate from processes' },
-          },
-          { code: 'manual', names: { ja: '手入力', en: 'Manual entry' } },
+      policyChoice(
+        'projectProgress',
+        terms.ja.project + 'の進捗',
+        terms.en.project + ' progress',
+        [
+          ['processes', '工程から集計', 'Calculate from processes'],
+          ['manual', '手入力', 'Manual entry'],
         ],
-      },
+      ),
       select('wbsProgress', 'WBS進捗', 'WBS progress', ['same', 'separate']),
       select('numbering', '番号', 'Numbering', ['preserve', 'renumber']),
     ]),
@@ -324,6 +333,19 @@ export function masterDefinitions(
         'milestone',
       ]),
       text('condition', '条件', 'Condition'),
+      policyChoice(
+        'delayResolution',
+        '遅れが解消した警告',
+        'When a delay clears',
+        [
+          ['auto-resolve', '自動で対応完了にする', 'Resolve automatically'],
+          [
+            'manual-resolve',
+            '担当者が閉じるまで残す',
+            'Keep open until closed manually',
+          ],
+        ],
+      ),
       text('target', '対象', 'Target'),
       number('threshold', '閾値', 'Threshold'),
       bool('enabled', '有効', 'Enabled', true),

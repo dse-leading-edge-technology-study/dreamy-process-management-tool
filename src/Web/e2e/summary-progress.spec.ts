@@ -38,3 +38,25 @@ test('進捗を一覧・基本情報・概要でそろえ、未完了の遅れ�
   await warnings.scrollIntoViewIfNeeded()
   await page.screenshot({ path: path + 'summary-warnings.png' })
 })
+
+test('遅れが解消した警告を自動で閉じるか選べる', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 824 })
+  await page.goto('/admin?kind=alert-rule')
+  await page.getByRole('button', { name: '納期警告', exact: true }).click()
+  const editor = page.getByRole('dialog', { name: '編集', exact: true })
+  const option = editor.getByLabel('遅れが解消した警告')
+  await expect(option).toHaveValue('auto-resolve')
+  await option.selectOption('manual-resolve')
+  await expect(option.locator('option:checked')).toHaveText(
+    '担当者が閉じるまで残す',
+  )
+  await option.scrollIntoViewIfNeeded()
+  await page.screenshot({
+    path:
+      '../../screenshots/' +
+      new Date().toISOString().slice(0, 10) +
+      '/delay-resolution.png',
+  })
+  await editor.getByRole('button', { name: '下書き保存' }).click()
+  await expect(editor.getByText('下書きを保存しました')).toBeVisible()
+})

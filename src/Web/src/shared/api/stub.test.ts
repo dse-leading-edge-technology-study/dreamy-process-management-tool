@@ -1934,6 +1934,56 @@ describe('persistent workspace adapter', () => {
       }),
     ).rejects.toMatchObject({ problem: { code: 'dependency-cycle' } })
   })
+  it.each(['auto-resolve', 'manual-resolve'])(
+    'retains alert history when a delay clears under %s',
+    async (mode) => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      vi.setSystemTime(new Date('2026-11-18T06:00:00Z'))
+      try {
+        const api = client()
+        if (mode === 'manual-resolve')
+          await publishValues(api, 'master-alert-rule', {
+            delayResolution: mode,
+          })
+        const row = await api.get('processes', 'process-1-3')
+        const original = await api.get('alerts', 'alert-1')
+        await api.getProjectSummary(row.projectId)
+        expect(await api.get('alerts', original.id)).toEqual(original)
+        await api.update('processes', row.id, {
+          version: row.version,
+          status: 'completed',
+          progress: 100,
+          actualEndDate: '2026-11-17',
+        })
+        const stored = await api.get('alerts', original.id)
+        expect(stored.notificationStatus).toBe(original.notificationStatus)
+        expect(stored.names).toEqual(original.names)
+        if (mode === 'manual-resolve') expect(stored).toEqual(original)
+        else
+          expect(stored).toMatchObject({
+            status: 'resolved',
+            version: original.version + 1,
+            resolvedAt: new Date().toISOString(),
+          })
+        const summary = await api.getProjectSummary(row.projectId)
+        expect(summary.delayResolution).toBe(mode)
+        const count = (id: string) =>
+          summary.metrics.find((m) => m.id === id)?.value
+        expect(count('delayed')).toBe(2)
+        expect(count('alerts')).toBe(mode === 'manual-resolve' ? 3 : 2)
+        if (mode === 'manual-resolve') {
+          await api.transitionAlert(original.id, original.version, 'resolved')
+          expect(
+            (await api.getProjectSummary(row.projectId)).metrics.find(
+              (m) => m.id === 'alerts',
+            )?.value,
+          ).toBe(2)
+        }
+      } finally {
+        vi.useRealTimers()
+      }
+    },
+  )
   it('keeps alert resolution separate from notification retry and enforces authorization', async () => {
     const api = client(),
       alert = await api.get('alerts', 'alert-1')
