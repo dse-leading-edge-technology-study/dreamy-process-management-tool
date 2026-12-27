@@ -2642,26 +2642,63 @@ class PersistentWorkspaceApi implements StubApi {
         ? specific
         : published.filter((row) => target(row) === 'all')
     ).map((row) => row.values.scheduleConflict)
-    const blocked = options.includes('stop-approval')
-    if (
-      !blocked &&
-      (!options.includes('confirm-again') ||
-        confirmedVersion === project.version)
+    // Compare the target revisions first. An unrelated edit can still change
+    // a predecessor or parent, so validate the proposal over the current graph
+    // before letting an approval through, even after explicit confirmation.
+    const live = new Map(
+      (await this.db.all('processes'))
+        .filter((row) => !row.deletedAt && row.projectId === change.projectId)
+        .map((row) => [row.id, row]),
     )
-      return
-    // Report affected processes first. Their conflicts cannot be confirmed away.
+    const affected: Process[] = []
+    const removed: Process[] = []
     for (const diff of change.diffs) {
-      if (diff.resource !== 'processes' || !diff.before) continue
-      const current = await this.db.read('processes', diff.entityId)
-      if (current?.version !== diff.before.version)
+      if (diff.resource !== 'processes') continue
+      const current = live.get(diff.entityId)
+      if (diff.before && current?.version !== diff.before.version)
         throw problem(409, 'stale-change-set', {
           process: [(diff.before as Process).name],
         })
+      if (diff.after) {
+        const row = diff.after as Process
+        live.set(row.id, row)
+        affected.push(row)
+      } else if (current) {
+        live.delete(current.id)
+        removed.push(current)
+      }
     }
-    if (blocked) throw problem(409, 'schedule-approval-blocked')
-    throw problem(409, 'schedule-approval-confirmation', {
-      projectVersion: [String(project.version)],
-    })
+    if (options.includes('stop-approval'))
+      throw problem(409, 'schedule-approval-blocked')
+    const proposed = Array.from(live.values())
+    for (const row of removed) {
+      if (
+        proposed.some(
+          (other) =>
+            other.parentId === row.id || other.dependencies.includes(row.id),
+        )
+      )
+        throw problem(409, 'schedule-invalid-process', { process: [row.name] })
+    }
+    for (const row of affected) {
+      try {
+        await this.validate('processes', { ...row }, proposed)
+      } catch (error) {
+        if (
+          !(error instanceof ApiError) ||
+          ![404, 422].includes(error.problem.status)
+        )
+          throw error
+        throw problem(409, 'schedule-invalid-process', { process: [row.name] })
+      }
+    }
+    if (
+      options.includes('confirm-again') &&
+      confirmedVersion !== project.version
+    )
+      throw problem(409, 'schedule-approval-confirmation', {
+        projectVersion: [String(project.version)],
+      })
   }
   private async wbsConfiguration() {
     const masters = (await this.db.all('masters')).filter(

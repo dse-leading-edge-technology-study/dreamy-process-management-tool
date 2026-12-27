@@ -1,16 +1,20 @@
 import { expect, test, type Page } from '@playwright/test'
 
-async function submit(page: Page) {
+async function submit(page: Page, withPredecessor = false) {
   await page.setViewportSize({ width: 1024, height: 768 })
   await page.goto('/projects/project-1/processes')
   await page.getByRole('checkbox', { name: /引渡しを選択$/ }).check()
-  const menu = page
-    .locator('details')
-    .filter({ has: page.locator('summary', { hasText: /^表示$/ }) })
-  await menu.locator('summary').click()
-  await menu.getByRole('button', { name: '日程変更案', exact: true }).click()
+  const schedule = page.getByRole('button', { name: '日程変更案', exact: true })
+  if (!(await schedule.isVisible()))
+    await page.locator('summary', { hasText: /^表示$/ }).click()
+  await schedule.click()
   const change = page.getByRole('dialog', { name: '変更プレビュー・申請' })
   await change.getByLabel('移動日数').fill('2')
+  if (withPredecessor) {
+    await change.getByRole('button', { name: '依存関係を追加' }).click()
+    await change.getByRole('button', { name: /先行工程 1/ }).click()
+    await page.getByRole('option', { name: '組立', exact: true }).click()
+  }
   await change.getByLabel('変更理由').fill('引渡しを延期')
   await change.getByRole('button', { name: '再プレビュー' }).click()
   await change.getByRole('button', { name: '確定・申請' }).click()
@@ -107,4 +111,47 @@ test('対象外の更新を確認したうえで承認を続けられる', async
   await expect(dialog).not.toBeVisible()
   await expect(proposal).toContainText('承認済')
   await expect(warning).not.toBeVisible()
+})
+
+test('申請後に削除された先行工程は復活させず、該当工程を示し差し戻せる', async ({
+  page,
+}) => {
+  test.setTimeout(60000)
+  await submit(page, true)
+  await page
+    .getByRole('button', { name: 'PJ-2026-001-3', exact: true })
+    .click({ button: 'right' })
+  await page.getByRole('menuitem', { name: '削除' }).click()
+  const dialog = page.getByRole('dialog', { name: '工程を削除しますか？' })
+  await dialog.getByRole('button', { name: '削除', exact: true }).click()
+  await expect(dialog).toBeHidden()
+  const proposal = await tryApproval(page)
+  await expect(
+    proposal
+      .getByRole('alert')
+      .filter({ hasText: '工程「引渡し」を現在の計画に反映できません' }),
+  ).toBeInViewport({ ratio: 0.99 })
+  const sendBack = proposal.getByRole('button', {
+    name: '差し戻し',
+    exact: true,
+  })
+  await expect(sendBack).toBeEnabled()
+  await expect(
+    proposal.getByRole('button', { name: '承認', exact: true }),
+  ).toBeDisabled()
+  await page.screenshot({
+    path:
+      '../../screenshots/' +
+      new Date().toISOString().slice(0, 10) +
+      '/approval-reference.png',
+  })
+  await sendBack.click()
+  await page
+    .getByRole('dialog', { name: '差し戻しますか？' })
+    .getByRole('button', { name: '差し戻し', exact: true })
+    .click()
+  await expect(
+    proposal.getByRole('button', { name: '日程を修正して再申請' }),
+  ).toBeVisible()
+  await expect(proposal.getByLabel('判定理由')).toBeDisabled()
 })

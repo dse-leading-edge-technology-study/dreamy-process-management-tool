@@ -106,7 +106,8 @@ function Decision({
   const failure =
     decision.error instanceof ApiError ? decision.error.problem : undefined
   const staleProcess =
-    failure?.code === 'stale-change-set'
+    failure?.code === 'stale-change-set' ||
+    failure?.code === 'schedule-invalid-process'
       ? failure.errors?.process?.[0]
       : undefined
   const revision = Number(failure?.errors?.projectVersion?.[0])
@@ -115,7 +116,12 @@ function Decision({
     Number.isSafeInteger(revision) &&
     revision > 0
   const conflict = staleProcess
-    ? t('processConflict', { name: staleProcess })
+    ? t(
+        failure?.code === 'schedule-invalid-process'
+          ? 'invalidScheduleProcess'
+          : 'processConflict',
+        { name: staleProcess },
+      )
     : failure?.code === 'schedule-approval-blocked'
       ? t('approvalBlocked')
       : confirmRevision

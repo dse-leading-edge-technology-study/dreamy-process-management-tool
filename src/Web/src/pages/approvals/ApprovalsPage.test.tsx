@@ -4,6 +4,7 @@ import { render, screen, waitFor, cleanup } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
+import { problem } from '../../shared/api/errors'
 import { ApiProvider } from '../../shared/api'
 import { createStubApi } from '../../shared/api/stub'
 import { i18n, registerNamespace } from '../../shared/i18n'
@@ -260,6 +261,28 @@ it('requires the configured return reason and returns without changing canonical
     original.startDate,
   )
 })
+it('shows an invalidated dependency at the decision buttons and permits a return', async () => {
+  await openProposal()
+  vi.spyOn(api, 'decideChange').mockRejectedValueOnce(
+    problem(409, 'schedule-invalid-process', { process: ['Assembly'] }),
+  )
+  const user = userEvent.setup()
+  await user.type(
+    screen.getByRole('textbox', { name: 'Decision reason' }),
+    'Reviewed',
+  )
+  await user.click(screen.getByRole('button', { name: 'Approve' }))
+  const buttons = await screen.findAllByRole('button', { name: 'Approve' })
+  await user.click(buttons[buttons.length - 1])
+  expect(
+    await screen.findByText(
+      'The current plan conflicts with “Assembly”. Check its references and return the proposal for revision.',
+    ),
+  ).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Return' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: 'Approve' })).toBeDisabled()
+})
+
 it('keeps stale approval details and reason visible and offers reload without changing canonical values', async () => {
   const original = await api.get('processes', 'process-1-3')
   const proposal = await openProposal()

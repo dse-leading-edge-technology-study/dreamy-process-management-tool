@@ -52,6 +52,8 @@ export const ja = {
     '申請外の工程などが変わりました。{{project}}の第{{version}}版で承認を続けるか確認してください。',
   approvalBlocked:
     '申請後に{{project}}が変わりました。承認方針に従い差し戻して再申請を依頼してください。',
+  invalidScheduleProcess:
+    '工程「{{name}}」を現在の計画に反映できません。参照先や依存関係を確認し、差し戻してください。',
   processConflict:
     '工程「{{name}}」が変更されたため承認できません。差し戻して再申請を依頼してください。',
   conflict: '対象が更新されています。再取得し、変更案を再作成してください。',
@@ -204,6 +206,8 @@ export const en = {
     'The {{project}} changed outside this proposal. Confirm whether to approve against revision {{version}}.',
   approvalBlocked:
     'The {{project}} changed after submission. The approval policy requires you to return this proposal for revision.',
+  invalidScheduleProcess:
+    'The current plan conflicts with “{{name}}”. Check its references and return the proposal for revision.',
   processConflict:
     'Cannot approve because “{{name}}” changed. Return the proposal for revision.',
   conflict: 'The target has changed. Reload and recreate the proposal.',
