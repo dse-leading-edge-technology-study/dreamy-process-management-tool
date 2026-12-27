@@ -133,7 +133,16 @@ export function MasterEditor({
           (field) =>
             savedFields.find((saved) => saved.id === field.id) ?? field,
         )
-      : savedFields,
+      : definition.kind === 'approval'
+        ? [
+            ...definition.fields,
+            ...savedFields.filter(
+              (field) =>
+                !['approverIds', 'kind'].includes(field.id) &&
+                !definition.fields.some((current) => current.id === field.id),
+            ),
+          ]
+        : savedFields,
     definition.fields,
   )
   const currentResource = base
@@ -187,6 +196,10 @@ export function MasterEditor({
   }
   const fields = rawFields.map((field) => {
     // Old persisted master schemas still describe this picker as a text field.
+    if (definition.kind === 'calendar' && field.id === 'resourceId')
+      return (
+        definition.fields.find((current) => current.id === field.id) ?? field
+      )
     if (definition.kind === 'process-type' && field.id === 'icon')
       return definition.fields.find((item) => item.id === 'icon') ?? field
     if (
@@ -246,6 +259,11 @@ export function MasterEditor({
   }
   if (definition.kind === 'process-type' && !isProcessIcon(values.icon))
     values.icon = 'square'
+  if (definition.kind === 'approval') {
+    values.approverId ||= values.approverIds ?? null
+    values.target =
+      initial?.values.target || initial?.values.kind || values.target
+  }
   const form = useForm<ValueForm>({
     defaultValues: { values: fieldStrings(values) },
   })
@@ -434,11 +452,19 @@ export function MasterEditor({
           ...base?.draft?.values,
           ...base?.draftValues,
           ...typedValues(fields, values.values),
+          ...(definition.kind === 'approval' && {
+            approverIds: null,
+            kind: null,
+          }),
           ...(hierarchy && { projectId: projectId || null }),
         },
         schema: fields.map((field) => {
-          if (field.id !== 'parentId' || definition.kind !== 'resource')
-            return field
+          const dynamic =
+            (field.id === 'parentId' && definition.kind === 'resource') ||
+            (definition.kind === 'approval' &&
+              ['approverId', 'delegateId'].includes(field.id)) ||
+            (definition.kind === 'calendar' && field.id === 'resourceId')
+          if (!dynamic) return field
           const storedField = { ...field }
           delete storedField.options
           return storedField
@@ -717,6 +743,9 @@ export function MasterEditor({
             />
           </div>
           <Card title={t('settings')}>
+            {definition.kind === 'approval' && (
+              <p className={styles.hint}>{t('delegationHint')}</p>
+            )}
             <div className={styles.grid}>
               {hierarchy && (
                 <SelectField

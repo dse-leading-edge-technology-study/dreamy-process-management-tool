@@ -93,9 +93,14 @@ export function ProposalDetails({ proposal }: { proposal: Change }) {
           <>
             <dt>{t('approvedBy')}</dt>
             <dd>
-              {session.data?.user?.id === proposal.decidedBy
-                ? session.data.user.name
-                : t('unavailable')}
+              {proposal.decidedByName ||
+                (session.data?.user?.id === proposal.decidedBy
+                  ? session.data.user.name
+                  : t('unavailable'))}
+              {proposal.delegation &&
+                ' (' +
+                  t('delegated', { name: proposal.delegation.principalName }) +
+                  ')'}
             </dd>
             <dt>{t('decisionReason')}</dt>
             <dd>{proposal.decisionReason || t('none')}</dd>

@@ -303,6 +303,7 @@ export interface Change extends Entity {
   requestedAt?: string | null
   decidedAt?: string | null
   decidedByName?: string
+  delegation?: { principalId: string; principalName: string; policyId: string }
   provenance?: {
     entityId: string
     source: string

@@ -1,4 +1,5 @@
 import { defaultProcessTypeColor, processIconNames } from './processIcons'
+import { approvalTargets } from './approvalPolicy'
 import { defaultHierarchy, machine } from './resourceLevels'
 import type {
   AttributeValue,
@@ -262,7 +263,7 @@ export function masterDefinitions(
     ]),
     definition('calendar', 'カレンダー', 'Calendars', [
       field('date', '対象日', 'Date', 'date'),
-      text('resourceId', '資源', 'Resource'),
+      field('resourceId', '資源', 'Resource', 'select'),
       bool('working', '稼働', 'Working', true),
       text('startTime', '開始', 'Start time'),
       text('endTime', '終了', 'End time'),
@@ -374,9 +375,17 @@ export function masterDefinitions(
       bool('canPublish', '公開', 'Publish'),
     ]),
     definition('approval', '承認方針', 'Approval policy', [
-      text('target', '承認対象', 'Target'),
-      text('approverId', '承認者', 'Approver'),
-      text('delegateId', '代理', 'Delegate'),
+      {
+        ...field('target', '承認対象', 'Approval target', 'select', 'all'),
+        options: Object.entries(approvalTargets).map(([code, names]) => ({
+          code,
+          names,
+        })),
+      },
+      field('approverId', '承認者', 'Approver', 'select'),
+      field('delegateId', '代理', 'Delegate', 'select'),
+      field('delegateFrom', '代理開始日', 'Delegate from', 'date'),
+      field('delegateTo', '代理終了日', 'Delegate through', 'date'),
       bool('allowReturn', '差戻し可', 'Allow return', true),
       bool(
         'actualReleaseApproval',
@@ -477,8 +486,6 @@ export function masterDefinitions(
       text('typeId', '工程種別', 'Process type'),
     ],
     approval: [
-      text('kind', '承認種別', 'Approval kind'),
-      text('approverIds', '承認者', 'Approvers'),
       text('exceptions', '例外条件', 'Exception conditions'),
       bool(
         'returnReasonRequired',

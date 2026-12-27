@@ -63,7 +63,8 @@ import {
 import { wbsNumberChanges } from './wbsNumbering'
 import { isResourceKind, machine } from './resourceLevels'
 import { readHierarchy, saveHierarchy } from './resourceSettings'
-import { syntheticUser } from './seed'
+import { defaultPreferences, syntheticUser } from './seed'
+import { approvalAccess, validateApproval } from './approvalPolicy'
 import { defaultTerminology, terminologyLimit } from '../i18n/terminology'
 import { basicRoleDefinitions, masterDefinitions } from './catalog'
 import {
@@ -172,6 +173,7 @@ class PersistentWorkspaceApi implements StubApi {
   private readonly ready: Promise<void>
   private scenario: StubScenario
   private discoveredProjectIds = syntheticUser.projectIds
+  private approvalRules: Master[] = []
   private masterPermissionRules: ResourceMap['masters'][] = []
   private resourceMasters = new Map<string, ResourceMap['masters']>()
   private activeProjectIds = new Set<string>()
@@ -217,6 +219,7 @@ class PersistentWorkspaceApi implements StubApi {
         .filter((master) => master.kind === 'resource')
         .map((master) => [master.id, master]),
     )
+    this.approvalRules = masters.filter((master) => master.kind === 'approval')
     this.masterPermissionRules = masters.filter(
       (master) =>
         master.kind === 'master-permissions' &&
@@ -921,6 +924,28 @@ class PersistentWorkspaceApi implements StubApi {
       ),
     )
   }
+  private approvalPeople() {
+    return new Map([
+      [this.user().id, this.user().name] as const,
+      ...Array.from(this.runtimeResources.values())
+        .filter(
+          (row) =>
+            row.kind === 'user' &&
+            !row.deletedAt &&
+            this.visible('resources', row),
+        )
+        .map((row) => [row.id, row.name] as const),
+    ])
+  }
+  private approvalFor(change: Change) {
+    return approvalAccess(
+      change.kind,
+      this.user(),
+      this.approvalRules,
+      this.approvalPeople(),
+      defaultPreferences.timeZone,
+    )
+  }
   private decorate<K extends ResourceName>(
     resource: K,
     entity: ResourceMap[K],
@@ -972,12 +997,7 @@ class PersistentWorkspaceApi implements StubApi {
     if (resource === 'changes')
       return {
         ...entity,
-        policy: {
-          approveReasonRequired: true,
-          returnReasonRequired: true,
-          canApprove: roles.includes('approver'),
-          canReturn: roles.includes('approver'),
-        },
+        policy: this.approvalFor(entity as Change).policy,
         conflicts: [],
         externalImpact: [],
       }
@@ -1337,6 +1357,18 @@ class PersistentWorkspaceApi implements StubApi {
           const parentScope = this.resourceMasterProjectId(values.parentId)
           if (!this.canAccessScope(parentScope)) throw problem(404, 'not-found')
         }
+      }
+      const values = master.draft?.values ?? master.draftValues ?? master.values
+      if (master.kind === 'approval')
+        validateApproval(values, this.approvalPeople())
+      if (master.kind === 'calendar' && values.resourceId) {
+        const resource = this.runtimeResources.get(String(values.resourceId))
+        if (
+          !resource ||
+          resource.deletedAt ||
+          !this.visible('resources', resource)
+        )
+          throw problem(422, 'calendar-resource')
       }
       validateMasterCollections(
         { ...master, ...master.draft },
@@ -3168,11 +3200,20 @@ class PersistentWorkspaceApi implements StubApi {
       throw problem(403, 'approver-required')
     return this.write(async () => {
       const operation = async () => {
+        // Repeat the access check in the transaction after any wait for a writer.
+        await this.refreshAccess()
         const change = await this.require('changes', input.changeId)
+        const { policy, delegation } = this.approvalFor(change)
+        const approve = input.decision === 'approve'
+        if (!(approve ? policy.canApprove : policy.canReturn))
+          throw problem(403, 'approver-required')
         requireVersion(change, input.version)
         if (change.status !== 'pending')
           throw problem(409, 'invalid-transition')
-        if (!input.reason.trim())
+        if (
+          !input.reason.trim() &&
+          (approve ? policy.approveReasonRequired : policy.returnReasonRequired)
+        )
           throw problem(422, 'validation-failed', { reason: ['required'] })
         if (change.kind !== 'master')
           await this.baseProject(change.projectId, change.baseVersion)
@@ -3292,6 +3333,7 @@ class PersistentWorkspaceApi implements StubApi {
               : ('returned' as const),
           decidedBy: this.user().id,
           decidedByName: this.user().name,
+          ...(delegation && { delegation }),
           decisionReason: input.reason,
           decidedAt: now(),
         })
@@ -5910,6 +5952,18 @@ class PersistentWorkspaceApi implements StubApi {
           !master.deletedAt,
       )
       .flatMap((master) => master.exceptions ?? [])[0]
+    const resources = [...this.runtimeResources.values()].filter(
+      (row) => !row.deletedAt && this.visible('resources', row),
+    )
+    const people = [
+      {
+        code: this.user().id,
+        names: { ja: this.user().name, en: this.user().name },
+      },
+      ...resources
+        .filter((row) => row.kind === 'user')
+        .map((row) => ({ code: row.id, names: row.names })),
+    ]
     return masterDefinitions(await this.terminology())
       .map((definition) => ({
         ...definition,
@@ -5955,31 +6009,42 @@ class PersistentWorkspaceApi implements StubApi {
               ),
           )
           .map((field) =>
-            definition.kind === 'resource' && field.id === 'resourceType'
-              ? {
-                  ...field,
-                  options: [...hierarchy.levels, machine],
-                  defaultValue: hierarchy.levels[0].code,
-                }
-              : definition.kind === 'resource' && field.id === 'calendarId'
+            definition.kind === 'approval' &&
+            ['approverId', 'delegateId'].includes(field.id)
+              ? { ...field, options: people }
+              : definition.kind === 'calendar' && field.id === 'resourceId'
                 ? {
                     ...field,
-                    type: 'select' as const,
-                    required: true,
-                    options: masters
-                      .filter(
-                        (master) =>
-                          master.kind === 'calendar' &&
-                          master.status === 'published' &&
-                          !master.deletedAt &&
-                          this.visible('masters', master),
-                      )
-                      .map((master) => ({
-                        code: master.id,
-                        names: master.names,
-                      })),
+                    options: resources.map((row) => ({
+                      code: row.id,
+                      names: row.names,
+                    })),
                   }
-                : field,
+                : definition.kind === 'resource' && field.id === 'resourceType'
+                  ? {
+                      ...field,
+                      options: [...hierarchy.levels, machine],
+                      defaultValue: hierarchy.levels[0].code,
+                    }
+                  : definition.kind === 'resource' && field.id === 'calendarId'
+                    ? {
+                        ...field,
+                        type: 'select' as const,
+                        required: true,
+                        options: masters
+                          .filter(
+                            (master) =>
+                              master.kind === 'calendar' &&
+                              master.status === 'published' &&
+                              !master.deletedAt &&
+                              this.visible('masters', master),
+                          )
+                          .map((master) => ({
+                            code: master.id,
+                            names: master.names,
+                          })),
+                      }
+                    : field,
           ),
       }))
       .filter((definition) => definition.capabilities.canRead)

@@ -95,6 +95,8 @@ export const ja = {
   trial: '試算',
   request: '利用開始を申請',
   approvals: '承認設定・申請',
+  delegationHint:
+    '承認者と代理には承認権限が必要です。代理は開始日から終了日まで（日本時間）有効です。',
   delete: '削除',
   deleteTitle: '設定を削除しますか？',
   deleteBody:
@@ -194,6 +196,11 @@ export const ja = {
     'master-cycle': '循環する関係は保存できません',
     'master-reference-cycle': '循環する参照は保存できません',
     'master-permission-denied': 'この設定を操作する権限がありません',
+    'approval-person': '承認者を候補から選んでください',
+    'approval-delegate': '承認者と異なる代理の利用者を選んでください',
+    'approval-period': '代理開始日と代理終了日を日付順に入力してください',
+    'approval-target': '承認対象を選んでください',
+    'calendar-resource': '資源を候補から選んでください',
     'invalid-template': 'テンプレートの参照または設定を確認してください',
   },
   attributeStandardFieldDetail: '属性「{{attribute}}」（ID: {{id}}）',
@@ -449,6 +456,8 @@ export const en = {
   trial: 'Trial',
   request: 'Request publication',
   approvals: 'Approval settings and requests',
+  delegationHint:
+    'Both people need approval permission. Delegation includes the start and end dates in Japan time.',
   delete: 'Delete',
   deleteTitle: 'Delete this setting?',
   deleteBody:
@@ -553,6 +562,11 @@ export const en = {
     'master-reference-cycle': 'Cyclic references cannot be saved',
     'master-permission-denied':
       'You do not have permission for this configuration',
+    'approval-person': 'Choose an approver from the list',
+    'approval-delegate': 'Choose a delegate different from the approver',
+    'approval-period': 'Enter both delegation dates in chronological order',
+    'approval-target': 'Choose the approval target',
+    'calendar-resource': 'Choose a resource from the list',
     'invalid-template': 'Check the template references and configuration',
   },
   attributeStandardFieldDetail: '{{attribute}} (ID: {{id}})',
