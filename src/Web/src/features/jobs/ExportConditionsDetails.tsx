@@ -46,6 +46,7 @@ export function ExportConditionsDetails({ job }: { job: Job }) {
       [],
     format: job.format,
     scope: job.exportScope,
+    view: job.exportView,
     columns: job.exportColumns,
     t,
     formatDate: display.formatDate,
