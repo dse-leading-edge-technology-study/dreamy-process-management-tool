@@ -572,6 +572,27 @@ describe('ListPageHeader', () => {
 })
 
 describe('MoreMenu', () => {
+  it('keeps the menu open for a sibling timeline scroll but closes it if the anchor moves', async () => {
+    const user = userEvent.setup()
+    render(
+      <section data-testid="page">
+        <MoreMenu>
+          <Button>Restore</Button>
+        </MoreMenu>
+        <div data-testid="timeline" />
+      </section>,
+    )
+    const trigger = screen.getByRole('button', { name: 'その他の操作' })
+    await user.click(trigger)
+    fireEvent.scroll(screen.getByTestId('timeline'))
+    expect(screen.getByRole('button', { name: 'Restore' })).toHaveFocus()
+    fireEvent.scroll(screen.getByTestId('page'))
+    expect(screen.queryByRole('button', { name: 'Restore' })).toBeNull()
+    await user.click(trigger)
+    fireEvent.scroll(window)
+    expect(trigger).toHaveAttribute('aria-expanded', 'false')
+  })
+
   it('renders outside overflow containers, flips above and clamps inside the viewport', async () => {
     const user = userEvent.setup()
     const box = (values: Partial<DOMRect>) =>
