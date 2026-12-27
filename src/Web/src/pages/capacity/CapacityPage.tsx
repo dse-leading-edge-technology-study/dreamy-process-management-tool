@@ -562,6 +562,7 @@ export default function CapacityPage() {
           <CapacityChart
             rows={chartRows}
             type={chartType}
+            axis={display.preferences?.capacityAxis}
             scale={scale}
             period={period}
             label={t(chartType === 'ratio' ? 'ratioChart' : 'effortChart')}

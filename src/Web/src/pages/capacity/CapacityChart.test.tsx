@@ -123,6 +123,7 @@ it('uses a shared effort scale and adds units to tooltip values', () => {
           processIds: [],
         },
       ]}
+      axis="shared"
       type="effort"
       scale="day"
       period={{ startDate: '2026-11-26', endDate: '2026-11-26' }}
@@ -292,4 +293,102 @@ it('keeps consecutive 200% periods straight and identifies the selected week', (
   expect(
     within(screen.getByRole('region')).getByText('100%'),
   ).toBeInTheDocument()
+})
+
+const resources = [
+  {
+    resourceId: 'worker',
+    date: '2026-11-26',
+    capacity: 8,
+    demand: 2,
+    unit: 'h',
+    processIds: [],
+  },
+  {
+    resourceId: 'machine',
+    date: '2026-11-26',
+    capacity: 8,
+    demand: 48,
+    unit: 'h',
+    processIds: [],
+  },
+]
+const common = {
+  scale: 'day' as const,
+  period: { startDate: '2026-11-26', endDate: '2026-11-27' },
+  label: 'Load',
+  getResourceLabel: (id: string) => id,
+  demandLabel: 'Planned',
+  capacityLabel: 'Available',
+  noCapacityLabel: 'No capacity',
+  formatDate: (date: string) => date,
+}
+
+function limits() {
+  return (chartMock.configs as CapturedChart[]).map(
+    (chart) => chart.options.scales.y.suggestedMax,
+  )
+}
+
+it('sizes effort per resource by default for a hundred resources and includes every plotted day', () => {
+  const rows = [
+    ...resources,
+    { ...resources[0], date: '2026-11-27', demand: null, capacity: 6 },
+    ...Array.from({ length: 98 }, (_, i) => ({
+      ...resources[1],
+      resourceId: 'line-' + i,
+      demand: 1000,
+    })),
+  ]
+  render(<CapacityChart {...common} rows={rows} type="effort" />)
+  expect(limits().slice(0, 2)).toEqual([8, 48])
+})
+
+it('keeps the 100% guide in each ratio plot without copying a 600% peak onto a different resource', () => {
+  render(<CapacityChart {...common} rows={resources} type="ratio" />)
+  expect(limits()).toEqual([100, 600])
+})
+
+it('recomputes the shared maximum after filtering and keeps dissimilar units separate', () => {
+  const days = {
+    ...resources[0],
+    resourceId: 'special',
+    unit: 'day',
+    capacity: 1,
+    demand: 1,
+  }
+  const { rerender } = render(
+    <CapacityChart
+      {...common}
+      rows={[...resources, days]}
+      type="effort"
+      axis="shared"
+    />,
+  )
+  expect(limits()).toEqual([48, 48, 1])
+  chartMock.configs.length = 0
+  rerender(
+    <CapacityChart
+      {...common}
+      rows={[resources[0], days]}
+      type="effort"
+      axis="shared"
+    />,
+  )
+  expect(limits()).toEqual([8, 1])
+})
+
+it('shares percentages on request and ignores missing or zero capacity', () => {
+  render(
+    <CapacityChart
+      {...common}
+      type="ratio"
+      axis="shared"
+      rows={[
+        ...resources,
+        { ...resources[0], date: '2026-11-27', capacity: 0, demand: 800 },
+      ]}
+    />,
+  )
+  expect(limits()).toEqual([600, 600])
 })

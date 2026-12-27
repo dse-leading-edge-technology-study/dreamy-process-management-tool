@@ -5634,6 +5634,8 @@ class PersistentWorkspaceApi implements StubApi {
           !['round', 'truncate'].includes(input.progressRounding)) ||
         (input.capacityChart !== undefined &&
           !['effort', 'ratio'].includes(input.capacityChart)) ||
+        (input.capacityAxis !== undefined &&
+          !['resource', 'shared'].includes(input.capacityAxis)) ||
         (input.capacityProjectId !== undefined &&
           (typeof input.capacityProjectId !== 'string' ||
             !input.capacityProjectId.trim())) ||
