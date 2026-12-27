@@ -84,6 +84,10 @@ export function SchemaFields({
                         'resourceType',
                         'parentId',
                         'calendarId',
+                        'target',
+                        'resourceId',
+                        'approverId',
+                        'delegateId',
                       ].includes(definition.id)
                         ? option.names[locale] || option.names.ja
                         : t(`options.${option.code}`, {
@@ -91,7 +95,12 @@ export function SchemaFields({
                               option.names[locale] || option.names.ja,
                           }),
                     }))
-              if (resourceParent && definition.id === 'parentId') {
+              if (
+                (resourceParent && definition.id === 'parentId') ||
+                ['resourceId', 'approverId', 'delegateId'].includes(
+                  definition.id,
+                )
+              ) {
                 return (
                   <ComboBoxField
                     {...props}

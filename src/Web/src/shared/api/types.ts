@@ -309,6 +309,7 @@ export interface Change extends Entity {
   requestedAt?: string | null
   decidedAt?: string | null
   decidedByName?: string
+  delegation?: { principalId: string; principalName: string; policyId: string }
   provenance?: {
     entityId: string
     source: string
@@ -956,6 +957,23 @@ export interface OperationReceipt {
   status: 'not-found' | 'accepted' | 'unknown'
   result: Change | Job | Version | null
 }
+export interface DelegatePeriod {
+  userId: string
+  from: DateOnly
+  through: DateOnly
+}
+export interface MyApprovalRule {
+  id: string
+  version: number
+  names: LocalizedName
+  targetNames: LocalizedName
+  delegate: DelegatePeriod | null
+  locked: 'admin-only' | 'draft' | 'unavailable' | null
+}
+export interface MyApprovalDelegations {
+  rules: MyApprovalRule[]
+  candidates: { id: string; names: LocalizedName }[]
+}
 export interface MasterTrial {
   id: string
   masterId: string
@@ -1142,6 +1160,12 @@ export interface WorkspaceApi {
     version: number,
     values: Record<string, AttributeValue>,
   ): Promise<MasterTrial>
+  getMyApprovalDelegations(signal?: AbortSignal): Promise<MyApprovalDelegations>
+  setMyApprovalDelegate(input: {
+    policyId: string
+    version: number
+    delegate: DelegatePeriod | null
+  }): Promise<{ id: string; version: number }>
   requestMasterPublication(input: MasterPublicationInput): Promise<Change>
   uploadAttachment(input: AttachmentInput): Promise<Job>
   setAttachmentScan(

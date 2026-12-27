@@ -241,6 +241,17 @@ describe('HTTP API boundary', () => {
         '/admin/integrations/integration/credentials',
         'PUT',
       ],
+      [() => api.getMyApprovalDelegations(), '/me/approval-delegations', 'GET'],
+      [
+        () =>
+          api.setMyApprovalDelegate({
+            policyId: 'my rule',
+            version: 4,
+            delegate: null,
+          }),
+        '/me/approval-delegations/my%20rule',
+        'PUT',
+      ],
       [
         () => api.trialMaster('master', 1, { effort: 0 }),
         '/admin/masters/master/trials',
