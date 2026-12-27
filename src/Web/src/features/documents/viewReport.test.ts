@@ -90,6 +90,19 @@ describe('cross-project reports', () => {
     expect(JSON.stringify(out)).not.toContain('private')
   })
 
+  it('does not read a download-only workbook back into memory for history storage', async () => {
+    vi.stubGlobal('Blob', NodeBlob)
+    const read = vi.spyOn(NodeBlob.prototype, 'arrayBuffer')
+    try {
+      const file = await load(async () => session())
+      expect(file.blob.size).toBeGreaterThan(0)
+      expect(file).not.toHaveProperty('content')
+      expect(read).not.toHaveBeenCalled()
+    } finally {
+      read.mockRestore()
+    }
+  })
+
   it('retains formula-looking text as a string and never stores project IDs as metadata', async () => {
     vi.stubGlobal('Blob', NodeBlob)
     const api = vi.fn(async () => session())
