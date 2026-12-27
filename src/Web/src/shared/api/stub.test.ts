@@ -446,6 +446,17 @@ describe('configured WBS and generation behavior', () => {
       source.snapshot,
     )
   })
+  it('rejects unknown process display modes without replacing user preferences', async () => {
+    const api = client()
+    const saved = await api.savePreferences({
+      ...(await api.getPreferences()),
+      processMode: 'horizontal',
+    })
+    await expect(
+      api.savePreferences({ ...saved, processMode: 'invalid' as 'list' }),
+    ).rejects.toMatchObject({ problem: { status: 422 } })
+    expect(await api.getPreferences()).toEqual(saved)
+  })
   it('provides project metadata and persists independent date and time preferences', async () => {
     const api = client()
     const metadata = await api.getProjectMetadata('project-1')

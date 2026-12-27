@@ -1302,6 +1302,40 @@ describe('integrated process workspace', () => {
     expect(screen.getByRole('button', { name: 'Delete' })).toBeDisabled()
   })
 
+  it('uses the previous user mode when preferences arrive and persists the next choice', async () => {
+    await api.savePreferences({
+      ...(await api.getPreferences()),
+      processMode: 'vertical',
+    })
+    setup()
+    await screen.findByRole('region', { name: 'Gantt only' })
+    await userEvent.click(screen.getByText('View', { selector: 'summary' }))
+    expect(screen.getByRole('button', { name: 'Stacked' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Process list' }))
+    await waitFor(async () =>
+      expect((await api.getPreferences()).processMode).toBe('list'),
+    )
+    expect(screen.getByTestId('location')).toHaveTextContent('mode=list')
+  })
+
+  it('clears URL assignee and status conditions without losing the display period', async () => {
+    setup(
+      '/projects/project-1/processes?from=2026-11-01&assigneeId=gone&status=completed&mode=list',
+    )
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Clear filters' }),
+    )
+    expect(screen.getByTestId('location')).toHaveTextContent(
+      '?from=2026-11-01&mode=list',
+    )
+    expect(
+      screen.queryByRole('button', { name: 'Clear filters' }),
+    ).not.toBeInTheDocument()
+  })
+
   it('starts at list, preserves selection and period through all four modes', async () => {
     setup()
     await screen.findByRole('heading', { name: 'Processes & Gantt' })

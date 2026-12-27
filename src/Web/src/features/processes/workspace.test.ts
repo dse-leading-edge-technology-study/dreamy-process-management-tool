@@ -8,6 +8,7 @@ import {
   getProcessDepths,
   validateDates,
   readSearchFilters,
+  writeSearchFilters,
   resolveBarColor,
 } from './workspace'
 
@@ -32,6 +33,27 @@ describe('process workspace state', () => {
       expect(state.startDate).toBe('2026-11-01')
       expect(state.scroll.list).toEqual({ left: 82, top: 340 })
     }
+  })
+
+  it('round-trips applied filters without clobbering project, mode or period', () => {
+    const original = new URLSearchParams(
+      'projects=p1,p2&mode=vertical&from=2026-11-01&status=old',
+    )
+    const filters = {
+      search: '作業 2-1 & 検査',
+      status: 'in-progress',
+      assigneeId: 'person-1',
+      conjunction: 'or' as const,
+      conditions: [{ field: 'progress', operator: 'gte' as const, value: 42 }],
+    }
+    const applied = writeSearchFilters(original, filters)
+    expect(original.get('status')).toBe('old')
+    expect(readSearchFilters(applied)).toEqual(filters)
+    const cleared = writeSearchFilters(applied, {})
+    for (const key of ['projects', 'mode', 'from'])
+      expect(cleared.get(key)).toBe(original.get(key))
+    for (const key of ['status', 'assigneeId', 'conditions', 'q'])
+      expect(cleared.has(key)).toBe(false)
   })
 
   it('does not apply conditions while editing or closing a drawer', () => {

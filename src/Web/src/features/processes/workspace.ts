@@ -117,10 +117,33 @@ export function readSearchFilters(params: URLSearchParams): ListFilters {
   }
   return {
     search: params.get('q') || undefined,
+    status: params.get('status') || undefined,
+    assigneeId: params.get('assigneeId') || undefined,
     conjunction: params.get('join') === 'or' ? 'or' : 'and',
     conditions,
   }
 }
+export function writeSearchFilters(
+  search: URLSearchParams,
+  filters: ListFilters,
+) {
+  const next = new URLSearchParams(search)
+  const fields = {
+    q: filters.search,
+    status: filters.status,
+    assigneeId: filters.assigneeId,
+    conditions: filters.conditions?.length
+      ? JSON.stringify(filters.conditions)
+      : undefined,
+  }
+  for (const [key, value] of Object.entries(fields)) {
+    if (value) next.set(key, value)
+    else next.delete(key)
+  }
+  next.set('join', filters.conjunction ?? 'and')
+  return next
+}
+
 export function validateDates(start: string, end: string): boolean {
   try {
     if (start) dateOnly(start)
