@@ -490,7 +490,14 @@ export interface ProcessIconCatalog {
   settings: ProcessIconSettings
   processTypes: ProcessMetadata['processTypes']
 }
+export interface ProcessEntryPolicy {
+  duplicateCode: 'same-project' | 'all-projects' | 'warn-duplicate'
+  blankCode: 'auto-code' | 'require-code' | 'allow-blank'
+  progressSync: 'sync-status' | 'warn-status' | 'keep-status'
+  completionDate: 'require-end' | 'recommend-end'
+}
 export interface ProcessMetadata {
+  entryPolicy?: ProcessEntryPolicy
   attributes: FieldDefinition[]
   editableFields: string[]
   canEdit: boolean

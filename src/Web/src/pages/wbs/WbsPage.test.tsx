@@ -100,6 +100,7 @@ describe('WbsPage', () => {
       await api.update('processes', process.id, {
         version: process.version,
         code: 'QA-01',
+        actualEndDate: process.endDate,
         progress: 100,
         status: 'completed',
       })

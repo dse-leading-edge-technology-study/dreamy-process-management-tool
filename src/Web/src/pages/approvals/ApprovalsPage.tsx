@@ -78,6 +78,7 @@ function Decision({
   const proposal = useEntity('changes', id)
   const [reason, setReason] = useState('')
   const [validation, setValidation] = useState(false)
+  const [entryConflict, setEntryConflict] = useState<string>()
   const reasonInput = useRef<HTMLTextAreaElement>(null)
   const [confirmation, setConfirmation] = useState<'approve' | 'return' | null>(
     null,
@@ -100,7 +101,27 @@ function Decision({
       setReason('')
       await invalidateFresh(cache, { queryKey: ['workspace'] })
     },
-    onError: () => setConfirmation(null),
+    onError: (error) => {
+      setConfirmation(null)
+      if (!(error instanceof ApiError) || error.problem.status !== 422) return
+      const { code, errors } = error.problem
+      const number = errors?.processCode?.[0]
+      if (code === 'duplicate-process-code' && number)
+        setEntryConflict(t('numberInUse', { number }))
+      else if (
+        [
+          'process-code-required',
+          'completion-date-required',
+          'completion-progress',
+          'progress-status',
+        ].includes(code)
+      )
+        setEntryConflict(t('entryPolicyConflict'))
+      else return
+      // A definitive validation failure left the proposal pending. Keep
+      // Return available without treating this as an unknown decision.
+      decision.reset()
+    },
     retry: false,
   })
   const failure =
@@ -132,6 +153,7 @@ function Decision({
     decision.error instanceof ApiError &&
     decision.error.problem.code === 'result-unknown'
   const reload = () => {
+    setEntryConflict(undefined)
     void proposal.refetch().then((result) => {
       if (!result.error && !unknown) decision.reset()
     })
@@ -175,6 +197,11 @@ function Decision({
           >
             {t('refresh')}
           </Button>
+          {entryConflict && (
+            <span role="alert" className={styles.conflict}>
+              {entryConflict}
+            </span>
+          )}
           <Button
             disabled={
               !proposal.data?.policy?.canReturn ||
@@ -261,6 +288,7 @@ function Decision({
         confirmLabel={t(confirmation === 'return' ? 'return' : 'approve')}
         onConfirm={() => {
           if (proposal.data && confirmation) {
+            setEntryConflict(undefined)
             const operation = crypto.randomUUID()
             setOperationId(operation)
             decision.mutate({

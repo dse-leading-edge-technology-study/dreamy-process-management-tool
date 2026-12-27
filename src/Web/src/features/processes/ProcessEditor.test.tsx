@@ -215,3 +215,65 @@ describe('process editing dialog', () => {
     )
   })
 })
+
+it('identifies the other process on the code input and preserves the draft', async () => {
+  setup()
+  const code = await screen.findByLabelText('Process code')
+  const other = await api.get('processes', 'process-1-4')
+  await userEvent.clear(code)
+  await userEvent.type(code, ' ' + other.code + ' ')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(code).toHaveAttribute('aria-invalid', 'true'))
+  expect(code).toHaveAccessibleDescription(expect.stringContaining(other.name))
+  expect((await api.get('processes', process.id)).code).toBe(process.code)
+})
+it('shows the completed progress and asks for actual completion on a fixed process', async () => {
+  process = await api.get('processes', 'process-1-2')
+  setup()
+  await userEvent.click(await screen.findByRole('button', { name: /Status$/ }))
+  await userEvent.click(
+    await screen.findByRole('option', { name: 'Completed' }),
+  )
+  expect(screen.getByLabelText('Progress (%)')).toHaveValue(100)
+  expect(screen.getByLabelText('Planned start')).toBeDisabled()
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(
+    await screen.findByText(
+      'Enter an actual end date to complete this process.',
+    ),
+  ).toBeVisible()
+  const actual = screen.getByLabelText(/Actual end/, { selector: 'input' })
+  expect(actual).toBeEnabled()
+  await userEvent.type(actual, '2099-01-10')
+  expect(
+    await screen.findByText(/An actual date is in the future/),
+  ).toBeVisible()
+})
+
+it('shows duplicate, progress and missing date warnings without overwriting manual entries', async () => {
+  const meta = await api.getProcessMetadata(process.projectId)
+  vi.spyOn(api, 'getProcessMetadata').mockResolvedValue({
+    ...meta,
+    entryPolicy: {
+      blankCode: 'allow-blank',
+      duplicateCode: 'warn-duplicate',
+      progressSync: 'warn-status',
+      completionDate: 'recommend-end',
+    },
+  })
+  setup()
+  const code = await screen.findByLabelText('Process code')
+  const other = await api.get('processes', 'process-1-4')
+  await userEvent.clear(code)
+  await userEvent.type(code, other.code)
+  expect(await screen.findByText(/also uses this process code/)).toBeVisible()
+  await userEvent.click(await screen.findByRole('button', { name: /Status$/ }))
+  await userEvent.click(
+    await screen.findByRole('option', { name: 'Completed' }),
+  )
+  expect(screen.getByLabelText('Progress (%)')).toHaveValue(0)
+  expect(
+    await screen.findByText(/status and progress do not agree/),
+  ).toBeVisible()
+  expect(await screen.findByText(/without an actual end date/)).toBeVisible()
+})

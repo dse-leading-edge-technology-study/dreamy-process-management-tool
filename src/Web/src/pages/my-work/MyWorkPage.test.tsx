@@ -327,7 +327,7 @@ describe('my work tabs and access', () => {
     const { api, input, target } = await openFirstProcess()
     await userEvent.clear(input)
     await userEvent.type(input, '100')
-    expect(await screen.findByText(/状態は「未着手」のまま/)).toBeVisible()
+    expect(await screen.findByText(/状態は「進行中」になります/)).toBeVisible()
     await userEvent.click(
       screen.getByRole('button', { name: '完了登録へ進む' }),
     )
@@ -337,7 +337,7 @@ describe('my work tabs and access', () => {
     await userEvent.click(screen.getByRole('button', { name: '進捗のみ保存' }))
     await waitFor(async () =>
       expect(await api.get('processes', target.id)).toMatchObject({
-        status: target.status,
+        status: 'in-progress',
         progress: 100,
         actualStartDate: target.actualStartDate,
         actualEndDate: target.actualEndDate,
@@ -363,7 +363,7 @@ describe('my work tabs and access', () => {
     ).toBeEnabled()
     expect(editor.getByLabelText('進捗（%）')).toHaveValue(100)
     await userEvent.type(editor.getByLabelText('実績開始日'), target.startDate)
-    await userEvent.type(editor.getByLabelText('実績終了日'), target.endDate)
+    await userEvent.type(editor.getByLabelText(/実績終了日/), target.endDate)
     await userEvent.click(editor.getByRole('button', { name: '保存' }))
     await waitFor(() => expect(open).not.toBeInTheDocument())
     expect(await api.get('processes', target.id)).toMatchObject({

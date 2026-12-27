@@ -31,6 +31,7 @@ import {
   SelectField,
   TextAreaField,
 } from '../../shared/ui'
+import { toDateOnly } from '../../shared/lib/dateOnly'
 import { resourceOptions } from '../../shared/lib/resourceHierarchy'
 import { validateDates } from './workspace'
 import { ChangeDialog } from './ChangeDialog'
@@ -192,6 +193,25 @@ export function ProcessEditor({
     }
   }, [draft, setValue])
   const values = useWatch({ control, compute: (values: EditForm) => values })
+  const policy = metadata.data?.entryPolicy
+  const syncProgress = !policy || policy.progressSync === 'sync-status'
+  const requireEnd = policy?.completionDate !== 'recommend-end'
+  const requireCode = policy?.blankCode === 'require-code'
+  const warnDuplicate = policy?.duplicateCode === 'warn-duplicate'
+  const codes = useCollectionPages('processes', { projectId }, warnDuplicate)
+  const duplicate =
+    warnDuplicate &&
+    values.code.trim() &&
+    codes.data?.find(
+      (row) =>
+        !row.deletedAt &&
+        row.id !== base?.id &&
+        row.code.trim() === values.code.trim(),
+    )
+  const progressMismatch =
+    !base?.aggregated &&
+    ((values.status === 'completed' && Number(values.progress) !== 100) ||
+      (values.status === 'not-started' && Number(values.progress) > 0))
   const permission = base?.permissions
   const canEdit = base
     ? (permission?.canEdit ?? metadata.data?.canEdit ?? false)
@@ -330,6 +350,30 @@ export function ProcessEditor({
         barColor: form.barColor || null,
       }
       return api.create('processes', input)
+    },
+    onError: (error) => {
+      if (
+        error instanceof ApiError &&
+        ['duplicate-process-code', 'process-code-required'].includes(
+          error.problem.code,
+        )
+      ) {
+        setError('code', {
+          type: 'server',
+          message:
+            error.problem.code === 'process-code-required'
+              ? t('required')
+              : error.problem.errors?.code?.[0]
+                ? t('duplicateCode', {
+                    name: error.problem.errors.code[0],
+                  })
+                : t('codeReserved'),
+        })
+        const code =
+          formRef.current?.querySelector<HTMLInputElement>('input[name="code"]')
+        code?.focus()
+        code?.scrollIntoView?.({ block: 'center' })
+      }
     },
     onSuccess: async (saved) => {
       await invalidateFresh(client, { queryKey: ['workspace'] })
@@ -503,7 +547,13 @@ export function ProcessEditor({
           : undefined)
       return reason && t('invalidField', { label, reason })
     }
-    for (const key of ['name', 'typeCode', 'startDate', 'endDate'] as const) {
+    for (const key of [
+      'name',
+      'code',
+      'typeCode',
+      'startDate',
+      'endDate',
+    ] as const) {
       const issue = message(
         key,
         t(key === 'typeCode' ? 'type' : key),
@@ -578,7 +628,8 @@ export function ProcessEditor({
       rules={{
         required: options.required ? t('required') : false,
         validate: (value) => {
-          if (name === 'name') return !!value.trim() || t('required')
+          if (name === 'name' || (name === 'code' && requireCode))
+            return !!value.trim() || t('required')
           if (name === 'startDate' || name === 'endDate')
             return (
               validateDates(values.startDate, values.endDate) ||
@@ -603,8 +654,26 @@ export function ProcessEditor({
       render={({ field, fieldState }) => (
         <Field
           label={t(name)}
+          name={name}
           value={field.value}
-          onChange={field.onChange}
+          onChange={(next) => {
+            field.onChange(next)
+            if (
+              name !== 'progress' ||
+              !syncProgress ||
+              base?.aggregated ||
+              fieldDisabled('status')
+            )
+              return
+            if (Number(next) === 100)
+              setValue('status', 'completed', { shouldDirty: true })
+            else if (values.status === 'completed' && Number(next) < 100)
+              setValue(
+                'status',
+                Number(next) === 0 ? 'not-started' : 'in-progress',
+                { shouldDirty: true },
+              )
+          }}
           type={options.type ?? 'text'}
           onInvalidChange={trackInvalid(name)}
           required={options.required}
@@ -659,7 +728,12 @@ export function ProcessEditor({
           noValidate
         >
           {field('name', { required: true })}
-          {field('code')}
+          {field('code', { required: requireCode })}
+          {duplicate && (
+            <p role="status">
+              {t('duplicateWarning', { name: duplicate.name })}
+            </p>
+          )}
           <Controller
             name="typeCode"
             control={control}
@@ -736,12 +810,18 @@ export function ProcessEditor({
               control={control}
               rules={{
                 validate: (value, form) =>
-                  (validateDefinition(value || null, definition) &&
-                    (definition.id !== 'actualEndDate' ||
-                      !form.actualStartDate ||
-                      !value ||
-                      validateDates(form.actualStartDate, value))) ||
-                  t('invalidDate'),
+                  requireEnd &&
+                  definition.id === 'actualEndDate' &&
+                  form.status === 'completed' &&
+                  !base?.aggregated &&
+                  !value
+                    ? t('completionDateRequired')
+                    : (validateDefinition(value || null, definition) &&
+                        (definition.id !== 'actualEndDate' ||
+                          !form.actualStartDate ||
+                          !value ||
+                          validateDates(form.actualStartDate, value))) ||
+                      t('invalidDate'),
               }}
               render={({ field, fieldState }) => (
                 <Field
@@ -750,20 +830,34 @@ export function ProcessEditor({
                   value={field.value}
                   onChange={field.onChange}
                   onInvalidChange={trackInvalid(definition.id)}
-                  required={definition.required}
+                  required={
+                    definition.required ||
+                    (requireEnd &&
+                      definition.id === 'actualEndDate' &&
+                      values.status === 'completed' &&
+                      !base?.aggregated)
+                  }
                   disabled={
-                    !definition.editable ||
-                    fieldDisabled(definition.id) ||
-                    (definition.id !== 'dueDate' &&
-                      Boolean(base) &&
-                      !scheduleAllowed)
+                    !definition.editable || fieldDisabled(definition.id)
                   }
                   error={fieldState.error?.message}
                 />
               )}
             />
           ))}
+          {[values.actualStartDate, values.actualEndDate].some(
+            (date) => date > toDateOnly(new Date(), display.timeZone),
+          ) && <p role="status">{t('futureActual')}</p>}
+          {!requireEnd &&
+            !base?.aggregated &&
+            values.status === 'completed' &&
+            !values.actualEndDate && (
+              <p role="status">{t('completionDateWarning')}</p>
+            )}
           {field('progress', { type: 'number' })}
+          {policy?.progressSync === 'warn-status' && progressMismatch && (
+            <p role="status">{t('progressWarning')}</p>
+          )}
           {base?.aggregated && (
             <p className={styles.aggregatedHint}>
               {t(
@@ -779,7 +873,20 @@ export function ProcessEditor({
               <SelectField
                 label={t('status')}
                 value={field.value}
-                onChange={field.onChange}
+                onChange={(status) => {
+                  field.onChange(status)
+                  if (!syncProgress || fieldDisabled('progress')) return
+                  if (status === 'completed')
+                    setValue('progress', '100', {
+                      shouldDirty: true,
+                      shouldValidate: true,
+                    })
+                  else if (status === 'not-started')
+                    setValue('progress', '0', {
+                      shouldDirty: true,
+                      shouldValidate: true,
+                    })
+                }}
                 disabled={fieldDisabled('status')}
                 options={(
                   [
@@ -969,7 +1076,12 @@ export function ProcessEditor({
       <ApiFeedback
         error={
           metadata.error ??
-          mutation.error ??
+          (mutation.error instanceof ApiError &&
+          ['duplicate-process-code', 'process-code-required'].includes(
+            mutation.error.problem.code,
+          )
+            ? undefined
+            : mutation.error) ??
           project.error ??
           sourceWbs.error ??
           reloadError

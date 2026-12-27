@@ -275,7 +275,19 @@ export function MyProcesses({ projects, userId, locale }: Props) {
         {atLimit && selected && (
           <>
             <p role="status">
-              {t('stillOpen', { status: t(`statusValues.${selected.status}`) })}
+              {selected.status === 'not-started' &&
+              !selected.aggregated &&
+              (!metadata.data?.entryPolicy ||
+                metadata.data.entryPolicy.progressSync === 'sync-status')
+                ? t(
+                    metadata.data?.entryPolicy?.completionDate ===
+                      'recommend-end'
+                      ? 'progressStartsWorkOptional'
+                      : 'progressStartsWork',
+                  )
+                : t('stillOpen', {
+                    status: t(`statusValues.${selected.status}`),
+                  })}
             </p>
             {canComplete && (
               <Button

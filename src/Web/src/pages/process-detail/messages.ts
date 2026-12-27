@@ -16,6 +16,16 @@ export const processDetail = {
       '工程の参照情報を取得できませんでした。再試行してください。',
     retry: '再試行',
     name: '工程名',
+    duplicateCode:
+      '「{{name}}」がこの工程番号を使用しています。別の番号を入力してください。',
+    codeReserved:
+      'この番号は別の{{project}}で使用されています。別の番号を入力してください。',
+    duplicateWarning: '「{{name}}」もこの工程番号を使用しています。',
+    progressWarning:
+      '状態と進捗が一致していません。このまま保存する場合は値を確認してください。',
+    completionDateWarning: '実績完了日が未入力のまま完了になります。',
+    completionDateRequired: '完了にするには実績完了日を入力してください。',
+    futureActual: '未来の実績日が入力されています。日付を確認してください。',
     invalidAttribute: '属性定義に合う値を入力してください',
     dueDate: '期日',
     relationships: '工程間の関係',
@@ -202,6 +212,17 @@ export const processDetail = {
       'Process reference data could not be loaded. Retry to try again.',
     retry: 'Retry',
     name: 'Process name',
+    duplicateCode:
+      '“{{name}}” already uses this process code. Enter another code.',
+    codeReserved: 'Another {{project}} uses this code. Enter a different code.',
+    duplicateWarning: '“{{name}}” also uses this process code.',
+    progressWarning:
+      'The status and progress do not agree. Check the values before saving.',
+    completionDateWarning:
+      'This process will be completed without an actual end date.',
+    completionDateRequired:
+      'Enter an actual end date to complete this process.',
+    futureActual: 'An actual date is in the future. Check the date.',
     invalidAttribute: 'Enter a value matching the field definition',
     dueDate: 'Due date',
     relationships: 'Process relationships',
