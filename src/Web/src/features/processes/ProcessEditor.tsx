@@ -38,9 +38,10 @@ import { ApiFeedback } from './ApiFeedback'
 import { validateDefinition } from './validateDefinition'
 import { ProcessIconField } from './ProcessIcon'
 import { AttributeField } from './AttributeField'
+import { compareEdits, type EditDifference } from './compareEdits'
 import styles from './processes.module.css'
 
-interface EditForm {
+export interface EditForm {
   name: string
   code: string
   typeCode: string
@@ -109,12 +110,6 @@ export function ProcessEditor({
   const { t, i18n } = useTranslation('processDetail')
   const locale = i18n.resolvedLanguage === 'en' ? 'en' : 'ja'
   const display = useDisplayPreferences()
-  const formatConflict = (field: string, value: string | null | undefined) =>
-    field === 'startDate' || field === 'endDate'
-      ? value
-        ? display.formatDate(value)
-        : '—'
-      : (value ?? '—')
   const api = useApi(),
     client = useQueryClient()
   const project = useEntity('projects', projectId)
@@ -149,6 +144,7 @@ export function ProcessEditor({
   const {
     control,
     handleSubmit,
+    getValues,
     reset,
     setValue,
     setError,
@@ -346,15 +342,138 @@ export function ProcessEditor({
     },
     retry: false,
   })
+  const [reviewNeeded, setReviewNeeded] = useState(false)
   const conflicting =
-    mutation.error instanceof ApiError &&
-    (mutation.error.problem.status === 412 ||
-      mutation.error.problem.status === 409)
+    reviewNeeded ||
+    (mutation.error instanceof ApiError &&
+      (mutation.error.problem.status === 412 ||
+        mutation.error.problem.status === 409))
   const current = useQuery({
     queryKey: ['process-edit-conflict', base?.id, base?.version],
     enabled: conflicting && Boolean(base),
+    retry: false,
     queryFn: ({ signal }) => api.get('processes', base!.id, signal),
   })
+  const [choices, setChoices] = useState<Record<string, string>>({})
+  const [reloading, setReloading] = useState(false)
+  const differences =
+    base && current.data
+      ? compareEdits(defaults(base), defaults(current.data), values)
+      : []
+  const choiceKey = (row: EditDifference, version: number) =>
+    JSON.stringify([version, row.key, row.edited])
+  const label = (row: EditDifference) => {
+    const definition = attributes.find((item) => item.id === row.attribute)
+    if (definition) return definition.names[locale] || definition.names.ja
+    const labels: Partial<Record<keyof EditForm, string>> = {
+      parentId: 'parent',
+      responsibleId: 'owner',
+      typeCode: 'type',
+      assigneeIds: 'assignees',
+      resourceIds: 'resources',
+    }
+    return t(labels[row.field] ?? row.field)
+  }
+  const formatConflict = (
+    row: EditDifference,
+    value: EditDifference['edited'],
+  ): string => {
+    if (value == null || value === '') return '—'
+    const { field } = row
+    const definition = attributes.find((item) => item.id === row.attribute)
+    if (Array.isArray(value))
+      return value.map((id) => formatConflict(row, id)).join(', ') || '—'
+    if (typeof value === 'boolean')
+      return t(value ? 'booleanTrue' : 'booleanFalse', { ns: 'processes' })
+    if (field === 'status') return t('statuses.' + value, { ns: 'processes' })
+    if (field === 'parentId')
+      return (
+        parents.data?.items.find((item) => item.id === value)?.name ??
+        t('unavailableTarget')
+      )
+    if (field === 'resourceIds')
+      return (
+        resourceChoices.find((item) => item.code === value)?.names[locale] ??
+        t('unavailableTarget')
+      )
+    if (field === 'responsibleId' || field === 'assigneeIds')
+      return (
+        metadata.data?.assignees?.find((item) => item.id === value)?.names[
+          locale
+        ] ?? t('unavailableTarget')
+      )
+    if (field === 'typeCode')
+      return (
+        metadata.data?.processTypes?.find((item) => item.id === value)?.names[
+          locale
+        ] ?? t('unavailableTarget')
+      )
+    if (definition?.type === 'select')
+      return (
+        definition.options?.find((option) => option.code === value)?.names[
+          locale
+        ] ?? t('unavailableTarget')
+      )
+    if (
+      typeof value === 'string' &&
+      (field.endsWith('Date') || definition?.type === 'date')
+    ) {
+      try {
+        return display.formatDate(value)
+      } catch {
+        return value
+      }
+    }
+    return String(value)
+  }
+  const reload = async () => {
+    if (!base || reloading || invalidDates.length) return
+    setReloading(true)
+    setReloadError(undefined)
+    try {
+      const latest = await api.get('processes', base.id)
+      const draft = getValues()
+      const changes = compareEdits(defaults(base), defaults(latest), draft)
+      if (
+        changes.some(
+          (row) => row.conflict && !choices[choiceKey(row, latest.version)],
+        )
+      ) {
+        setReviewNeeded(true)
+        client.setQueryData(
+          ['process-edit-conflict', base.id, base.version],
+          latest,
+        )
+        return
+      }
+      // Reset the dirty baseline to the fetched version, then reapply only
+      // local changes, including each custom attribute independently.
+      setBase(latest)
+      reset(defaults(latest))
+      for (const row of changes) {
+        if (
+          JSON.stringify(row.edited) === JSON.stringify(row.original) ||
+          (row.conflict &&
+            choices[choiceKey(row, latest.version)] === 'current')
+        )
+          continue
+        if (row.field === 'attributes' && row.attribute)
+          setValue(
+            `attributes.${row.attribute}`,
+            draft.attributes[row.attribute],
+            { shouldDirty: true },
+          )
+        else setValue(row.field, draft[row.field], { shouldDirty: true })
+      }
+      setChoices({})
+      setReviewNeeded(false)
+      mutation.reset()
+    } catch (error) {
+      setReloadError(error)
+    } finally {
+      setReloading(false)
+    }
+  }
   // Wait for validation (including dynamic attributes) to render. Revalidating
   // while the user types must not move focus to the next error.
   useEffect(() => {
@@ -445,7 +564,7 @@ export function ProcessEditor({
     if (!invalid) mutation.mutate(form)
   })
   const cancel = () => {
-    if (mutation.isPending) return
+    if (mutation.isPending || reloading) return
     if (hasChanges) setConfirmCancel(true)
     else onClose()
   }
@@ -500,7 +619,7 @@ export function ProcessEditor({
       open
       title={t(base ? 'edit' : 'create')}
       dirty={hasChanges}
-      pending={mutation.isPending}
+      pending={mutation.isPending || reloading}
       onClose={onClose}
       footer={
         <>
@@ -511,14 +630,14 @@ export function ProcessEditor({
           )}
           <Button
             onClick={cancel}
-            disabled={mutation.isPending}
+            disabled={mutation.isPending || reloading}
             disabledReason={t('common:disabledReasons.pending')}
           >
             {t('cancel')}
           </Button>
           <Button
             variant="primary"
-            pending={mutation.isPending}
+            pending={mutation.isPending || reloading}
             disabled={!canEdit || metadata.isPending}
             disabledReason={t(
               `common:disabledReasons.${metadata.isPending ? 'loading' : 'permission'}`,
@@ -856,50 +975,74 @@ export function ProcessEditor({
           reloadError
         }
       />
-      {conflicting && base && (
-        <DataTable
-          tableId="process-editor"
-          rows={
-            ['name', 'code', 'startDate', 'endDate', 'description'] as const
-          }
-          rowKey={(field) => field}
-          columns={[
-            {
-              key: 'field',
-              label: t('attributes'),
-              render: (field) => t(field),
-            },
-            {
-              key: 'base',
-              label: t('original'),
-              render: (field) => formatConflict(field, base[field]),
-            },
-            {
-              key: 'current',
-              label: t('current'),
-              render: (field) => formatConflict(field, current.data?.[field]),
-            },
-            {
-              key: 'edited',
-              label: t('edited'),
-              render: (field) => formatConflict(field, values[field]),
-            },
-          ]}
-        />
+      {conflicting && base && current.isError && (
+        <ApiFeedback error={current.error} />
       )}
-      {mutation.error && (
+      {conflicting && base && current.data && (
+        <>
+          {differences.some((row) => row.conflict) && (
+            <p role="alert">{t('chooseConflicts')}</p>
+          )}
+          <DataTable
+            tableId="process-editor"
+            rows={differences}
+            rowKey={(row) => row.key}
+            columns={[
+              { key: 'field', label: t('attributes'), render: label },
+              {
+                key: 'base',
+                label: t('original'),
+                render: (row) => formatConflict(row, row.original),
+              },
+              {
+                key: 'current',
+                label: t('current'),
+                render: (row) => formatConflict(row, row.current),
+              },
+              {
+                key: 'edited',
+                label: t('edited'),
+                render: (row) => formatConflict(row, row.edited),
+              },
+              {
+                key: 'choice',
+                label: t('useValue'),
+                render: (row) => {
+                  if (!row.conflict) return '—'
+                  const key = choiceKey(row, current.data!.version)
+                  return (
+                    <SelectField
+                      label={t('chooseField', { field: label(row) })}
+                      placeholder={t('pleaseChoose')}
+                      value={choices[key] ?? ''}
+                      onChange={(value) =>
+                        setChoices((previous) => ({
+                          ...previous,
+                          [key]: value,
+                        }))
+                      }
+                      options={[
+                        { value: 'edited', label: t('edited') },
+                        { value: 'current', label: t('current') },
+                      ]}
+                    />
+                  )
+                },
+              },
+            ]}
+          />
+        </>
+      )}
+      {mutation.error && base && (
         <Button
-          onClick={async () => {
-            if (!base) return
-            try {
-              const latest = await api.get('processes', base.id)
-              setBase(latest)
-              reset(defaults(latest))
-              mutation.reset()
-            } catch (error) {
-              setReloadError(error)
-            }
-          }}
+          onClick={() => void reload()}
+          pending={reloading}
+          disabled={invalidDates.length > 0 || mutation.isPending}
+          disabledReason={
+            invalidDates.length
+              ? t('invalidDate')
+              : t('common:disabledReasons.pending')
+          }
         >
           {t('reload')}
         </Button>
