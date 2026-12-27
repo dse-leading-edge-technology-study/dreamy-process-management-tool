@@ -239,6 +239,16 @@ button.cell {
 button.cell:is([data-load='no-capacity'], [data-load='unknown']) {
   font-weight: 700;
 }
+button.cell[data-incomplete] {
+  position: relative;
+}
+button.cell[data-incomplete]::after {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto auto;
+  border-top: var(--space-2) solid currentColor;
+  border-left: var(--space-2) solid transparent;
+}
 button.cell:focus-visible {
   outline: 2px solid currentColor;
   outline-offset: -2px;

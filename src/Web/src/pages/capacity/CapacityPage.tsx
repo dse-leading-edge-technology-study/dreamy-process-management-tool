@@ -46,6 +46,7 @@ import {
 } from '../../shared/ui'
 import {
   capacityCellLabel,
+  displayedContributions,
   capacityPeriodStart,
   capacityStatus,
   loadProjectCapacity,
@@ -410,6 +411,11 @@ export default function CapacityPage() {
     ratio === null ? '—' : `${number(ratio)}%`
   const canManageResources = session.data?.user?.roles.includes('admin')
   const selected = contribution?.row
+  const missingLabel = (item: SummaryRow) => {
+    const count = item.contributions?.filter((entry) => entry.incomplete).length
+    return count ? t('missingEffort', { count }) : ''
+  }
+  const breakdown = displayedContributions(selected)
   const selectedStatus = selected && statusOf(selected)
   const remaining =
     selected?.capacity != null && selected.demand != null
@@ -646,7 +652,8 @@ export default function CapacityPage() {
                           const { status, ratio } = statusOf(item)
                           const value =
                             ratio === null ? t(status) : ratioLabel(ratio)
-                          const accessibleLabel = `${label} · ${item.unit} · ${value}${ratio === null ? '' : ` · ${t(status)}`}`
+                          const missing = missingLabel(item)
+                          const accessibleLabel = `${label} · ${item.unit} · ${value}${ratio === null ? '' : ` · ${t(status)}`}${missing ? ' · ' + missing : ''}`
                           const cellText =
                             ratio === null
                               ? (statusMarks[status] ?? '·')
@@ -658,6 +665,7 @@ export default function CapacityPage() {
                             `${t('demand')}: ${number(item.demand)}`,
                             `${t('capacity')}: ${number(item.capacity)}`,
                             `${t('status')}: ${t(status)}`,
+                            ...(missing ? [missing] : []),
                           ]
                           const tint =
                             ratio === null
@@ -668,6 +676,7 @@ export default function CapacityPage() {
                               key={item.unit}
                               type="button"
                               data-load={status}
+                              data-incomplete={missing ? true : undefined}
                               className={styles.cell}
                               style={
                                 { '--load-tint': `${tint}%` } as CSSProperties
@@ -743,6 +752,9 @@ export default function CapacityPage() {
           )}
           <div className={styles.footer}>
             {timelineRows.length > 0 && <p>{t('cellValue')}</p>}
+            {chartRows.some((row) =>
+              row.contributions?.some((entry) => entry.incomplete),
+            ) && <p>{t('partialLegend')}</p>}
             {query.data.calculatedAt && (
               <p className={styles.calculatedAt}>
                 {t('calculatedAt')}:{' '}
@@ -813,6 +825,7 @@ export default function CapacityPage() {
             ))}
           </dl>
         )}
+        {selected && missingLabel(selected) && <p>{missingLabel(selected)}</p>}
         {selected?.capacity === null && (
           <p>
             {t(canManageResources ? 'capacityUnsetAdmin' : 'capacityUnset')}
@@ -838,15 +851,18 @@ export default function CapacityPage() {
               columns={[
                 {
                   key: 'projectId',
+                  kind: 'name',
                   label: t('project'),
                   render: (process) => {
                     const project = projects.data?.find(
                       (item) => item.id === process.projectId,
                     )
-                    return project ? localeName(project) : process.projectId
+                    return project
+                      ? localeName(project)
+                      : t('unavailableProject')
                   },
                 },
-                { key: 'code', label: t('code') },
+                { key: 'code', label: t('code'), kind: 'code' },
                 {
                   key: 'name',
                   label: t('name'),
@@ -857,7 +873,15 @@ export default function CapacityPage() {
                   render: localeName,
                 },
                 {
+                  key: 'effort',
+                  kind: 'number',
+                  label: t('effort'),
+                  render: (process) =>
+                    number(breakdown.get(process.id) ?? null),
+                },
+                {
                   key: 'status',
+                  kind: 'status',
                   label: t('status'),
                   render: (process) => (
                     <StatusBadge

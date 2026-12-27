@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   capacityCellLabel,
+  displayedContributions,
   capacityStatus,
   combineProjectCapacity,
   groupCapacity,
@@ -336,4 +337,64 @@ describe('capacity projection', () => {
     ]
     expect(groupCapacity(rows, 'week', {}, 0)[0].date).toBe('2026-11-22')
   })
+})
+
+it('keeps partial effort and unique missing processes across resources and periods', () => {
+  const known = {
+    resourceId: 'team',
+    date: '2027-01-18',
+    capacity: 8,
+    remaining: -4,
+    demand: 12,
+    unit: 'h',
+    processIds: ['task'],
+    contributions: [{ processId: 'task', demand: 12, incomplete: false }],
+  }
+  const unknown = {
+    ...known,
+    resourceId: 'person',
+    demand: null,
+    remaining: null,
+    processIds: ['missing'],
+    contributions: [{ processId: 'missing', demand: null, incomplete: true }],
+  }
+  const combined = rollupResourceCapacity(
+    [known, unknown],
+    [
+      { id: 'team', parentId: null },
+      { id: 'person', parentId: 'team' },
+    ],
+  )
+  const team = combined.find((item) => item.resourceId === 'team')!
+  expect(team.demand).toBe(12)
+  const weekly = groupCapacity(
+    [team, { ...team, date: '2027-01-19' }],
+    'week',
+    {},
+  )
+  expect(weekly[0]).toMatchObject({
+    demand: 24,
+    contributions: [
+      { processId: 'task', demand: 24, incomplete: false },
+      { processId: 'missing', demand: null, incomplete: true },
+    ],
+  })
+})
+
+it('shows the rounded total even when each share is a repeating decimal', () => {
+  const processIds = ['a', 'b', 'c']
+  const display = displayedContributions({
+    resourceId: 'team',
+    date: '2027-01-18',
+    unit: 'h',
+    capacity: 8,
+    demand: 1,
+    processIds,
+    contributions: processIds.map((processId) => ({
+      processId,
+      demand: 1 / 3,
+      incomplete: false,
+    })),
+  })
+  expect([...display.values()]).toEqual([0.34, 0.33, 0.33])
 })

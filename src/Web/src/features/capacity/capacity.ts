@@ -40,6 +40,41 @@ function addNullable(a: number | null, b: number | null) {
   return a === null || b === null ? null : a + b
 }
 
+// A legacy response with no breakdown cannot distinguish missing effort
+// from an unknown total. Preserve its null instead of assuming zero.
+function mergeDemand(a: CapacityInput, b: CapacityInput) {
+  if (!a.contributions || !b.contributions)
+    return { demand: addNullable(a.demand, b.demand), contributions: undefined }
+  const byProcess = new Map(
+    a.contributions.map((item) => [item.processId, item]),
+  )
+  for (const item of b.contributions) {
+    const previous = byProcess.get(item.processId)
+    byProcess.set(
+      item.processId,
+      previous
+        ? {
+            processId: item.processId,
+            demand:
+              previous.demand === null && item.demand === null
+                ? null
+                : (previous.demand ?? 0) + (item.demand ?? 0),
+            incomplete: previous.incomplete || item.incomplete,
+          }
+        : item,
+    )
+  }
+  const contributions = [...byProcess.values()]
+  const strictDemand = a.strictDemand || b.strictDemand
+  const demand =
+    contributions.length &&
+    (contributions.every((item) => item.demand === null) ||
+      (strictDemand && contributions.some((item) => item.incomplete)))
+      ? null
+      : contributions.reduce((sum, item) => sum + (item.demand ?? 0), 0)
+  return { demand, contributions, ...(strictDemand && { strictDemand: true }) }
+}
+
 export async function loadProjectCapacity(
   api: WorkspaceApi,
   projectIds: readonly string[],
@@ -73,10 +108,11 @@ export function combineProjectCapacity(
       }
       if (previous.capacity !== row.capacity)
         throw new Error('Inconsistent capacity for shared resource')
-      const demand = addNullable(previous.demand, row.demand)
+      const merged = mergeDemand(previous, row)
+      const { demand } = merged
       rows.set(key, {
         ...previous,
-        demand,
+        ...merged,
         remaining:
           previous.capacity === null || demand === null
             ? null
@@ -133,11 +169,12 @@ export function rollupResourceCapacity(
         })
       } else {
         const totalCapacity = addNullable(prior.capacity, capacity)
-        const demand = addNullable(prior.demand, row.demand)
+        const merged = mergeDemand(prior, row)
+        const { demand } = merged
         result.set(key, {
           ...prior,
           capacity: totalCapacity,
-          demand,
+          ...merged,
           remaining:
             totalCapacity === null || demand === null
               ? null
@@ -225,10 +262,7 @@ export function groupCapacity(
     else
       groups.set(key, {
         ...prior,
-        demand:
-          prior.demand === null || row.demand === null
-            ? null
-            : prior.demand + row.demand,
+        ...mergeDemand(prior, row),
         capacity:
           prior.capacity === null || row.capacity === null
             ? null
@@ -237,4 +271,28 @@ export function groupCapacity(
       })
   }
   return [...groups.values()]
+}
+
+// Round the display only. Distribute leftover hundredths by largest
+// remainder so the visible rows add up to the displayed bucket total.
+export function displayedContributions(row: CapacityInput | undefined) {
+  const known = (row?.contributions ?? []).flatMap((item) =>
+    item.demand === null
+      ? []
+      : [{ id: item.processId, exact: item.demand * 100 }],
+  )
+  const remainder =
+    Math.round(
+      row?.demand == null
+        ? known.reduce((sum, item) => sum + item.exact, 0)
+        : row.demand * 100,
+    ) - known.reduce((sum, item) => sum + Math.floor(item.exact), 0)
+  const fraction = (value: number) => value - Math.floor(value)
+  known.sort((a, b) => fraction(b.exact) - fraction(a.exact))
+  return new Map(
+    known.map(({ id, exact }, index) => [
+      id,
+      (Math.floor(exact) + (index < remainder ? 1 : 0)) / 100,
+    ]),
+  )
 }

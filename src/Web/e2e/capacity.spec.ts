@@ -61,6 +61,25 @@ test('opens the contributing processes from the capacity timeline', async ({
   await cell.click()
   const details = page.getByRole('dialog', { name: '寄与工程' })
   await expect(details.getByText('寄与工程数')).toBeVisible()
+  const contribution = details
+    .getByRole('row')
+    .filter({ hasText: 'PJ-2026-002-4' })
+  await expect(
+    contribution.getByRole('cell', { name: '8', exact: true }),
+  ).toBeVisible()
+  for (const text of ['物流ライン構築', 'PJ-2026-002-4']) {
+    const cell = contribution.getByRole('cell', { name: text, exact: true })
+    await expect(cell).toBeVisible()
+    expect(
+      await cell.evaluate((node) => node.getBoundingClientRect().height),
+    ).toBeLessThan(60)
+  }
+  await page.screenshot({
+    path:
+      '../../screenshots/' +
+      new Date().toISOString().slice(0, 10) +
+      '/capacity-contribution.png',
+  })
   await details.getByRole('button', { name: '閉じる' }).click()
   await expect(cell).toBeFocused()
   await cell.press('Enter')
@@ -247,4 +266,35 @@ test('restores the saved chart and scope and honors an explicit URL override', a
   await expect(
     page.getByRole('region', { name: '負荷率', exact: true }),
   ).toBeVisible()
+})
+
+test('負荷方針で親工程と工数未入力の扱いを個別に選び、下書きを再度開ける', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1220, height: 820 })
+  const edit = async () => {
+    await page.goto('/admin?kind=capacity-policy')
+    await page.getByRole('button', { name: '負荷方針', exact: true }).click()
+  }
+  await edit()
+  const editor = page.getByRole('dialog', { name: '編集', exact: true })
+  const scope = editor.getByLabel('負荷に含める工程')
+  const missing = editor.getByLabel('未入力工数の扱い')
+  await expect(scope).toHaveValue('leaves')
+  await expect(missing).toHaveValue('partial')
+  await scope.selectOption('unassigned')
+  await missing.selectOption('unknown-total')
+  await editor.getByRole('button', { name: '下書き保存', exact: true }).click()
+  await expect(editor.getByText('下書きを保存しました')).toBeVisible()
+  await edit()
+  await expect(scope).toHaveValue('unassigned')
+  await expect(missing).toHaveValue('unknown-total')
+  await expect(missing.locator('option:checked')).toHaveText('合計を不明にする')
+  await missing.scrollIntoViewIfNeeded()
+  await page.screenshot({
+    path:
+      '../../screenshots/' +
+      new Date().toISOString().slice(0, 10) +
+      '/capacity-policy.png',
+  })
 })
