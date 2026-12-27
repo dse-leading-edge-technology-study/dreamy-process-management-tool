@@ -80,7 +80,11 @@ import {
   summarizeLeafEffort,
   type ProcessRollup,
 } from './planning'
-import { checkImportColumns, importedProcess } from './processImport'
+import {
+  checkImportColumns,
+  checkImportedDeletes,
+  importedProcess,
+} from './processImport'
 import { expandTemplate } from './template'
 import {
   attributeValueIssue,
@@ -4045,6 +4049,7 @@ class PersistentWorkspaceApi implements StubApi {
       }
       if (Object.keys(row.errors).length) row.status = 'failed'
     }
+    checkImportedDeletes(rows, live)
     return live
   }
   async createImport(input: ImportInput) {
@@ -4109,25 +4114,7 @@ class PersistentWorkspaceApi implements StubApi {
       for (const row of rows) {
         if (row.status !== 'valid') continue
         const existing = row.before
-        if (row.values.action === 'delete') {
-          if (!existing) {
-            row.status = 'failed'
-            row.errors = { id: ['not-found'] }
-            continue
-          }
-          approvalDiffs.push({
-            resource: 'processes',
-            entityId: existing.id,
-            before: existing,
-            after: null,
-          })
-          row.status = 'pending'
-          row.action = 'delete'
-          row.before = existing
-          row.after = null
-          pendingRows.push(row)
-          continue
-        }
+        if (row.values.action === 'delete') continue
         const process = importedProcess(
           existing
             ? touch(existing)
@@ -4217,6 +4204,29 @@ class PersistentWorkspaceApi implements StubApi {
         row.status = 'applied'
         row.errors = {}
         applied = true
+      }
+      // Recheck after applying the rows that passed full validation. A failed
+      // attempt to unlink a successor must also stop the predecessor deletion.
+      checkImportedDeletes(rows, live)
+      for (const row of rows) {
+        if (row.status !== 'valid' || row.values.action !== 'delete') continue
+        const existing = row.before
+        if (!existing) {
+          row.status = 'failed'
+          row.errors = { id: ['not-found'] }
+          continue
+        }
+        approvalDiffs.push({
+          resource: 'processes',
+          entityId: existing.id,
+          before: existing,
+          after: null,
+        })
+        row.status = 'pending'
+        row.action = 'delete'
+        row.before = existing
+        row.after = null
+        pendingRows.push(row)
       }
       if (applied) await this.snapshot(project.id)
       if (approvalDiffs.length) {

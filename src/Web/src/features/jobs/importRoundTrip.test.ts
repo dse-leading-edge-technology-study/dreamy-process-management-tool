@@ -175,3 +175,100 @@ it('moves detailed allocation periods together with the imported schedule after 
     { effectiveStartDate: next.startDate, effectiveEndDate: next.endDate },
   ])
 })
+
+it('rejects an Excel deletion still referenced by a process outside the workbook before confirmation', async () => {
+  const predecessor = await api.get('processes', 'process-1-4')
+  const job = await api.createImport({
+    ...input(),
+    rows: [
+      {
+        _row: 14,
+        action: 'delete',
+        id: predecessor.id,
+        version: predecessor.version,
+        code: predecessor.code,
+      },
+    ],
+  })
+  expect(job.rows[0]).toMatchObject({
+    row: 14,
+    status: 'failed',
+    errors: { action: ['process-in-use'] },
+  })
+  const result = await api.commitImport(job.id, job.version)
+  expect(result.rows[0].approvalId).toBeUndefined()
+  expect((await api.get('processes', predecessor.id)).deletedAt).toBeFalsy()
+})
+it('allows related processes to be removed together without leaving a dangling link', async () => {
+  const rows = await Promise.all(
+    ['process-1-4', 'process-1-5'].map(async (id) => {
+      const process = await api.get('processes', id)
+      return {
+        id,
+        version: process.version,
+        action: 'delete',
+        code: process.code,
+      }
+    }),
+  )
+  const job = await api.createImport({ ...input(), rows })
+  expect(job.rows.map((row) => row.status)).toEqual(['valid', 'valid'])
+  const committed = await api.commitImport(job.id, job.version)
+  expect(committed.rows.map((row) => row.status)).toEqual([
+    'pending',
+    'pending',
+  ])
+  expect(committed.rows[0].approvalId).toBe(committed.rows[1].approvalId)
+})
+
+it('keeps the whole predecessor chain when a dependent outside the workbook survives', async () => {
+  const rows = await Promise.all(
+    ['process-1-3', 'process-1-4'].map(async (id) => {
+      const process = await api.get('processes', id)
+      return {
+        id,
+        version: process.version,
+        action: 'delete',
+        code: process.code,
+      }
+    }),
+  )
+  const job = await api.createImport({ ...input(), rows })
+  expect(job.rows.map((row) => row.errors.action)).toEqual([
+    ['process-in-use'],
+    ['process-in-use'],
+  ])
+})
+
+it('permits an explicit unlink in the same workbook, but not when that update fails at commit', async () => {
+  const predecessor = await api.get('processes', 'process-1-4')
+  const successor = await api.get('processes', 'process-1-5')
+  const removal = {
+    action: 'delete',
+    id: predecessor.id,
+    code: predecessor.code,
+    version: predecessor.version,
+  }
+  const unlink = {
+    action: 'update',
+    id: successor.id,
+    code: successor.code,
+    version: successor.version,
+    name: successor.name,
+    startDate: successor.startDate,
+    endDate: successor.endDate,
+    dependencies: '[]',
+  }
+  const job = await api.createImport({ ...input(), rows: [removal, unlink] })
+  expect(job.rows.map((row) => row.status)).toEqual(['valid', 'valid'])
+  const approved = await api.commitImport(job.id, job.version)
+  expect(approved.rows.map((row) => row.status)).toEqual(['pending', 'pending'])
+  const invalid = await api.createImport({
+    ...input(),
+    rows: [removal, { ...unlink, resourceIds: '["missing"]' }],
+  })
+  const failed = await api.commitImport(invalid.id, invalid.version)
+  expect(failed.rows.map((row) => row.status)).toEqual(['failed', 'failed'])
+  expect(failed.rows[0].errors.action).toEqual(['process-in-use'])
+  expect(failed.rows[0].approvalId).toBeUndefined()
+})

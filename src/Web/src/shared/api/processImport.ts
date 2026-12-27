@@ -121,6 +121,46 @@ export function checkImportColumns(
   }
 }
 
+// A valid delete must not leave references outside the submitted rows.
+// If a deletion fails, that row stays live, so its own links must be checked
+// in turn. Inserts and edits can be rejected later by the full API validators.
+export function checkImportedDeletes(rows: JobRow[], live: Process[]) {
+  const removing = new Map<string, JobRow>()
+  const updates = new Map<string, JobRow['values']>()
+  for (const row of rows) {
+    if (row.status !== 'valid' || !row.before) continue
+    if (row.values.action === 'delete') removing.set(row.before.id, row)
+    else updates.set(row.before.id, row.values)
+  }
+  if (!removing.size) return
+  const retained = new Set(live.filter((row) => !removing.has(row.id)))
+  for (const process of retained) {
+    const values = updates.get(process.id)
+    const parent =
+      values && 'parentId' in values ? values.parentId : process.parentId
+    const dependencies: string[] =
+      typeof values?.dependencies === 'string'
+        ? JSON.parse(values.dependencies)
+        : process.dependencies
+    const references = [
+      parent,
+      ...dependencies,
+      ...(process.relationships ?? [])
+        .filter((link) => !link.targetVersionId)
+        .map((link) => link.targetProcessId),
+    ]
+    for (const id of references) {
+      if (typeof id !== 'string') continue
+      const removal = removing.get(id)
+      if (!removal?.before) continue
+      removing.delete(id)
+      removal.status = 'failed'
+      removal.errors.action = ['process-in-use']
+      retained.add(removal.before)
+    }
+  }
+}
+
 export function importedProcess(
   base: Process,
   values: JobRow['values'],

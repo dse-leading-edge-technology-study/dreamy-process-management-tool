@@ -134,6 +134,8 @@ export const ja = {
     'read-only': 'この列は取込で変更できません',
     'duplicate-code': '同じ工程番号があります',
     'not-found': '参照先が見つかりません',
+    'process-in-use':
+      '下位工程や後続工程などの参照を解除してから削除してください',
     'invalid-reference': '同じ{{project}}内の別の工程を指定してください',
     'protected-process': '日程固定または実績のある工程は取り込めません',
     'version-conflict': '更新版が変わりました',
@@ -312,6 +314,8 @@ export const en = {
     'read-only': 'This field cannot be changed by import',
     'duplicate-code': 'Process code already in use',
     'not-found': 'Target not found',
+    'process-in-use':
+      'Remove references from child processes, successors and related processes before deleting',
     'invalid-reference': 'Choose another process in the same {{project}}',
     'protected-process':
       'Fixed processes and processes with actual dates are protected',
