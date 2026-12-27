@@ -263,10 +263,9 @@ it('requires the configured return reason and returns without changing canonical
 it('keeps stale approval details and reason visible and offers reload without changing canonical values', async () => {
   const original = await api.get('processes', 'process-1-3')
   const proposal = await openProposal()
-  const project = await api.get('projects', proposal.projectId)
-  await api.update('projects', project.id, {
-    version: project.version,
-    name: 'Concurrent update',
+  await api.update('processes', original.id, {
+    version: original.version,
+    description: 'Concurrent update',
   })
   const user = userEvent.setup()
   await user.type(
@@ -278,13 +277,19 @@ it('keeps stale approval details and reason visible and offers reload without ch
   await user.click(buttons[buttons.length - 1])
   expect(
     await screen.findByText(
-      'The target has changed. Reload and recreate the proposal.',
+      `Cannot approve because “${original.name}” changed. Return the proposal for revision.`,
     ),
   ).toBeVisible()
   expect(screen.getByRole('textbox', { name: 'Decision reason' })).toHaveValue(
     'Accepted after review',
   )
   expect((await api.get('changes', proposal.id)).status).toBe('pending')
+  await user.click(screen.getByRole('button', { name: 'Return' }))
+  const returns = await screen.findAllByRole('button', { name: 'Return' })
+  await user.click(returns[returns.length - 1])
+  await waitFor(async () =>
+    expect((await api.get('changes', proposal.id)).status).toBe('returned'),
+  )
   expect((await api.get('processes', original.id)).startDate).toBe(
     original.startDate,
   )

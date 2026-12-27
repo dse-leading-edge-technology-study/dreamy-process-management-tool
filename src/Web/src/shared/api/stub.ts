@@ -3174,9 +3174,11 @@ class PersistentWorkspaceApi implements StubApi {
           throw problem(409, 'invalid-transition')
         if (!input.reason.trim())
           throw problem(422, 'validation-failed', { reason: ['required'] })
-        if (change.kind !== 'master')
-          await this.baseProject(change.projectId, change.baseVersion)
         if (input.decision === 'approve') {
+          // Schedule proposals carry versions for every affected process.
+          // Other workflows (e.g. project restore) depend on the whole snapshot.
+          if (change.kind !== 'master' && change.kind !== 'schedule')
+            await this.baseProject(change.projectId, change.baseVersion)
           if (change.kind === 'actual-release') {
             const process = await this.require(
               'processes',
@@ -3205,8 +3207,15 @@ class PersistentWorkspaceApi implements StubApi {
             if (
               diff.before &&
               (!current || current.version !== diff.before.version)
-            )
+            ) {
+              if (change.kind === 'schedule' && diff.resource === 'processes') {
+                const before = diff.before as Process
+                throw problem(409, 'stale-change-set', {
+                  process: [before.name],
+                })
+              }
               throw problem(409, 'stale-change-set')
+            }
             if (!diff.before && current && !current.deletedAt)
               throw problem(409, 'stale-change-set')
             if (

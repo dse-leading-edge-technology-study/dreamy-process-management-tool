@@ -13,7 +13,10 @@ afterEach(async () => {
   for (const api of clients.splice(0)) await api.dispose()
 })
 
-async function pending(api: ReturnType<typeof createStubApi>) {
+async function pending(
+  api: ReturnType<typeof createStubApi>,
+  processId = 'process-1-3',
+) {
   const project = await api.get('projects', 'project-1')
   const preview = await api.previewChange({
     projectId: project.id,
@@ -21,7 +24,7 @@ async function pending(api: ReturnType<typeof createStubApi>) {
     reason: 'Move',
     edits: [
       {
-        processId: 'process-1-3',
+        processId,
         startDate: '2026-12-01',
         endDate: '2026-12-04',
       },
@@ -37,11 +40,10 @@ describe('governance transitions', () => {
   it('approves only after server revalidation and leaves canonical values unchanged on stale approval', async () => {
     const api = client()
     const proposal = await pending(api)
-    const project = await api.get('projects', proposal.projectId)
     const original = await api.get('processes', 'process-1-3')
-    await api.update('projects', project.id, {
-      version: project.version,
-      name: 'Concurrent edit',
+    await api.update('processes', original.id, {
+      version: original.version,
+      description: 'Concurrent update',
     })
     await expect(
       decideProposal(api, proposal, 'approve', 'Accepted'),
@@ -50,6 +52,22 @@ describe('governance transitions', () => {
       original.startDate,
     )
     expect((await api.get('changes', proposal.id)).status).toBe('pending')
+  })
+  it('approves independent proposals in sequence despite an unrelated change', async () => {
+    const api = client()
+    const first = await pending(api)
+    const second = await pending(api, 'process-1-5')
+    const row = await api.get('processes', 'process-1-4')
+    await api.update('processes', row.id, {
+      version: row.version,
+      description: 'Keep me',
+    })
+    for (const proposal of [first, second]) {
+      expect(
+        (await decideProposal(api, proposal, 'approve', 'Reviewed')).status,
+      ).toBe('approved')
+    }
+    expect((await api.get('processes', row.id)).description).toBe('Keep me')
   })
   it('returns without modifying canonical data and retains the decision reason', async () => {
     const api = client()

@@ -47,6 +47,8 @@ export const ja = {
   inspect: '詳細',
   retry: '再試行',
   error: '処理できませんでした',
+  processConflict:
+    '工程「{{name}}」が変更されたため承認できません。差し戻して再申請を依頼してください。',
   conflict: '対象が更新されています。再取得し、変更案を再作成してください。',
   forbidden: '操作権限がありません。権限を確認してください。',
   unknown: '受付結果を確認してください。確認前に再送しないでください。',
@@ -192,6 +194,8 @@ export const en = {
   inspect: 'Details',
   retry: 'Retry',
   error: 'Unable to complete operation',
+  processConflict:
+    'Cannot approve because “{{name}}” changed. Return the proposal for revision.',
   conflict: 'The target has changed. Reload and recreate the proposal.',
   forbidden:
     'You do not have permission for this operation. Check your access.',

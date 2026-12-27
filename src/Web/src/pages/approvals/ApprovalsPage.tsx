@@ -27,6 +27,7 @@ import { ProposalDetails } from '../../features/governance/ProposalDetails'
 import { useDisplayPreferences } from '../../shared/hooks'
 import { Failure } from '../../features/governance/Failure'
 import { decideProposal } from '../../features/governance/workflow'
+import styles from './decision.module.css'
 import { ReturnedSchedule } from './ReturnedSchedule'
 import { Receipt } from '../../features/governance/Receipt'
 import {
@@ -100,6 +101,11 @@ function Decision({
     onError: () => setConfirmation(null),
     retry: false,
   })
+  const staleProcess =
+    decision.error instanceof ApiError &&
+    decision.error.problem.code === 'stale-change-set'
+      ? decision.error.problem.errors?.process?.[0]
+      : undefined
   const unknown =
     decision.error instanceof ApiError &&
     decision.error.problem.code === 'result-unknown'
@@ -135,6 +141,11 @@ function Decision({
       dirty={Boolean(reason)}
       footer={
         <>
+          {staleProcess && (
+            <span role="alert" className={styles.conflict}>
+              {t('processConflict', { name: staleProcess })}
+            </span>
+          )}
           <Button
             disabled={decision.isPending}
             disabledReason={t('common:disabledReasons.pending')}
@@ -147,10 +158,10 @@ function Decision({
               !proposal.data?.policy?.canReturn ||
               proposal.data?.status !== 'pending' ||
               decision.isPending ||
-              Boolean(decision.error)
+              (Boolean(decision.error) && !staleProcess)
             }
             disabledReason={t(
-              `common:disabledReasons.${decision.isPending ? 'pending' : decision.error ? 'reload' : !proposal.data ? 'loading' : proposal.data.status !== 'pending' ? 'approved' : 'permission'}`,
+              `common:disabledReasons.${decision.isPending ? 'pending' : decision.error && !staleProcess ? 'reload' : !proposal.data ? 'loading' : proposal.data.status !== 'pending' ? 'approved' : 'permission'}`,
             )}
             variant="danger"
             onClick={() => openConfirmation('return')}
@@ -184,8 +195,10 @@ function Decision({
           }}
         />
       )}
-      {decision.error && <Failure error={decision.error} onReload={reload} />}
-      {decision.error && operationId && (
+      {decision.error && !staleProcess && (
+        <Failure error={decision.error} onReload={reload} />
+      )}
+      {decision.error && !staleProcess && operationId && (
         <Receipt
           operationId={operationId}
           onAccepted={() => {
