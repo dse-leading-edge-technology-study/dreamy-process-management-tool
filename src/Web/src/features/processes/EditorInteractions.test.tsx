@@ -165,7 +165,46 @@ describe('metadata-driven process editing', () => {
     },
   )
 
-  it('retains inputs when conflict reload fails and then replaces them only after a successful explicit reload', async () => {
+  it('rebases a locally edited name onto concurrent effort and progress changes', async () => {
+    const record = await api.get('processes', 'process-1-3')
+    const saved = vi.fn()
+    renderProcessTest(
+      api,
+      <ProcessEditor
+        projectId={record.projectId}
+        process={record}
+        onClose={vi.fn()}
+        onSaved={saved}
+      />,
+    )
+    const name = await screen.findByLabelText(/Process name/, {
+      selector: 'input',
+    })
+    fireEvent.change(name, { target: { value: 'My name' } })
+    await api.update('processes', record.id, {
+      version: record.version,
+      effort: 42,
+      progress: 35,
+    })
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    const reload = await screen.findByRole('button', {
+      name: 'Reload current values',
+    })
+    const table = await screen.findByRole('table')
+    expect(within(table).getByText('42')).toBeVisible()
+    expect(within(table).getByText('35')).toBeVisible()
+    await userEvent.click(reload)
+    await waitFor(() => expect(reload).not.toBeInTheDocument())
+    expect(name).toHaveValue('My name')
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(saved).toHaveBeenCalled())
+    expect(await api.get('processes', record.id)).toMatchObject({
+      name: 'My name',
+      progress: 35,
+      effort: 42,
+    })
+  })
+  it('retains conflicting input until the user explicitly accepts the current value', async () => {
     const record = await api.get('processes', 'process-1-3')
     const saved = vi.fn()
     renderProcessTest(
@@ -190,6 +229,10 @@ describe('metadata-driven process editing', () => {
     const reload = await screen.findByRole('button', {
       name: 'Reload current values',
     })
+    await userEvent.click(reload)
+    expect(name).toHaveValue('Unsaved inspection')
+    await screen.findByRole('button', { name: /Value for Process name/ })
+    await choose('Value for Process name', 'Current')
     api.setScenario({ failure: 'network' })
     await userEvent.click(reload)
     expect(name).toHaveValue('Unsaved inspection')

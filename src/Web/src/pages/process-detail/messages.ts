@@ -90,6 +90,11 @@ export const processDetail = {
     conflict: '他の変更があります。入力を確認し、再取得してください。',
     preferenceConflict:
       '個人設定が別の場所で更新されたため、保存できませんでした。もう一度保存してください。',
+    chooseConflicts:
+      '同じ項目が変更されています。採用する値を選び、最新の情報に更新してください。',
+    useValue: '採用する値',
+    chooseField: '{{field}}の採用値',
+    pleaseChoose: '選択してください',
     original: '編集元',
     current: '現在値',
     edited: '編集中の値',
@@ -271,6 +276,11 @@ export const processDetail = {
     conflict: 'This record has changed. Check your inputs and reload.',
     preferenceConflict:
       'Your preferences were changed elsewhere. Please save again.',
+    chooseConflicts:
+      'Some fields were edited by both users. Choose which values to keep, then reload.',
+    useValue: 'Keep',
+    chooseField: 'Value for {{field}}',
+    pleaseChoose: 'Choose a value',
     original: 'Original',
     current: 'Current',
     edited: 'Edited',
