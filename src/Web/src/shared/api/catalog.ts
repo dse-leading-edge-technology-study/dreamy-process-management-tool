@@ -111,6 +111,21 @@ const select = (
   options: string[],
   value = options[0],
 ) => field(id, ja, en, 'select', value, options)
+// The first option is also the safe default for settings saved before
+// the option was introduced. Existing choices are never overwritten.
+function policyChoice(
+  id: string,
+  ja: string,
+  en: string,
+  options: [string, string, string][],
+): FieldDefinition {
+  return {
+    ...field(id, ja, en, 'select', options[0][0]),
+    required: true,
+    includeInSavedSchema: true,
+    options: options.map(([code, ja, en]) => ({ code, names: { ja, en } })),
+  }
+}
 const dates = () => [
   field('validFrom', '有効開始', 'Valid from', 'date'),
   field('validTo', '有効終了', 'Valid to', 'date'),
@@ -386,6 +401,15 @@ export function masterDefinitions(
       field('delegateId', '代理', 'Delegate', 'select'),
       field('delegateFrom', '代理開始日', 'Delegate from', 'date'),
       field('delegateTo', '代理終了日', 'Delegate through', 'date'),
+      policyChoice(
+        'delegateAccess',
+        '代理を指定できる人',
+        'Who can assign a delegate',
+        [
+          ['principal-admin', '本人と管理者', 'Approver and administrators'],
+          ['admin-only', '管理者だけ', 'Administrators only'],
+        ],
+      ),
       bool('allowReturn', '差戻し可', 'Allow return', true),
       bool(
         'actualReleaseApproval',

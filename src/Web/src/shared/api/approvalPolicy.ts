@@ -1,6 +1,6 @@
 import { dateOnly, toDateOnly } from '../lib/dateOnly'
 import { problem } from './errors'
-import type { Change, Master, User } from './types'
+import type { Change, Master, MyApprovalRule, User } from './types'
 
 export const approvalTargets = {
   all: { ja: 'すべて', en: 'All' },
@@ -17,11 +17,62 @@ const principal = (values: Master['values']) =>
 const target = (values: Master['values']) =>
   values.target || values.kind || 'all'
 
+// Only the named principal can use the self-service endpoint. Delegates
+// cannot re-delegate, and administrators edit policy via publication as usual.
+export function ownApprovalRule(
+  row: Master,
+  user: User,
+  people: ReadonlyMap<string, string>,
+): MyApprovalRule | null {
+  const values = row.values
+  if (
+    !user.roles.includes('approver') ||
+    user.roles.includes('guest') ||
+    row.kind !== 'approval' ||
+    row.status !== 'published' ||
+    row.deletedAt ||
+    values.enabled === false ||
+    principal(values) !== user.id
+  )
+    return null
+  const key = String(target(values))
+  if (!Object.hasOwn(approvalTargets, key)) return null
+  const { delegateId, delegateFrom, delegateTo } = values
+  const delegate =
+    typeof delegateId === 'string' &&
+    people.has(delegateId) &&
+    typeof delegateFrom === 'string' &&
+    typeof delegateTo === 'string'
+      ? { userId: delegateId, from: delegateFrom, through: delegateTo }
+      : null
+  return {
+    id: row.id,
+    version: row.version,
+    names: row.names,
+    targetNames: approvalTargets[key as keyof typeof approvalTargets],
+    delegate,
+    locked:
+      values.delegateAccess != null &&
+      values.delegateAccess !== 'principal-admin'
+        ? 'admin-only'
+        : row.draft || row.draftValues
+          ? 'draft'
+          : delegateId && !delegate
+            ? 'unavailable'
+            : null,
+  }
+}
+
 export function validateApproval(
   values: Master['values'],
   people: ReadonlyMap<string, string>,
 ) {
   const id = principal(values)
+  if (
+    values.delegateAccess != null &&
+    !['principal-admin', 'admin-only'].includes(String(values.delegateAccess))
+  )
+    throw problem(422, 'approval-delegate-access')
   const { delegateId, delegateFrom, delegateTo } = values
   if (!Object.hasOwn(approvalTargets, String(target(values))))
     throw problem(422, 'approval-target')

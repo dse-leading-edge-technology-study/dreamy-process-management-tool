@@ -1,6 +1,30 @@
 export const namespace = 'approvals'
 export const ja = {
   title: '承認一覧',
+  myDelegate: '自分の代理設定',
+  delegationRule: '承認方針・対象',
+  noDelegation: '承認者として指名された公開中の承認方針はありません。',
+  delegationAdmin: 'この承認方針の代理を指定できるのは管理者だけです。',
+  delegationDraft: '承認方針の下書きがあるため、現在は代理を変更できません。',
+  delegationUnavailable:
+    '現在の代理を参照できません。管理者に確認してください。',
+  delegationHelp:
+    '代理人は承認権限を持つ場合に限り、日本時間の開始日から終了日まで、あなたに代わって承認できます。代理人を解除するには「代理なし」を選んで保存してください。',
+  delegateName: '代理人',
+  noDelegate: '代理なし',
+  delegateFrom: '代理開始日',
+  delegateTo: '代理終了日',
+  delegationPeriod:
+    '開始日と終了日を入力してください。終了日は開始日以降を指定します。',
+  unchangedDelegate: '代理人か期間を変更してください。',
+  discardDelegation: '入力を取り消す',
+  saveDelegate: '保存',
+  removeDelegate: '代理を解除',
+  removeDelegateHelp:
+    'この方針の代理を解除します。現在の代理を維持するには「入力を取り消す」を選んでください。',
+  delegationFailed: '保存できませんでした。代理人と期間を確認してください。',
+  delegationChanged:
+    '方針か権限が変わりました。入力を取り消して再取得してください。',
   pending: '承認待ち',
   myReturns: '自分の差し戻し履歴',
   myReturnCount: '自分の差し戻し履歴（{{count}}件）',
@@ -147,6 +171,30 @@ export const ja = {
 }
 export const en = {
   title: 'Approvals',
+  myDelegate: 'My delegates',
+  delegationRule: 'Approval policy and scope',
+  noDelegation: 'No published approval policy names you as an approver.',
+  delegationAdmin: 'Only administrators can assign a delegate for this policy.',
+  delegationDraft: 'Delegation is unavailable while the policy has a draft.',
+  delegationUnavailable:
+    'You cannot view the current delegate. Contact an administrator.',
+  delegationHelp:
+    'Delegates need approval permission. The period includes the start and end dates in Japan time. To remove the assignment, select No delegate and save.',
+  delegateName: 'Delegate',
+  noDelegate: 'No delegate',
+  delegateFrom: 'Delegate from',
+  delegateTo: 'Delegate through',
+  delegationPeriod:
+    'Enter both dates. The end date must be on or after the start date.',
+  unchangedDelegate: 'Change the delegate or the dates.',
+  discardDelegation: 'Discard changes',
+  saveDelegate: 'Save',
+  removeDelegate: 'Remove delegate',
+  removeDelegateHelp:
+    'This will remove your delegate for this policy. Select Discard changes to keep the current assignment.',
+  delegationFailed: 'Could not save. Check the delegate and dates.',
+  delegationChanged:
+    'The policy or permissions changed. Discard your changes to reload.',
   pending: 'Pending approval',
   myReturns: 'My returned requests',
   myReturnCount: 'My returned requests ({{count}})',

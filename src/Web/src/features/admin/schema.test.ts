@@ -54,6 +54,29 @@ describe('API-defined typed fields', () => {
 })
 
 describe('saved master schemas', () => {
+  it('adds only new policy controls once while preserving existing field constraints', () => {
+    const choice = {
+      type: 'select' as const,
+      id: 'scope',
+      names: { ja: '範囲', en: 'Scope' },
+      required: true,
+      editable: true,
+      searchable: true,
+      defaultValue: 'local',
+      includeInSavedSchema: true,
+    }
+    const local = {
+      ...choice,
+      id: 'existing',
+      editable: false,
+      includeInSavedSchema: false,
+    }
+    const current = [choice, { ...local, id: 'other' }]
+    const stored = [local]
+    expect(withCurrentLabels(stored, current)).toEqual([local, choice])
+    expect(withCurrentLabels([local, choice], current)).toEqual([local, choice])
+    expect(stored).toHaveLength(1)
+  })
   it('labels built-in fields with the current definition so the company term applies', () => {
     const field = (id: string, ja: string, en: string) => ({
       id,

@@ -28,6 +28,7 @@ import { useDisplayPreferences } from '../../shared/hooks'
 import { Failure } from '../../features/governance/Failure'
 import { decideProposal } from '../../features/governance/workflow'
 import { ReturnedSchedule } from './ReturnedSchedule'
+import { MyDelegation } from './MyDelegation'
 import { Receipt } from '../../features/governance/Receipt'
 import {
   proposalTitle,
@@ -293,6 +294,12 @@ export default function ApprovalsPage() {
     <>
       <ListPageHeader
         title={t('title')}
+        actions={
+          session.data?.user?.roles.includes('approver') &&
+          !session.data.user.roles.includes('guest') ? (
+            <MyDelegation />
+          ) : null
+        }
         onRefresh={() => {
           void invalidateFresh(cache, { queryKey: ['workspace', 'changes'] })
         }}

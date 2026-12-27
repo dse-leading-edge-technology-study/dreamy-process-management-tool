@@ -176,3 +176,118 @@ it('keeps the principal eligible and scopes named assignments to the configured 
   expect(access('schedule', actor).policy.canApprove).toBe(false)
   expect(access('generation', actor).policy.canApprove).toBe(true)
 })
+
+it('allows a named non-admin to assign and clear only their own delegation with revision checks', async () => {
+  await publish(
+    await assign({ target: 'schedule', approverId: actor, allowReturn: false }),
+  )
+  api.setScenario({
+    roles: ['employee', 'approver'],
+    basicRoles: ['contributor'],
+  })
+  const { rules, candidates } = await api.getMyApprovalDelegations()
+  expect(rules).toHaveLength(1)
+  expect(candidates.map((item) => item.id)).toContain(other)
+  expect(candidates.map((item) => item.id)).not.toContain(actor)
+  const rule = rules[0]
+  expect(rule).toMatchObject({
+    delegate: null,
+    locked: null,
+    targetNames: { ja: '日程変更' },
+  })
+  const delegate = { userId: other, from: '2026-11-01', through: '2026-11-03' }
+  const input = {
+    policyId: rule.id,
+    version: rule.version,
+    delegate,
+    approverId: other,
+    allowReturn: true,
+    target: 'all',
+  }
+  const saved = await api.setMyApprovalDelegate(input)
+  expect((await api.getMyApprovalDelegations()).rules[0]).toMatchObject({
+    version: saved.version,
+    delegate,
+  })
+  expect((await api.get('masters', rule.id)).values).toMatchObject({
+    target: 'schedule',
+    approverId: actor,
+    allowReturn: false,
+    delegateId: other,
+  })
+  await expect(api.setMyApprovalDelegate(input)).rejects.toMatchObject({
+    problem: { status: 412 },
+  })
+  await api.setMyApprovalDelegate({
+    policyId: rule.id,
+    version: saved.version,
+    delegate: null,
+  })
+  expect((await api.getMyApprovalDelegations()).rules[0].delegate).toBeNull()
+})
+it('denies assigned delegates, other principals and guests the right to reassign a rule', async () => {
+  await publish(await assign(values))
+  now('2026-11-02T10:00:00Z')
+  const row = await api.get('masters', 'master-approval')
+  const input = { policyId: row.id, version: row.version, delegate: null }
+  expect((await api.getMyApprovalDelegations()).rules).toEqual([])
+  await expect(api.setMyApprovalDelegate(input)).rejects.toMatchObject({
+    problem: { status: 403 },
+  })
+  api.setScenario({ roles: ['approver', 'guest'] })
+  await expect(api.getMyApprovalDelegations()).rejects.toMatchObject({
+    problem: { status: 403 },
+  })
+  await expect(api.setMyApprovalDelegate(input)).rejects.toMatchObject({
+    problem: { status: 403 },
+  })
+})
+it('denies self service under administrator-only rules and while an administrator is editing', async () => {
+  await publish(
+    await assign({
+      target: 'schedule',
+      approverId: actor,
+      delegateAccess: 'admin-only',
+    }),
+  )
+  const read = async () => (await api.getMyApprovalDelegations()).rules[0]
+  const locked = await read()
+  expect(locked.locked).toBe('admin-only')
+  await expect(
+    api.setMyApprovalDelegate({
+      policyId: locked.id,
+      version: locked.version,
+      delegate: null,
+    }),
+  ).rejects.toMatchObject({ problem: { status: 403 } })
+  await publish(await assign({ delegateAccess: 'principal-admin' }))
+  await assign({ allowReturn: false })
+  const draft = await read()
+  expect(draft.locked).toBe('draft')
+  await expect(
+    api.setMyApprovalDelegate({
+      policyId: draft.id,
+      version: draft.version,
+      delegate: null,
+    }),
+  ).rejects.toMatchObject({ problem: { status: 403 } })
+})
+it('rejects missing, unknown, same-user and out-of-order self-service delegates', async () => {
+  await publish(await assign({ target: 'schedule', approverId: actor }))
+  const [rule] = (await api.getMyApprovalDelegations()).rules
+  for (const delegate of [
+    { userId: actor, from: '2026-12-10', through: '2026-12-12' },
+    { userId: '', from: '', through: '' },
+    { userId: 'not-a-person', from: '2026-12-10', through: '2026-12-12' },
+    { userId: other, from: '2026-12-10', through: '2026-12-09' },
+  ]) {
+    await expect(
+      api.setMyApprovalDelegate({
+        policyId: rule.id,
+        version: rule.version,
+        delegate,
+      }),
+    ).rejects.toMatchObject({ problem: { status: 422 } })
+  }
+  expect((await api.getMyApprovalDelegations()).rules[0]).toEqual(rule)
+})

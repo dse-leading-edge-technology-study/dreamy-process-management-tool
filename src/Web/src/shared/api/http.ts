@@ -19,6 +19,7 @@ import type {
   IntegrationDefinition,
   MasterDefinition,
   MasterTrial,
+  MyApprovalDelegations,
   OperationReceipt,
   ProcessMetadata,
   ProjectSummary,
@@ -408,6 +409,21 @@ export function createHttpApi(options: HttpOptions = {}): WorkspaceApi {
         `/admin/masters/${id(entityId)}/trials`,
         'POST',
         { values },
+        undefined,
+        version,
+      ),
+    getMyApprovalDelegations: (signal) =>
+      request<MyApprovalDelegations>(
+        '/me/approval-delegations',
+        'GET',
+        undefined,
+        signal,
+      ),
+    setMyApprovalDelegate: ({ policyId, version, delegate }) =>
+      request<{ id: string; version: number }>(
+        `/me/approval-delegations/${id(policyId)}`,
+        'PUT',
+        { delegate },
         undefined,
         version,
       ),

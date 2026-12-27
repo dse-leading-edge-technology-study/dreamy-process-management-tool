@@ -64,7 +64,11 @@ import { wbsNumberChanges } from './wbsNumbering'
 import { isResourceKind, machine } from './resourceLevels'
 import { readHierarchy, saveHierarchy } from './resourceSettings'
 import { defaultPreferences, syntheticUser } from './seed'
-import { approvalAccess, validateApproval } from './approvalPolicy'
+import {
+  approvalAccess,
+  ownApprovalRule,
+  validateApproval,
+} from './approvalPolicy'
 import { defaultTerminology, terminologyLimit } from '../i18n/terminology'
 import { basicRoleDefinitions, masterDefinitions } from './catalog'
 import {
@@ -936,6 +940,58 @@ class PersistentWorkspaceApi implements StubApi {
         )
         .map((row) => [row.id, row.name] as const),
     ])
+  }
+  async getMyApprovalDelegations(signal?: AbortSignal) {
+    await this.gate(signal)
+    const user = this.user()
+    if (user.roles.includes('guest') || !user.roles.includes('approver'))
+      throw problem(403, 'approver-required')
+    const people = this.approvalPeople()
+    const rules = this.approvalRules.flatMap((row) => {
+      const own = ownApprovalRule(row, user, people)
+      return own ? [own] : []
+    })
+    const candidates = rules.some((rule) => !rule.locked)
+      ? Array.from(people).flatMap(([id, name]) => {
+          if (id === user.id) return []
+          const names = this.runtimeResources.get(id)?.names
+          return [
+            { id, names: { ja: names?.ja || name, en: names?.en || name } },
+          ]
+        })
+      : []
+    return { rules, candidates }
+  }
+  async setMyApprovalDelegate(
+    input: Parameters<WorkspaceApi['setMyApprovalDelegate']>[0],
+  ) {
+    await this.gate(undefined, true)
+    return this.write(async () => {
+      await this.refreshAccess()
+      const row = this.approvalRules.find((row) => row.id === input.policyId)
+      const people = this.approvalPeople()
+      const rule = row && ownApprovalRule(row, this.user(), people)
+      if (!row || !rule || rule.locked)
+        throw problem(403, 'approval-delegation-forbidden')
+      requireVersion(row, input.version)
+      const { delegate } = input
+      if (
+        delegate !== null &&
+        (!delegate?.userId || !delegate.from || !delegate.through)
+      )
+        throw problem(422, 'approval-delegate')
+      // Never accept an approver, target, permission or other master field here.
+      const values = {
+        ...row.values,
+        delegateId: delegate?.userId ?? null,
+        delegateFrom: delegate?.from ?? null,
+        delegateTo: delegate?.through ?? null,
+      }
+      validateApproval(values, people)
+      const updated = touch({ ...row, values })
+      await this.db.put('masters', updated)
+      return { id: updated.id, version: updated.version }
+    })
   }
   private approvalFor(change: Change) {
     return approvalAccess(
@@ -5443,6 +5499,13 @@ class PersistentWorkspaceApi implements StubApi {
         )
       }
       for (const definition of master.draft?.schema ?? master.schema ?? []) {
+        // An older policy may not have a value for a newly added control.
+        // Fill omitted settings only. Explicit empty values still fail validation.
+        if (
+          definition.includeInSavedSchema &&
+          candidate[definition.id] === undefined
+        )
+          candidate[definition.id] = definition.defaultValue
         const value = candidate[definition.id]
         if (
           definition.required &&
