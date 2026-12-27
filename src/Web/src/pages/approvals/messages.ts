@@ -108,6 +108,9 @@ export const ja = {
   requestedAt: '申請日時',
   unavailable: '未確認',
   unnamed: '名称未確認',
+  yes: 'はい',
+  no: 'いいえ',
+  sources: { generated: '工程生成', imported: '取込', manual: '手入力' },
   statusValues: {
     draft: '下書き',
     published: '利用可能',
@@ -293,6 +296,13 @@ export const en = {
   requestedAt: 'Requested at',
   unavailable: 'Unavailable',
   unnamed: 'Name unavailable',
+  yes: 'Yes',
+  no: 'No',
+  sources: {
+    generated: 'Generation',
+    imported: 'Import',
+    manual: 'Manual entry',
+  },
   statusValues: {
     draft: 'Draft',
     published: 'Published',

@@ -139,3 +139,59 @@ it.each([
     }
   },
 )
+
+it.each([
+  ['ja', '標準工程', '標準カレンダー', 'いいえ'],
+  ['en', 'Standard process template', 'Standard calendar', 'No'],
+] as const)(
+  'presents names and booleans in generated comparisons in %s',
+  async (language, template, calendar, no) => {
+    await api.savePreferences({
+      ...(await api.getPreferences()),
+      locale: language,
+    })
+    await i18n.changeLanguage(language)
+    const project = await api.get('projects', 'project-1')
+    const preview = await api.trialGeneration({
+      projectId: project.id,
+      baseVersion: project.version,
+      templateId: 'template-standard',
+      startDate: '2027-01-11',
+      policy: 'preserve-manual',
+      conditions: { quantity: 1 },
+    })
+    const original = structuredClone(preview)
+    show(preview)
+    const table = screen.getByRole('table')
+    expect(table).not.toHaveTextContent(
+      /generationKey|template-standard|calendar-standard|user-local|\[|true|false/,
+    )
+    for (const name of [
+      template,
+      calendar,
+      'Workspace User',
+      project.names[language],
+      no,
+    ])
+      expect(
+        (await within(table).findAllByRole('cell', { name })).length,
+      ).toBeGreaterThanOrEqual(3)
+    expect(table).not.toHaveTextContent(
+      /生成元|Generation key|template-standard|calendar-standard|user-local|\[|true|false/,
+    )
+    expect(preview).toEqual(original)
+  },
+)
+it('resolves resource calendars and shows a safe fallback for unknown references', async () => {
+  const proposal = await resourceProposal({ capacity: 2 })
+  const resource = proposal.diffs.find((row) => row.resource === 'resources')!
+  resource.before = {
+    ...resource.before!,
+    calendarId: 'inaccessible-calendar',
+  } as typeof resource.before
+  show(proposal)
+  const table = screen.getByRole('table')
+  expect(await within(table).findByText('標準カレンダー')).toBeVisible()
+  expect(table).toHaveTextContent('名称未確認')
+  expect(table).not.toHaveTextContent(/calendar-standard|inaccessible-calendar/)
+})

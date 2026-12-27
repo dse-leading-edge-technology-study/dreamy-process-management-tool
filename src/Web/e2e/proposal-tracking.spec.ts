@@ -45,6 +45,31 @@ test('generation links to its approval after reload and clears the notice when a
     page.getByRole('button', { name: 'GEN-1', exact: true }),
   ).toHaveCount(0)
   await notice.click()
+  const approval = page.getByRole('dialog', { name: '工程の追加' })
+  const table = approval.getByRole('table').first()
+  for (const name of [
+    '標準工程',
+    '標準カレンダー',
+    'Workspace User',
+    'いいえ',
+  ]) {
+    await expect(
+      table.getByRole('cell', { name, exact: true }).first(),
+    ).toBeVisible()
+  }
+  await expect(table).not.toContainText(
+    /template-standard|calendar-standard|user-local|true|false|生成元/,
+  )
+  await table
+    .getByRole('cell', { name: 'Workspace User', exact: true })
+    .first()
+    .scrollIntoViewIfNeeded()
+  await page.screenshot({
+    path:
+      '../../screenshots/' +
+      new Date().toISOString().slice(0, 10) +
+      '/approval-values.png',
+  })
   await decide(
     page,
     page.getByRole('dialog', { name: '工程の追加' }),
