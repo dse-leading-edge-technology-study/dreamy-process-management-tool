@@ -512,3 +512,68 @@ it('compares arbitrary selected snapshots with null versus zero and exports a re
   expect(job.contentEncoding).toBe('base64')
   expect((await api.get('versions', left.id)).snapshot).toEqual(left.snapshot)
 }, 30000)
+
+it.each(['ja', 'en'] as const)(
+  'exposes the editor, target, field and reason only on request in %s',
+  async (locale) => {
+    await i18n.changeLanguage(locale)
+    const process = await api.get('processes', 'process-1-3')
+    await api.update('processes', process.id, {
+      version: process.version,
+      description: 'Revised',
+      reason: 'Customer review',
+    })
+    const edited = (
+      await api.list('versions', {
+        projectId: 'project-1',
+        sort: 'number',
+        direction: 'desc',
+      })
+    ).items[0]
+    render(
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <ApiProvider api={api}>
+          <MemoryRouter
+            initialEntries={['/projects/project-1/versions?left=' + edited.id]}
+          >
+            <Routes>
+              <Route path="/projects/:id/versions" element={<VersionsPage />} />
+            </Routes>
+          </MemoryRouter>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    const user = userEvent.setup()
+    const toggle = await screen.findByRole('checkbox', {
+      name: locale === 'ja' ? '自動の記録も表示' : 'Show automatic records',
+    })
+    expect(screen.queryByRole('button', { name: '2' })).not.toBeInTheDocument()
+    await user.click(toggle)
+    const record = await screen.findByRole('button', { name: '2' })
+    expect(record.closest('tr')).toHaveTextContent('Workspace User')
+    expect(record.closest('tr')).toHaveTextContent(process.name)
+    expect(record.closest('tr')).toHaveTextContent(
+      locale === 'ja' ? '説明' : 'Description',
+    )
+    await user.click(record)
+    const dialog = await screen.findByRole('dialog')
+    expect(await within(dialog).findByText('Customer review')).toBeVisible()
+    expect(within(dialog).getByText('Workspace User')).toBeVisible()
+    await user.keyboard('{Escape}')
+    await user.click(screen.getByRole('checkbox'))
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('button', { name: '2' }),
+      ).not.toBeInTheDocument(),
+    )
+    expect(
+      screen.getByRole('button', {
+        name: locale === 'ja' ? /比較元の版/ : /Compare from/,
+      }),
+    ).toHaveTextContent('2')
+  },
+)

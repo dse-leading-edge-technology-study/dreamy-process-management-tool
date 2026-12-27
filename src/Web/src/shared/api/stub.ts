@@ -134,6 +134,40 @@ function field(entity: object, key: string): unknown {
       .attributes?.[key.slice(11)]
   return (entity as unknown as Record<string, unknown>)[key]
 }
+function editedFields(previous: Entity, current: Entity) {
+  const excluded = new Set([
+    'id',
+    'version',
+    'updatedAt',
+    'deletedAt',
+    'permissions',
+    'aggregated',
+    'progressUnset',
+    'manualProgress',
+    'plannedApportionedEffort',
+    'keyPlans',
+    'defaultBarColor',
+    'remainingEffort',
+    'progressDisplay',
+  ])
+  const fields: string[] = []
+  for (const key of new Set([
+    ...Object.keys(previous),
+    ...Object.keys(current),
+  ])) {
+    if (excluded.has(key)) continue
+    const before = field(previous, key)
+    const after = field(current, key)
+    if (stableJson(before) === stableJson(after)) continue
+    if (key === 'attributes' || key === 'names') {
+      const left = (before ?? {}) as Record<string, unknown>
+      const right = (after ?? {}) as Record<string, unknown>
+      for (const sub of new Set([...Object.keys(left), ...Object.keys(right)]))
+        if (left[sub] !== right[sub]) fields.push(key + '.' + sub)
+    } else fields.push(key)
+  }
+  return fields
+}
 function dateValid(value: unknown): value is string {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value))
     return false
@@ -1042,8 +1076,8 @@ class PersistentWorkspaceApi implements StubApi {
     if (resource === 'jobs') await this.advanceJobs()
     let items = this.scenario.empty
       ? []
-      : (await this.db.all(resource)).filter((entity) =>
-          this.visible(resource, entity),
+      : (await this.db.all(resource, filters.keyVersionsOnly)).filter(
+          (entity) => this.visible(resource, entity),
         )
     if (resource === 'masters')
       items = (items as Master[]).map((master) =>
@@ -1357,9 +1391,11 @@ class PersistentWorkspaceApi implements StubApi {
           (await this.db.all('processes')).filter(
             (row) => !row.deletedAt && this.visible('processes', row),
           ),
-        (await this.db.all('versions')).filter(
-          (row) => !row.deletedAt && this.visible('versions', row),
-        ),
+        (entity as Process).relationships?.some((link) => link.targetVersionId)
+          ? (await this.db.all('versions')).filter(
+              (row) => !row.deletedAt && this.visible('versions', row),
+            )
+          : [],
         (await this.db.all('resources')).filter(
           (row) => !row.deletedAt && this.visible('resources', row),
         ),
@@ -1626,6 +1662,7 @@ class PersistentWorkspaceApi implements StubApi {
     projectId: string,
     changeId: string | null = null,
     approvedBy: string | null = null,
+    edit?: Version['edit'],
   ) {
     const decision = changeId
       ? await this.db.read('changes', changeId)
@@ -1638,34 +1675,81 @@ class PersistentWorkspaceApi implements StubApi {
       (row) => row.projectId === projectId && !row.deletedAt,
     )
     await this.db.put('projects', project)
-    const versions = (await this.db.all('versions')).filter(
-      (row) => row.projectId === projectId,
+    const policy = edit
+      ? (await this.db.all('masters')).find(
+          (master) =>
+            master.kind === 'version-policy' &&
+            master.status === 'published' &&
+            !master.deletedAt,
+        )?.values
+      : undefined
+    await this.db.appendVersion(
+      {
+        ...entityBase(),
+        description: '',
+        projectId,
+        ...(edit && {
+          edit: { ...edit, published: policy?.publishEdits === true },
+        }),
+        baseline: false,
+        tags: [],
+        changeId,
+        approvedBy,
+        approvedByName:
+          decision?.decidedByName ??
+          (approvedBy === this.user().id ? this.user().name : undefined),
+        approvedAt:
+          decision?.status === 'approved' ? (decision.decidedAt ?? null) : null,
+        snapshot: { project, processes, wbs },
+      },
+      policy ?? {},
     )
-    const number = Math.max(0, ...versions.map((v) => v.number)) + 1
-    await this.db.put('versions', {
-      ...entityBase(),
-      name: `Version ${number}`,
-      names: { ja: `版 ${number}`, en: `Version ${number}` },
-      description: '',
-      projectId,
-      number,
-      baseline: false,
-      tags: [],
-      changeId,
-      approvedBy,
-      approvedByName:
-        decision?.decidedByName ??
-        (approvedBy === this.user().id ? this.user().name : undefined),
-      approvedAt:
-        decision?.status === 'approved' ? (decision.decidedAt ?? null) : null,
-      snapshot: { project, processes, wbs },
-    })
   }
-  private async record(resource: ResourceName, entity: Entity) {
+  private async record(
+    resource: ResourceName,
+    entity: Entity,
+    previous?: Entity,
+    reason = '',
+  ) {
     const projectId =
       resource === 'projects' ? entity.id : field(entity, 'projectId')
     if (projectId) {
-      await this.snapshot(String(projectId))
+      const action = !previous
+        ? 'create'
+        : entity.deletedAt
+          ? 'delete'
+          : previous.deletedAt
+            ? 'restore'
+            : 'update'
+      const code = field(entity, 'code')
+      const edit: Version['edit'] =
+        resource === 'projects' && !previous
+          ? undefined
+          : {
+              actorId: this.user().id,
+              actorName: this.user().name,
+              occurredAt: entity.updatedAt,
+              resource,
+              entityId: entity.id,
+              name: String(field(entity, 'name') ?? ''),
+              code: typeof code === 'string' ? code : undefined,
+              action,
+              reason,
+              ...(previous &&
+                action === 'update' &&
+                field(previous, 'description') !==
+                  field(entity, 'description') && {
+                  descriptionChange: {
+                    before: String(field(previous, 'description') ?? ''),
+                    after: String(field(entity, 'description') ?? ''),
+                  },
+                }),
+              fields:
+                previous && action === 'update'
+                  ? editedFields(previous, entity)
+                  : [],
+            }
+      await this.snapshot(String(projectId), null, null, edit)
       await this.db.put('activities', {
         ...entityBase(),
         userId: this.user().id,
@@ -2253,7 +2337,8 @@ class PersistentWorkspaceApi implements StubApi {
         'name' in input &&
         !('names' in input) &&
         'names' in entity &&
-        typeof input.name === 'string'
+        typeof input.name === 'string' &&
+        input.name !== field(previous, 'name')
       )
         entity.names = { ja: input.name, en: input.name }
       if (resource === 'masters' && field(previous, 'status') === 'published') {
@@ -2371,7 +2456,7 @@ class PersistentWorkspaceApi implements StubApi {
         await this.reconcileWbs((entity as ResourceMap['wbs']).projectId)
       }
       if (!['versions', 'activities', 'alerts'].includes(resource))
-        await this.record(resource, entity)
+        await this.record(resource, entity, previous, input.reason)
       return resource === 'processes'
         ? (this.presentProcess(id) as Promise<ResourceMap[K]>)
         : resource === 'projects' || resource === 'wbs'
@@ -2607,10 +2692,10 @@ class PersistentWorkspaceApi implements StubApi {
       }
       if (resource === 'wbs') {
         await this.reconcileWbs((entity as ResourceMap['wbs']).projectId)
-        await this.record(resource, entity)
+        await this.record(resource, entity, previous)
         return this.require(resource, id, true)
       }
-      if (resource !== 'projects') await this.record(resource, entity)
+      if (resource !== 'projects') await this.record(resource, entity, previous)
       return entity
     })
   }
