@@ -79,6 +79,7 @@ import {
   summarizeLeafEffort,
   type ProcessRollup,
 } from './planning'
+import { checkImportColumns, importedProcess } from './processImport'
 import { expandTemplate } from './template'
 import {
   attributeValueIssue,
@@ -3958,7 +3959,7 @@ class PersistentWorkspaceApi implements StubApi {
           'dependencies',
           'attributes',
         ]) {
-          if (values[key] === undefined) continue
+          if (values[key] == null) continue
           try {
             if (typeof values[key] !== 'string') throw new Error()
             const parsed: unknown = JSON.parse(values[key] as string)
@@ -3984,6 +3985,67 @@ class PersistentWorkspaceApi implements StubApi {
       }
     })
   }
+  private async checkWorkbook(rows: JobRow[], project: Project) {
+    const live = (await this.db.all('processes')).filter(
+      (row) => !row.deletedAt && row.projectId === project.id,
+    )
+    checkImportColumns(rows, project, live)
+    const rollup = await this.processRollup(live)
+    const available = new Set(live.map((process) => process.id))
+    for (const row of rows)
+      if (
+        row.status === 'valid' &&
+        row.values.action === 'delete' &&
+        row.before
+      )
+        available.delete(row.before.id)
+    const calendars = new Set(
+      (await this.db.all('masters'))
+        .filter(
+          (m) =>
+            m.kind === 'calendar' && !m.deletedAt && m.status === 'published',
+        )
+        .map((m) => m.id),
+    )
+    for (const row of rows) {
+      if (row.status !== 'valid' || row.values.action === 'delete') continue
+      if (
+        row.values.calendarId != null &&
+        !calendars.has(String(row.values.calendarId))
+      )
+        row.errors.calendarId = ['not-found']
+      const derived = row.before && rollup.get(row.before.id)
+      if (derived) {
+        if (
+          row.values.status !== undefined &&
+          row.values.status !== derived.status
+        )
+          row.errors.status = ['read-only']
+        if (
+          !derived.manual &&
+          row.values.progress !== undefined &&
+          row.values.progress !== derived.progress
+        )
+          row.errors.progress = ['read-only']
+      }
+      for (const key of ['parentId', 'dependencies'] as const) {
+        const references =
+          key === 'dependencies'
+            ? row.values.dependencies
+              ? (JSON.parse(String(row.values.dependencies)) as string[])
+              : []
+            : row.values.parentId
+              ? [String(row.values.parentId)]
+              : []
+        if (
+          references.some((id) => !available.has(id) || id === row.before?.id)
+        )
+          row.errors[key] = ['invalid-reference']
+      }
+      if (Object.keys(row.errors).length) row.status = 'failed'
+    }
+    return live
+  }
   async createImport(input: ImportInput) {
     await this.gate(undefined, true)
     this.writable('processes')
@@ -3994,6 +4056,7 @@ class PersistentWorkspaceApi implements StubApi {
         async () => {
           const project = await this.require('projects', input.projectId)
           const rows = this.importRows(input.rows)
+          await this.checkWorkbook(rows, project)
           const job: Job = {
             ...entityBase(),
             projectId: project.id,
@@ -4032,35 +4095,16 @@ class PersistentWorkspaceApi implements StubApi {
         throw problem(409, 'invalid-transition')
       const project = await this.require('projects', job.projectId)
       const rows = structuredClone(job.rows)
+      const live = await this.checkWorkbook(rows, project)
+      const derivedFields = await this.processRollup(live)
+      let nextOrder = live.length
       const inherited = await this.inheritedAttributes(project)
       let applied = false
       const approvalDiffs: ChangeDiff[] = [],
         pendingRows: JobRow[] = []
       for (const row of rows) {
         if (row.status !== 'valid') continue
-        const existing = (await this.db.all('processes')).find(
-          (p) =>
-            p.projectId === project.id &&
-            (p.code === row.values.code || p.id === row.values.id) &&
-            !p.deletedAt,
-        )
-        if (
-          existing &&
-          (row.values.version === undefined ||
-            row.values.version !== existing.version)
-        ) {
-          row.status = 'failed'
-          row.errors = { version: ['version-conflict'] }
-          continue
-        }
-        if (
-          existing &&
-          (existing.fixed || existing.actualStartDate || existing.actualEndDate)
-        ) {
-          row.status = 'failed'
-          row.errors = { startDate: ['protected-process'] }
-          continue
-        }
+        const existing = row.before
         if (row.values.action === 'delete') {
           if (!existing) {
             row.status = 'failed'
@@ -4080,99 +4124,72 @@ class PersistentWorkspaceApi implements StubApi {
           pendingRows.push(row)
           continue
         }
-        const name = String(row.values.name)
-        const parseArray = (
-          value: AttributeValue | undefined,
-          fallback: string[],
-        ): string[] => {
-          if (value === undefined) return fallback
-          if (typeof value !== 'string') throw problem(422, 'invalid-array')
-          let parsed: unknown
-          try {
-            parsed = JSON.parse(value)
-          } catch {
-            throw problem(422, 'invalid-array')
-          }
-          if (
-            !Array.isArray(parsed) ||
-            !parsed.every((item) => typeof item === 'string')
-          )
-            throw problem(422, 'invalid-array')
-          return parsed
+        const process = importedProcess(
+          existing
+            ? touch(existing)
+            : {
+                ...entityBase(),
+                projectId: project.id,
+                name: '',
+                names: { ja: '', en: '' },
+                code: '',
+                description: '',
+                parentId: null,
+                wbsId: null,
+                order: nextOrder++,
+                status: 'not-started',
+                startDate: '',
+                endDate: '',
+                actualStartDate: null,
+                actualEndDate: null,
+                fixed: false,
+                progress: 0,
+                effort: null,
+                unit: 'h',
+                resourceIds: [],
+                assigneeIds: [],
+                dependencies: [],
+                milestone: false,
+                calendarId: project.calendarId,
+                attributes: { ...inherited },
+                source: 'imported',
+                generationKey: null,
+              },
+          row.values,
+        )
+        const derived = existing && derivedFields.get(existing.id)
+        if (existing && derived) {
+          process.status = existing.status
+          if (!derived.manual) process.progress = existing.progress
         }
-        const process: Process = existing
-          ? touch({
-              ...existing,
-              name,
-              effort:
-                row.values.effort === undefined
-                  ? existing.effort
-                  : (row.values.effort as number | null),
-              startDate: String(row.values.startDate),
-              endDate: String(row.values.endDate),
-              description:
-                typeof row.values.description === 'string'
-                  ? row.values.description
-                  : existing.description,
-              assigneeIds: parseArray(
-                row.values.assigneeIds,
-                existing.assigneeIds,
-              ),
-              resourceIds: parseArray(
-                row.values.resourceIds,
-                existing.resourceIds,
-              ),
-            })
-          : {
-              ...entityBase(),
-              name,
-              names: { ja: name, en: name },
-              description: '',
-              projectId: project.id,
-              code: String(row.values.code),
-              parentId: null,
-              wbsId: null,
-              order: (await this.db.all('processes')).length,
-              status: 'not-started',
-              startDate: String(row.values.startDate),
-              endDate: String(row.values.endDate),
-              actualStartDate: null,
-              actualEndDate: null,
-              fixed: false,
-              progress: 0,
-              effort:
-                row.values.effort === undefined
-                  ? null
-                  : (row.values.effort as number | null),
-              unit: 'h',
-              resourceIds: parseArray(row.values.resourceIds, []),
-              assigneeIds: parseArray(row.values.assigneeIds, []),
-              dependencies: [],
-              milestone: false,
-              calendarId: project.calendarId,
-              attributes: { ...inherited },
-              source: 'imported',
-              generationKey: null,
-            }
-        if (typeof row.values.attributes === 'string')
-          process.attributes = {
-            ...(JSON.parse(row.values.attributes) as Record<
-              string,
-              AttributeValue
-            >),
-          }
         if (!existing)
           process.attributes = withInheritedAttributes(
             inherited,
             process.attributes,
           )
+        try {
+          await this.validate('processes', process, live)
+          const index = live.findIndex((row) => row.id === process.id)
+          if (index === -1) live.push(process)
+          else live[index] = process
+        } catch (error) {
+          row.status = 'failed'
+          row.errors = (error as ApiError).problem.errors ?? {
+            row: [(error as ApiError).problem.code],
+          }
+          continue
+        }
         row.action = existing ? 'update' : 'create'
         row.before = existing ?? null
         row.after = process
         if (
           existing &&
           (existing.startDate !== process.startDate ||
-            existing.endDate !== process.endDate)
+            existing.endDate !== process.endDate ||
+            existing.fixed !== process.fixed ||
+            existing.calendarId !== process.calendarId ||
+            stableJson(existing.dependencies) !==
+              stableJson(process.dependencies))
         ) {
           approvalDiffs.push({
             resource: 'processes',
@@ -4184,16 +4201,14 @@ class PersistentWorkspaceApi implements StubApi {
           pendingRows.push(row)
           continue
         }
-        try {
-          await this.validate('processes', process)
-        } catch (error) {
-          row.status = 'failed'
-          row.errors = (error as ApiError).problem.errors ?? {
-            row: [(error as ApiError).problem.code],
-          }
-          continue
-        }
         await this.db.put('processes', process)
+        await this.linkProcess(existing ?? null, process)
+        await this.recordProcessHistory(
+          existing ?? null,
+          process,
+          existing ? 'update' : 'create',
+          job.name,
+        )
         row.status = 'applied'
         row.errors = {}
         applied = true
@@ -4300,7 +4315,13 @@ class PersistentWorkspaceApi implements StubApi {
           if (
             job.status !== 'failed' &&
             job.status !== 'unknown' &&
-            job.status !== 'held'
+            job.status !== 'held' &&
+            !(
+              job.kind === 'import' &&
+              job.status === 'pending' &&
+              job.rows.some((row) => row.status === 'failed') &&
+              !job.rows.some((row) => row.status === 'pending')
+            )
           )
             throw problem(409, 'invalid-transition')
           if (job.kind === 'export') {
@@ -4389,6 +4410,11 @@ class PersistentWorkspaceApi implements StubApi {
             row.errors = validated.errors
             row.status = validated.status
           })
+          if (job.kind === 'import' && job.projectId)
+            await this.checkWorkbook(
+              rows,
+              await this.require('projects', job.projectId),
+            )
           const retry = touch({
             ...job,
             rows,
@@ -5279,7 +5305,11 @@ class PersistentWorkspaceApi implements StubApi {
         const copy: Process = {
           ...row,
           ...entityBase(ids.get(row.id)),
-          name: row.id === original.id ? input.name : row.name,
+          name: row.id === original.id ? input.name.trim() : row.name,
+          names:
+            row.id === original.id && input.name.trim() !== row.name
+              ? { ja: input.name.trim(), en: input.name.trim() }
+              : row.names,
           projectId: target.id,
           calendarId: target.calendarId,
           wbsId: target.id === original.projectId ? row.wbsId : null,
