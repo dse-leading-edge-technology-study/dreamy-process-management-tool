@@ -148,6 +148,9 @@ test('unavailable actions explain prerequisites and selected projects open the a
 test('a schedule proposal changes canonical dates only after approval and survives reload', async ({
   page,
 }, info) => {
+  // Submitting, approving and restoring span ten page loads and twelve
+  // screenshots. Allow time for the full flow without changing assertions.
+  test.slow()
   const shot = capture(page, info)
   await page.goto('/projects/project-1/processes')
   const row = deliveryRow(page)
