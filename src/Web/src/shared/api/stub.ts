@@ -60,7 +60,8 @@ import {
   publishedProcessTypes,
   validIconSettings,
 } from './processIcons'
-import { movedAllocations, scheduleCalendar } from './schedule'
+import { movedAllocations } from './allocationDates'
+import { scheduleCalendar } from './schedule'
 import { wbsNumberChanges } from './wbsNumbering'
 import { isResourceKind, machine } from './resourceLevels'
 import { readHierarchy, saveHierarchy } from './resourceSettings'

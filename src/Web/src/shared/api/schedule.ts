@@ -1,4 +1,4 @@
-import { addDays, daysBetween, toUTCDate } from '../lib/dateOnly'
+import { addDays, toUTCDate } from '../lib/dateOnly'
 import { problem } from './errors'
 import type { Master, Process } from './types'
 
@@ -47,24 +47,4 @@ export function scheduleCalendar(
     return { startDate, endDate: move(startDate, duration(period) - 1) }
   }
   return { adjust, move, relocate }
-}
-
-// Apply the displacement only once, after all dependency and parent changes.
-// A bound that covered the whole task should still cover its new last day.
-export function movedAllocations(before: Process, after: Period) {
-  const offset = daysBetween(before.startDate, after.startDate)
-  return before.resourceAllocations?.map((allocation) => {
-    const { effectiveStartDate: start, effectiveEndDate: end } = allocation
-    const shiftedStart = start && addDays(start, offset)
-    const shiftedEnd = end && addDays(end, offset)
-    return {
-      ...allocation,
-      effectiveStartDate: shiftedStart,
-      effectiveEndDate:
-        end === before.endDate &&
-        (!shiftedStart || shiftedStart <= after.endDate)
-          ? after.endDate
-          : shiftedEnd,
-    }
-  })
 }
