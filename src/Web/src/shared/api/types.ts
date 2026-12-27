@@ -989,6 +989,12 @@ export interface FinalizeVersionInput {
   orderNumber?: string
 }
 export interface CapacityRow {
+  /** Known effort in this bucket, with any missing allocations flagged separately. */
+  contributions?: {
+    processId: string
+    demand: number | null
+    incomplete: boolean
+  }[]
   resourceId: string
   date: DateOnly
   capacity: number | null

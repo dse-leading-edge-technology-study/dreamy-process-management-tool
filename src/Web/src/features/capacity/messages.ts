@@ -30,6 +30,9 @@ export const ja = {
   count: '寄与工程数',
   unit: '単位',
   'no-capacity': '能力なし',
+  missingEffort:
+    '工数未入力の工程が {{count}} 件あります。入力済みの工数のみ集計しています。',
+  partialLegend: '右上の三角は工数未入力あり',
   unknown: '未設定',
   capacityUnsetAdmin:
     '集計対象に有効工数が未設定の資源があるため、負荷率を計算できません。「資源・休日設定」で対象の資源を選び、「編集」から有効工数を設定してください。',
@@ -88,6 +91,9 @@ export const en = {
   count: 'Contributing process count',
   unit: 'Unit',
   'no-capacity': 'No capacity',
+  missingEffort:
+    'Processes with missing effort: {{count}}. Only known effort is included.',
+  partialLegend: 'Top-right triangle indicates missing effort',
   unknown: 'Not configured',
   capacityUnsetAdmin:
     'The load ratio is unavailable because a resource in this total has no effective capacity set. Open Resources & holidays, select the resource and choose Edit to set Capacity.',

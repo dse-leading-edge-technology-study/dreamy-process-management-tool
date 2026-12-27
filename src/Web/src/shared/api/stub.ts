@@ -4548,13 +4548,17 @@ class PersistentWorkspaceApi implements StubApi {
         (!row.projectId || projectIds.has(row.projectId)) &&
         this.visible('resources', row),
     )
-    const processes = (await this.db.all('processes')).filter(
+    // Determine leaf processes before clipping to the requested period.
+    const live = (await this.db.all('processes')).filter(
       (row) =>
         !row.deletedAt &&
         projectIds.has(row.projectId) &&
-        row.startDate <= end &&
-        row.endDate >= start &&
         this.visible('processes', row),
+    )
+    const parents = new Set(live.map((row) => row.parentId))
+    const processes = live.filter(
+      (row) =>
+        !parents.has(row.id) && row.startDate <= end && row.endDate >= start,
     )
     // Index once instead of scanning every process for each resource and date.
     const assignments = new Map<string, Process[]>()
@@ -4643,8 +4647,8 @@ class PersistentWorkspaceApi implements StubApi {
             row.endDate >= date &&
             working(row.calendarId, date),
         )
-        const demands = contributors.flatMap((row) =>
-          row.resourceAllocations?.length
+        const contributions = contributors.map((row) => {
+          const demands = row.resourceAllocations?.length
             ? row.resourceAllocations
                 .filter(
                   (allocation) =>
@@ -4669,11 +4673,21 @@ class PersistentWorkspaceApi implements StubApi {
                   : row.effort /
                     Math.max(1, counts.get(row.id) ?? 1) /
                     Math.max(1, row.resourceIds.length),
-              ],
-        )
-        const demand = demands.some((value) => value === null)
-          ? null
-          : demands.reduce<number>((sum, value) => sum + value!, 0)
+              ]
+          const known = demands.filter((value) => value !== null)
+          return {
+            processId: row.id,
+            demand: known.length
+              ? known.reduce((sum, value) => sum + value, 0)
+              : null,
+            incomplete: known.length !== demands.length,
+          }
+        })
+        const demand =
+          contributions.length &&
+          contributions.every((item) => item.demand === null)
+            ? null
+            : contributions.reduce((sum, item) => sum + (item.demand ?? 0), 0)
         const capacity =
           resource.capacity === null
             ? null
@@ -4687,6 +4701,7 @@ class PersistentWorkspaceApi implements StubApi {
           demand,
           remaining:
             capacity === null || demand === null ? null : capacity - demand,
+          contributions,
           processIds: contributors.map((row) => row.id),
           unit: resource.unit,
         })

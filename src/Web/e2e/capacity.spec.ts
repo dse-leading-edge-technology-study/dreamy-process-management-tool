@@ -61,6 +61,25 @@ test('opens the contributing processes from the capacity timeline', async ({
   await cell.click()
   const details = page.getByRole('dialog', { name: '寄与工程' })
   await expect(details.getByText('寄与工程数')).toBeVisible()
+  const contribution = details
+    .getByRole('row')
+    .filter({ hasText: 'PJ-2026-002-4' })
+  await expect(
+    contribution.getByRole('cell', { name: '8', exact: true }),
+  ).toBeVisible()
+  for (const text of ['物流ライン構築', 'PJ-2026-002-4']) {
+    const cell = contribution.getByRole('cell', { name: text, exact: true })
+    await expect(cell).toBeVisible()
+    expect(
+      await cell.evaluate((node) => node.getBoundingClientRect().height),
+    ).toBeLessThan(60)
+  }
+  await page.screenshot({
+    path:
+      '../../screenshots/' +
+      new Date().toISOString().slice(0, 10) +
+      '/capacity-contribution.png',
+  })
   await details.getByRole('button', { name: '閉じる' }).click()
   await expect(cell).toBeFocused()
   await cell.press('Enter')
