@@ -336,6 +336,8 @@ export function createHttpApi(options: HttpOptions = {}): WorkspaceApi {
         'POST',
         { leftId, rightId },
       ),
+    updateAlertResponses: (input) =>
+      request<ResourceMap['alerts'][]>('/alerts/responses', 'POST', input),
     transitionAlert: (entityId, version, status) =>
       request<ResourceMap['alerts']>(
         `/alerts/${id(entityId)}/transitions`,

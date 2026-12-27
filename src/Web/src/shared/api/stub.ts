@@ -95,6 +95,7 @@ import {
   validateMasterCollections,
   validateProcessCollections,
 } from './integrity'
+import { alertStatuses } from './alertStatuses'
 import { evaluateArithmetic } from './expression'
 import { toDateOnly } from '../lib/dateOnly'
 import { currentSummaryAlerts } from '../lib/summaryAlerts'
@@ -1413,7 +1414,11 @@ class PersistentWorkspaceApi implements StubApi {
         field(entity, 'parentId') !== filters.parentId
       )
         return false
-      if (filters.status && field(entity, 'status') !== filters.status)
+      if (resource === 'alerts' && filters.status === 'unresolved') {
+        if (field(entity, 'status') === 'resolved') return false
+      } else if (resource === 'alerts' && filters.status === 'assigned-to-me') {
+        if (field(entity, 'assigneeId') !== this.user().id) return false
+      } else if (filters.status && field(entity, 'status') !== filters.status)
         return false
       if (
         filters.assigneeId &&
@@ -2625,6 +2630,13 @@ class PersistentWorkspaceApi implements StubApi {
       if (resource === 'masters')
         this.checkMaster((previous as ResourceMap['masters']).kind, 'canEdit')
       requireVersion(previous, input.version)
+      if (
+        resource === 'alerts' &&
+        ['assigneeId', 'dueDate', 'note', 'responseHistory'].some(
+          (key) => key in input,
+        )
+      )
+        throw problem(422, 'explicit-operation-required')
       if (
         resource === 'masters' &&
         'kind' in input &&
@@ -4641,13 +4653,95 @@ class PersistentWorkspaceApi implements StubApi {
     version: number,
     status: ResourceMap['alerts']['status'],
   ) {
+    const [alert] = await this.updateAlertResponses({
+      targets: [{ id, version }],
+      changes: { status },
+    })
+    return alert
+  }
+  async updateAlertResponses({
+    targets,
+    changes,
+  }: Parameters<WorkspaceApi['updateAlertResponses']>[0]) {
     await this.gate(undefined, true)
-    this.writable('alerts')
     return this.write(async () => {
-      const alert = await this.require('alerts', id)
-      requireVersion(alert, version)
-      const updated = touch({ ...alert, status })
-      await this.db.put('alerts', updated)
+      await this.refreshAccess()
+      this.writable('alerts')
+      if (
+        !targets.length ||
+        new Set(targets.map((row) => row.id)).size !== targets.length
+      )
+        throw problem(422, 'invalid-alert-selection')
+      const keys = Object.keys(changes)
+      if (
+        !keys.length ||
+        keys.some(
+          (key) => !['status', 'assigneeId', 'dueDate', 'note'].includes(key),
+        )
+      )
+        throw problem(422, 'invalid-alert-response')
+      if (
+        'status' in changes &&
+        (!changes.status || !alertStatuses.includes(changes.status))
+      )
+        throw problem(422, 'validation-failed', { status: ['invalid-value'] })
+      if (
+        'dueDate' in changes &&
+        changes.dueDate !== null &&
+        !dateValid(changes.dueDate)
+      )
+        throw problem(422, 'validation-failed', { dueDate: ['invalid-date'] })
+      if ('note' in changes && typeof changes.note !== 'string')
+        throw problem(422, 'validation-failed', { note: ['invalid-value'] })
+      const user = this.user()
+      const assignee = changes.assigneeId
+      const person =
+        assignee && assignee !== user.id
+          ? this.runtimeResources.get(assignee)
+          : null
+      if (
+        'assigneeId' in changes &&
+        assignee !== null &&
+        assignee !== user.id &&
+        (!person ||
+          person.kind !== 'user' ||
+          person.deletedAt ||
+          !this.visible('resources', person))
+      )
+        throw problem(422, 'invalid-alert-assignee')
+      // Check the complete selection under one write lock. No other row
+      // changes if an alert is stale, unavailable or outside the person's scope.
+      const rows: ResourceMap['alerts'][] = []
+      for (const target of targets) {
+        const row = await this.require('alerts', target.id)
+        requireVersion(row, target.version)
+        if (person?.projectId && person.projectId !== row.projectId)
+          throw problem(422, 'invalid-alert-assignee')
+        rows.push(row)
+      }
+      const changedAt = now()
+      const updated = rows.map((row) =>
+        touch({
+          ...row,
+          ...changes,
+          resolvedAt:
+            changes.status === undefined
+              ? row.resolvedAt
+              : changes.status === 'resolved'
+                ? (row.resolvedAt ?? changedAt)
+                : null,
+          responseHistory: [
+            ...(row.responseHistory ?? []),
+            {
+              actorId: user.id,
+              actorName: user.name,
+              changedAt,
+              changes: { ...changes },
+            },
+          ],
+        }),
+      )
+      for (const row of updated) await this.db.put('alerts', row)
       return updated
     })
   }
@@ -5519,6 +5613,10 @@ class PersistentWorkspaceApi implements StubApi {
       if (input.version !== previous.version)
         throw problem(412, 'version-conflict')
       if (
+        (input.alertStart !== undefined &&
+          !['unresolved', 'all', 'assigned-to-me'].includes(
+            input.alertStart,
+          )) ||
         !['ja', 'en'].includes(input.locale) ||
         !['light', 'dark', 'system'].includes(input.theme) ||
         !['HH:mm', 'h:mm a'].includes(input.timeFormat) ||

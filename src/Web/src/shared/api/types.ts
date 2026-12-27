@@ -249,7 +249,27 @@ export interface Resource extends NamedEntity {
   calendarId: string
   resourceRelations?: MasterResourceRelation[]
 }
+export interface AlertResponseChanges {
+  status?: Alert['status']
+  assigneeId?: string | null
+  dueDate?: DateOnly | null
+  note?: string
+}
+export interface AlertResponseInput {
+  targets: Pick<Alert, 'id' | 'version'>[]
+  changes: AlertResponseChanges
+}
+export interface AlertResponseRecord {
+  actorId: string
+  actorName: string
+  changedAt: string
+  changes: AlertResponseChanges
+}
 export interface Alert extends Entity {
+  assigneeId?: string | null
+  dueDate?: DateOnly | null
+  note?: string
+  responseHistory?: AlertResponseRecord[]
   projectId: string
   processId: string | null
   type: 'delay' | 'overload' | 'dependency' | 'missing-data'
@@ -794,6 +814,7 @@ export interface MyView {
 
 export interface Preferences {
   myViews?: { activeId: string; items: MyView[] }
+  alertStart?: 'unresolved' | 'all' | 'assigned-to-me'
   version: number
   locale: Locale
   theme: 'light' | 'dark' | 'system'
@@ -1151,6 +1172,7 @@ export interface WorkspaceApi {
     leftId: string,
     rightId: string,
   ): Promise<ChangeDiff[]>
+  updateAlertResponses(input: AlertResponseInput): Promise<Alert[]>
   transitionAlert(
     id: string,
     version: number,

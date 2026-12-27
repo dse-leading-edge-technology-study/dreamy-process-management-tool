@@ -23,3 +23,25 @@
   color: var(--muted);
   font-size: var(--font-sm);
 }
+.response {
+  display: grid;
+  gap: 0.875rem;
+}
+.response p {
+  margin: 0;
+}
+.history summary {
+  color: var(--primary);
+  cursor: pointer;
+}
+.history li {
+  padding-block: 0.5rem;
+  overflow-wrap: anywhere;
+}
+.history time {
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.note {
+  white-space: pre-wrap;
+}
