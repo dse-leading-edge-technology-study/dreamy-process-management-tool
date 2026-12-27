@@ -378,10 +378,6 @@
   stroke: var(--color-text-muted, var(--muted));
   stroke-width: 1.5;
 }
-.overlay line {
-  stroke: var(--color-danger-text, var(--danger));
-  stroke-width: 2;
-}
 .overlay rect {
   fill: var(--color-text-muted, var(--muted));
   opacity: 0.25;

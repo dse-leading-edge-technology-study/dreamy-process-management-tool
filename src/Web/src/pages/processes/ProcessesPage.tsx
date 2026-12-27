@@ -76,7 +76,8 @@ import type {
   TimelineScale,
   WeekLabelMode,
 } from '../../shared/ui'
-import { addDays } from '../../shared/lib/dateOnly'
+import { addDays, toDateOnly } from '../../shared/lib/dateOnly'
+import { useTimelineNavigation } from '../../shared/hooks/useTimelineNavigation'
 import { useDisplayPreferences, useMediaQuery } from '../../shared/hooks'
 import { PlanDrafts } from '../../features/processes/PlanDrafts'
 import { ProcessTabContext } from '../../features/processes/tabMemory'
@@ -183,10 +184,6 @@ function detailPanelPosition(event?: MouseEvent<HTMLElement>): CSSProperties {
       }
 }
 
-function todayDate() {
-  const now = new Date()
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
-}
 const modes: WorkspaceMode[] = ['horizontal', 'vertical', 'list', 'gantt']
 export default function ProcessesPage() {
   const { id } = useParams<{ id: string }>()
@@ -209,8 +206,8 @@ export default function ProcessesPage() {
     [cross, id, search],
   )
   const primaryProject = projectIds[0] ?? ''
-  const today = todayDate()
   const display = useDisplayPreferences()
+  const today = toDateOnly(new Date(), display.timeZone)
   const plans = usePlanDrafts(primaryProject)
   const [selectedPlanIds, setSelectedPlanIds] = useState<string[]>([])
   const [showKeyPlans, setShowKeyPlans] = useState(true)
@@ -1051,6 +1048,47 @@ export default function ProcessesPage() {
       ),
     },
   ]
+  const { navigation, showToday, needsMoreRows } = useTimelineNavigation({
+    hasNextPage,
+    screen: 'processes',
+    userId: session.data?.user?.id,
+    projectId: cross ? JSON.stringify(projectIds) : primaryProject,
+    project: cross ? state : project.data,
+    rows: visible,
+    today,
+    period: state,
+    preference: preferences.data?.ganttOpening,
+    ready:
+      ganttVisible &&
+      !preferences.isPending &&
+      !collection.isPending &&
+      !!session.data &&
+      (cross ||
+        (!!project.data &&
+          (search.has('from') ||
+            search.has('to') ||
+            (state.startDate <= project.data.startDate &&
+              state.endDate >= project.data.endDate)))),
+    // Explicit date links and a restored project tab already have a position.
+    skipOpening:
+      cross ||
+      search.has('from') ||
+      search.has('to') ||
+      state.scroll.gantt.positioned,
+  })
+  useEffect(() => {
+    if (
+      needsMoreRows &&
+      !isFetchingNextPage &&
+      !collection.isFetchNextPageError
+    )
+      void fetchNextPage()
+  }, [
+    needsMoreRows,
+    isFetchingNextPage,
+    collection.isFetchNextPageError,
+    fetchNextPage,
+  ])
   const processTimelineRows = visible.map((row) => {
     const type = metadata.data?.processTypes.find(
       (type) => type.id === row.typeCode,
@@ -1360,17 +1398,30 @@ export default function ProcessesPage() {
                 )}
                 <Button
                   onClick={() => {
-                    dispatch({
-                      type: 'period',
-                      startDate: addDays(today, -7),
-                      endDate: addDays(today, 35),
-                    })
-                    dispatch({
-                      type: 'scroll',
-                      pane: 'gantt',
-                      left: 0,
-                      top: state.scroll.gantt.top,
-                    })
+                    // Preserve the project view. For a custom range the
+                    // existing Today shortcut opens its six-week window.
+                    if (
+                      search.has('from') ||
+                      search.has('to') ||
+                      !state.startDate ||
+                      !state.endDate ||
+                      !validateDates(state.startDate, state.endDate)
+                    ) {
+                      changePeriod(addDays(today, -7), addDays(today, 35))
+                    } else if (
+                      today < state.startDate ||
+                      today > state.endDate
+                    ) {
+                      changePeriod(
+                        today < state.startDate
+                          ? addDays(today, -7)
+                          : state.startDate,
+                        today > state.endDate
+                          ? addDays(today, 7)
+                          : state.endDate,
+                      )
+                    }
+                    showToday()
                   }}
                 >
                   {t('today')}
@@ -1716,6 +1767,11 @@ export default function ProcessesPage() {
           />
         )}
       </div>
+      {ganttVisible && collection.isSuccess && !rows.length && (
+        <p className={styles.aggregatedHint} role="status">
+          {t('empty')}
+        </p>
+      )}
       {!collection.error && rows.some((row) => row.aggregated) && (
         <p className={styles.aggregatedHint}>
           <span aria-hidden="true">Σ</span> {t('aggregatedLegend')}
@@ -1728,7 +1784,7 @@ export default function ProcessesPage() {
         />
       ) : collection.isPending ? (
         <p role="status">{t('loading')}</p>
-      ) : rows.length === 0 ? (
+      ) : !ganttVisible && rows.length === 0 ? (
         <EmptyState title={t('empty')} />
       ) : (
         <div
@@ -1868,6 +1924,7 @@ export default function ProcessesPage() {
               state.endDate &&
               validateDates(state.startDate, state.endDate) && (
                 <Timeline
+                  navigation={navigation}
                   showLabels={!alignedPanes}
                   fill
                   weekLabelMode={weekLabelMode}
@@ -1980,7 +2037,6 @@ export default function ProcessesPage() {
                       drafts={(changes.data?.items ?? []).filter((change) =>
                         draftIds.includes(change.id),
                       )}
-                      today={today}
                       showDependencies={showDependencies}
                       plans={(plans.data ?? []).filter((plan) =>
                         selectedPlanIds.includes(plan.id),

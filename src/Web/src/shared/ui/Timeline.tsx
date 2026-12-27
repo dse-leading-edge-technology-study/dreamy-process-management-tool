@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useEffectEvent,
   useId,
   useRef,
   useState,
@@ -19,7 +20,8 @@ import {
   type DateFormat,
 } from '../lib/dateOnly'
 import { getLocale, useTranslation } from '../i18n'
-import { RotateCcw } from 'lucide-react'
+import { ArrowLeft, ArrowRight, RotateCcw } from 'lucide-react'
+import type { TimelineNavigation } from '../hooks/useTimelineNavigation'
 import { Button, IconButton } from './Button'
 import { revealInline } from './revealInline'
 import { ColumnResizer } from './ColumnResizer'
@@ -106,6 +108,7 @@ export interface TimelineProps {
   locale?: string
   dateFormat?: DateFormat
   weekStartsOn?: 0 | 1
+  navigation?: TimelineNavigation
   scrollLeft?: number
   scrollTop?: number
   onScrollChange?: (position: { scrollLeft: number; scrollTop: number }) => void
@@ -193,6 +196,7 @@ export function Timeline({
   locale = getLocale(),
   dateFormat,
   weekStartsOn = 1,
+  navigation,
   scrollLeft,
   scrollTop,
   onScrollChange,
@@ -234,6 +238,7 @@ export function Timeline({
   const activeWeekLabelMode =
     weekLabelMode === 'iso' && !allowIsoWeekLabels ? 'start' : weekLabelMode
   const [viewportWidth, setViewportWidth] = useState(0)
+  const [ownLeft, setOwnLeft] = useState(0)
   const milestoneRowIds = new Set(
     milestones.map((milestone) => milestone.rowId),
   )
@@ -595,6 +600,63 @@ export function Timeline({
         : index,
     )
   }
+  // Keep wide labels accessible at their saved size, but let them scroll
+  // away when pinning would cover the date axis and its controls.
+  const pinLabels = viewportWidth - paneWidth >= labelPaneMinWidth
+  const offset = scrollLeft ?? ownLeft
+  const unpinnedWidth = pinLabels ? 0 : paneWidth
+  const visibleLeft = Math.max(0, offset - unpinnedWidth)
+  const visibleRight = Math.min(width, offset + viewportWidth - paneWidth)
+  const todayX =
+    navigation && navigation.today >= start && navigation.today <= end
+      ? position(navigation.today)
+      : undefined
+  function locate(
+    element: HTMLDivElement,
+    date: DateOnly,
+    align: 'start' | 'center',
+  ) {
+    const visibleWidth = viewportWidth - (pinLabels ? paneWidth : 0)
+    element.scrollLeft = Math.max(
+      0,
+      position(date) +
+        unpinnedWidth -
+        (align === 'center' ? visibleWidth / 2 : 0),
+    )
+  }
+  // Wait for the sticky column and actual viewport. Hidden list mode has
+  // no width and must not consume the initial position.
+  const target = navigation?.target
+  const placeTarget = useEffectEvent(() => {
+    const element = container.current
+    if (
+      !element?.clientWidth ||
+      !target ||
+      target.date < start ||
+      target.date > end
+    )
+      return
+    locate(element, target.date, target.align)
+    if (target.rowId) {
+      const index = rows.findIndex((row) => row.id === target.rowId)
+      const top = index * rowHeight
+      if (
+        index >= 0 &&
+        (top < element.scrollTop ||
+          top + rowHeight >
+            element.scrollTop + element.clientHeight - headerHeight)
+      )
+        element.scrollTop = top
+    }
+    onScrollChange?.({
+      scrollLeft: element.scrollLeft,
+      scrollTop: element.scrollTop,
+    })
+    navigation?.onPositioned()
+  })
+  useEffect(() => {
+    if (viewportWidth && target) placeTarget()
+  }, [target, viewportWidth, paneWidth, start, end])
   const visibleDays = axisVirtualizer.getVirtualItems()
   const gesture = (
     event: PointerEvent<HTMLElement>,
@@ -692,9 +754,6 @@ export function Timeline({
     element.addEventListener('pointercancel', cancel)
     ownerDocument.addEventListener('lostpointercapture', loseCapture, true)
   }
-  // Keep wide labels accessible at their saved size, but let them scroll
-  // away when pinning would cover the date axis and its controls.
-  const pinLabels = viewportWidth - paneWidth >= labelPaneMinWidth
   if (length <= 0) return <div role="status">{t('empty')}</div>
   return (
     <>
@@ -744,12 +803,18 @@ export function Timeline({
             return
           revealInline(currentTarget, target, pinLabels ? paneWidth : 0)
         }}
-        onScroll={(event) =>
+        onScroll={({ currentTarget: element }) => {
+          if (navigation && element.clientWidth) {
+            if (scrollLeft === undefined) setOwnLeft(element.scrollLeft)
+            navigation.remember?.(
+              dateAt(Math.max(0, element.scrollLeft - unpinnedWidth)),
+            )
+          }
           onScrollChange?.({
-            scrollLeft: event.currentTarget.scrollLeft,
-            scrollTop: event.currentTarget.scrollTop,
+            scrollLeft: element.scrollLeft,
+            scrollTop: element.scrollTop,
           })
-        }
+        }}
       >
         <div style={{ width: width + paneWidth, minWidth: '100%' }}>
           <div className={styles.axis} style={{ height: headerHeight }}>
@@ -1008,12 +1073,29 @@ export function Timeline({
                     </div>
                   )
                 })}
+              {navigation && todayX !== undefined && (
+                <span
+                  role="img"
+                  aria-label={t('todayMarker', {
+                    date: displayDate(navigation.today),
+                  })}
+                  className={styles.todayLine}
+                  style={{ left: todayX }}
+                />
+              )}
             </div>
           </div>
           <div
             className={styles.body}
             style={{ height: rowVirtualizer.getTotalSize() }}
           >
+            {todayX !== undefined && (
+              <span
+                aria-hidden="true"
+                className={styles.todayLine}
+                style={{ left: paneWidth + todayX }}
+              />
+            )}
             {renderOverlay && (
               <div
                 className={styles.featureOverlay}
@@ -1042,6 +1124,36 @@ export function Timeline({
               const right = rowEnd
                 ? Math.min(width, position(addDays(rowEnd, 1)))
                 : 0
+              const point =
+                rowStart && rowEnd
+                  ? undefined
+                  : milestones.find(
+                      (item) =>
+                        item.rowId === row.id &&
+                        item.date >= start &&
+                        item.date <= end,
+                    )
+              const first = point?.date ?? rowStart
+              const last = point?.date ?? rowEnd
+              const before = point
+                ? position(point.date) + 5 <= visibleLeft
+                : right <= visibleLeft
+              const after = point
+                ? position(point.date) - 5 >= visibleRight
+                : left >= visibleRight
+              const jumpDate =
+                navigation &&
+                visibleRight - visibleLeft >= 40 &&
+                first &&
+                last &&
+                first <= end &&
+                last >= start
+                  ? before
+                    ? last
+                    : after
+                      ? first
+                      : undefined
+                  : undefined
               const preview =
                 gesturePreview?.id === row.id ? gesturePreview : null
               const previewLeft = preview
@@ -1177,6 +1289,40 @@ export function Timeline({
                         onRowActivate?.(row, event)
                     }}
                   >
+                    {jumpDate && !gesturePreview && (
+                      <IconButton
+                        size="sm"
+                        label={t(before ? 'earlierBar' : 'laterBar', {
+                          name: row.barLabel ?? row.label,
+                          date: displayDate(jumpDate),
+                        })}
+                        className={styles.revealBar}
+                        data-direction={before ? 'left' : 'right'}
+                        style={{
+                          left: before ? visibleLeft + 4 : visibleRight - 4,
+                        }}
+                        onClick={(event) => {
+                          event.stopPropagation()
+                          if (!container.current) return
+                          locate(container.current, jumpDate, 'center')
+                          const track = event.currentTarget.closest(
+                            '.' + styles.track,
+                          )
+                          track
+                            ?.querySelector<HTMLElement>(
+                              '.' +
+                                (point ? styles.milestone : styles.barLabel),
+                            )
+                            ?.focus({ preventScroll: true })
+                        }}
+                      >
+                        {before ? (
+                          <ArrowLeft size={16} aria-hidden />
+                        ) : (
+                          <ArrowRight size={16} aria-hidden />
+                        )}
+                      </IconButton>
+                    )}
                     {visibleDays
                       .filter((day) => days[day.index].holiday)
                       .map((day) => (
@@ -1363,6 +1509,7 @@ export function Timeline({
                         <span
                           key={milestone.id}
                           className={styles.milestone}
+                          tabIndex={navigation ? -1 : undefined}
                           style={{
                             left: position(milestone.date),
                             top: rowHeight - 11,

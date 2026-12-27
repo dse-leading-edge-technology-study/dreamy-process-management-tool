@@ -178,13 +178,19 @@ export function MoreMenu({
         close(false)
     }
     const dismiss = () => close(false)
+    // Only scrolling an ancestor can move the anchor. A sibling timeline
+    // can position itself after the user has already opened this menu.
+    const onScroll = ({ target }: Event) => {
+      if (!(target instanceof Node) || target.contains(trigger.current))
+        dismiss()
+    }
     document.addEventListener('pointerdown', outside)
     window.addEventListener('resize', dismiss)
-    window.addEventListener('scroll', outside, true)
+    window.addEventListener('scroll', onScroll, true)
     return () => {
       document.removeEventListener('pointerdown', outside)
       window.removeEventListener('resize', dismiss)
-      window.removeEventListener('scroll', outside, true)
+      window.removeEventListener('scroll', onScroll, true)
     }
   }, [open])
   return (

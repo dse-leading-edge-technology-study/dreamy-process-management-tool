@@ -15,7 +15,7 @@ export interface WorkspaceState {
   endDate: string
   drawerOpen: boolean
   expandedIds: string[]
-  scroll: Record<Pane, { left: number; top: number }>
+  scroll: Record<Pane, { left: number; top: number; positioned?: boolean }>
 }
 export type WorkspaceAction =
   | { type: 'mode'; mode: WorkspaceMode }
@@ -64,7 +64,11 @@ export function workspaceReducer(
         ...state,
         scroll: {
           ...state.scroll,
-          [action.pane]: { left: action.left, top: action.top },
+          [action.pane]: {
+            left: action.left,
+            top: action.top,
+            ...(action.pane === 'gantt' ? { positioned: true } : {}),
+          },
         },
       }
   }
