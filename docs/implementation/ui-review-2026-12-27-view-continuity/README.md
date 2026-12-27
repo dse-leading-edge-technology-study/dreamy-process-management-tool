@@ -13,3 +13,10 @@
 ![processes-return](images/processes-return.png)
 
 ![processes-reload-en](images/processes-reload-en.png)
+
+## キーワード入力直後の履歴移動
+
+警告センターと取込・出力で検索語を2回確定し、3つ目を入力した直後にブラウザーで戻ると、1つ目の語に戻ります。検索待ち時間を過ぎても条件が変わらず、進むと2つ目の語が表示されます。両画面で3回ずつ確認しました。
+
+- Chromium での再現手順は `e2e/list-layout.spec.ts` の `keyword and browser history` です。
+- `useKeywordHistorySync.test.ts` は、履歴移動後に画面の更新が遅れる間に検索待ち時間が過ぎる条件を再現します。

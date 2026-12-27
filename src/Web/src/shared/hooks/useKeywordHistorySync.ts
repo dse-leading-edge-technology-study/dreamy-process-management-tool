@@ -10,6 +10,12 @@ export function useKeywordHistorySync(
   const location = useLocation()
   const type = useNavigationType()
   const handledKey = useRef(location.key)
+  // A pending timer can run after Back/Forward but before React commits the
+  // new location. Cancel at the browser event so it cannot push a stale URL.
+  useEffect(() => {
+    window.addEventListener('popstate', cancel)
+    return () => window.removeEventListener('popstate', cancel)
+  }, [cancel])
   useEffect(() => {
     if (handledKey.current === location.key) return
     handledKey.current = location.key
