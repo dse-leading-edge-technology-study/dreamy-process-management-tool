@@ -5459,6 +5459,13 @@ class PersistentWorkspaceApi implements StubApi {
         )
       }
       for (const definition of master.draft?.schema ?? master.schema ?? []) {
+        // An older policy may not have a value for a newly added control.
+        // Fill omitted settings only. Explicit empty values still fail validation.
+        if (
+          definition.includeInSavedSchema &&
+          candidate[definition.id] === undefined
+        )
+          candidate[definition.id] = definition.defaultValue
         const value = candidate[definition.id]
         if (
           definition.required &&

@@ -63,6 +63,22 @@ async function withPolicy(mode: string) {
   return { api, proposal, edit, version, approve }
 }
 describe('unrelated schedule changes', () => {
+  it('keeps omitted options compatible with older policies without accepting an explicit blank', async () => {
+    const api = client()
+    const rule = await api.get('masters', 'master-approval')
+    const trial = await api.trialMaster(rule.id, rule.version, {})
+    expect(trial.errors).toEqual({})
+    expect(trial.values.scheduleConflict).toBe('allow-approval')
+    const draft = await api.update('masters', rule.id, {
+      version: rule.version,
+      values: { ...rule.values, scheduleConflict: '' },
+    })
+    expect(
+      (await api.trialMaster(rule.id, draft.version, {})).errors
+        .scheduleConflict,
+    ).toEqual(['required'])
+  })
+
   it('confirms only the revision the approver saw and checks again after a new edit', async () => {
     const { edit, approve, version } = await withPolicy('confirm-again')
     const required = (v: number) => ({
