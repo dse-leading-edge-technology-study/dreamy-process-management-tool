@@ -124,6 +124,7 @@ export function checkImportColumns(
 export function importedProcess(
   base: Process,
   values: JobRow['values'],
+  keepDates = false,
 ): Process {
   const name = String(values.name).trim()
   // Structured values have already been checked by importRows.
@@ -154,7 +155,7 @@ export function importedProcess(
     status: (values.status ?? base.status) as Process['status'],
     ...dates,
     ...(base.resourceAllocations?.length
-      ? { resourceAllocations: movedAllocations(base, dates) }
+      ? { resourceAllocations: movedAllocations(base, dates, keepDates) }
       : {}),
     actualStartDate: nullable('actualStartDate'),
     actualEndDate: nullable('actualEndDate'),

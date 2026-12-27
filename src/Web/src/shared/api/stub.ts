@@ -79,6 +79,7 @@ import {
   summarizeLeafEffort,
   type ProcessRollup,
 } from './planning'
+import { keepsAllocationDates } from './allocationDates'
 import { checkImportColumns, importedProcess } from './processImport'
 import { expandTemplate } from './template'
 import {
@@ -4097,6 +4098,7 @@ class PersistentWorkspaceApi implements StubApi {
       const rows = structuredClone(job.rows)
       const live = await this.checkWorkbook(rows, project)
       const derivedFields = await this.processRollup(live)
+      const keepDates = keepsAllocationDates(await this.db.all('masters'))
       let nextOrder = live.length
       const inherited = await this.inheritedAttributes(project)
       let applied = false
@@ -4156,6 +4158,7 @@ class PersistentWorkspaceApi implements StubApi {
                 generationKey: null,
               },
           row.values,
+          keepDates,
         )
         const derived = existing && derivedFields.get(existing.id)
         if (existing && derived) {

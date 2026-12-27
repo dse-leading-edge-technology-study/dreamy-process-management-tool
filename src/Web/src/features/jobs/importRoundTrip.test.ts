@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto'
 import { Blob as NodeBlob } from 'node:buffer'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { importedProcess } from '../../shared/api/processImport'
 import { createStubApi } from '../../shared/api/stub'
 import { exportProcesses } from '../documents/exports'
 import { parseWorkbook } from './workbook'
@@ -151,6 +152,9 @@ it('moves detailed allocation periods together with the imported schedule after 
     ],
   })
   const next = { startDate: '2027-01-04', endDate: '2027-01-11' }
+  const fixed = importedProcess(row, { ...next, name: row.name }, true)
+  expect(fixed).toMatchObject(next)
+  expect(fixed.resourceAllocations).toEqual(row.resourceAllocations)
   const job = await api.createImport({
     ...input(),
     rows: [{ id: row.id, name: row.name, version: row.version, ...next }],
