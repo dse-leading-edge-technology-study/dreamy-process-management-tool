@@ -1,12 +1,14 @@
 import { useState } from 'react'
+import styles from './versions.module.css'
 import { useMutation } from '@tanstack/react-query'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { ApiError, useApi, useCollection, useEntity } from '../../shared/api'
-import type { ChangeDiff, Version } from '../../shared/api'
+import type { ChangeDiff, Version, VersionEdit } from '../../shared/api'
 import { useTranslation } from '../../shared/i18n'
 import {
   Button,
   Card,
+  CheckboxField,
   DataTable,
   Dialog,
   Field,
@@ -44,7 +46,9 @@ function VersionsWorkspace({ projectId }: { projectId: string }) {
   const api = useApi()
   const [params, setParams] = useSearchParams()
   const project = useEntity('projects', projectId)
+  const showAutomatic = params.get('automatic') === '1'
   const versions = useCollection('versions', {
+    keyVersionsOnly: !showAutomatic,
     projectId,
     sort: 'number',
     direction: 'desc',
@@ -130,6 +134,13 @@ function VersionsWorkspace({ projectId }: { projectId: string }) {
     if (version) optionVersions.set(version.id, version)
   const versionName = (version: Version) =>
     i18n.language === 'en' ? version.name : version.names.ja || version.name
+  const editTarget = (edit: VersionEdit) =>
+    [edit.code, edit.name].filter(Boolean).join(' ')
+  const editFields = (edit: VersionEdit) =>
+    [...new Set(edit.fields.map((key) => fieldLabel(key)))].join(
+      i18n.language === 'en' ? ', ' : '、',
+    )
+  const edit = selectedVersion.data?.edit
   const options = [...optionVersions.values()].map((version) => ({
     value: version.id,
     label: `${version.number} — ${versionName(version)}`,
@@ -239,7 +250,22 @@ function VersionsWorkspace({ projectId }: { projectId: string }) {
         />
       )}
       {versions.data && (
-        <Card title={t('version')}>
+        <Card
+          title={t('version')}
+          actions={
+            <CheckboxField
+              label={t('showAutomatic')}
+              checked={showAutomatic}
+              onChange={(checked) => {
+                const next = new URLSearchParams(params)
+                next.delete('cursor')
+                if (checked) next.set('automatic', '1')
+                else next.delete('automatic')
+                setParams(next)
+              }}
+            />
+          }
+        >
           <DataTable
             tableId="versions-1"
             rows={versions.data.items}
@@ -262,6 +288,32 @@ function VersionsWorkspace({ projectId }: { projectId: string }) {
                 render: versionName,
                 sortValue: versionName,
               },
+              ...(showAutomatic || versions.data.items.some((row) => row.edit)
+                ? [
+                    {
+                      key: 'edit',
+                      label: t('editSummary'),
+                      minWidth: 260,
+                      whiteSpace: 'normal' as const,
+                      render: (row: Version) =>
+                        row.edit ? (
+                          <>
+                            <div>
+                              {row.edit.actorName} ·{' '}
+                              {t(`editAction.${row.edit.action}`)}
+                            </div>
+                            <div>
+                              {[editTarget(row.edit), editFields(row.edit)]
+                                .filter(Boolean)
+                                .join(' · ')}
+                            </div>
+                          </>
+                        ) : (
+                          '—'
+                        ),
+                    },
+                  ]
+                : []),
               {
                 key: 'baseline',
                 label: t('baseline'),
@@ -436,15 +488,43 @@ function VersionsWorkspace({ projectId }: { projectId: string }) {
             />
           )}
           {selectedVersion.data && (
-            <dl>
+            <dl className={styles.details}>
               <dt>{t('version')}</dt>
               <dd>{selectedVersion.data.number}</dd>
               <dt>{t('name')}</dt>
               <dd>{versionName(selectedVersion.data)}</dd>
+              {edit && (
+                <>
+                  <dt>{t('editor')}</dt>
+                  <dd>{edit.actorName}</dd>
+                  <dt>{t('editedAt')}</dt>
+                  <dd>{display.formatDateTime(edit.occurredAt)}</dd>
+                  <dt>{t('target')}</dt>
+                  <dd>
+                    {editTarget(edit)} · {t(`editAction.${edit.action}`)}
+                  </dd>
+                  {edit.fields.length > 0 && (
+                    <>
+                      <dt>{t('field')}</dt>
+                      <dd>{editFields(edit)}</dd>
+                    </>
+                  )}
+                  {edit.descriptionChange && (
+                    <>
+                      <dt>{t('descriptionBefore')}</dt>
+                      <dd>{edit.descriptionChange.before || '—'}</dd>
+                      <dt>{t('descriptionAfter')}</dt>
+                      <dd>{edit.descriptionChange.after || '—'}</dd>
+                    </>
+                  )}
+                  <dt>{t('editReason')}</dt>
+                  <dd>{edit.reason || '—'}</dd>
+                </>
+              )}
               <dt>{t('description')}</dt>
-              <dd>{selectedVersion.data.description}</dd>
+              <dd>{selectedVersion.data.description || '—'}</dd>
               <dt>{t('tags')}</dt>
-              <dd>{tagsLabel(selectedVersion.data.tags)}</dd>
+              <dd>{tagsLabel(selectedVersion.data.tags) || '—'}</dd>
               <dt>{t('approval')}</dt>
               <dd>
                 <VersionApproval version={selectedVersion.data} />

@@ -1,12 +1,26 @@
 import Dexie from 'dexie'
 import { wbsNumberChanges } from './wbsNumbering'
 import { isResourceKind } from './resourceLevels'
-import type { Entity, ResourceMap, ResourceName } from './types'
+import type {
+  Entity,
+  ResourceMap,
+  ResourceName,
+  Master,
+  Version,
+} from './types'
 import { defaultPreferences, resourceNames, seedData } from './seed'
 import { ApiError, problem } from './errors'
+import { masterDefinitions } from './catalog'
+import {
+  isKeyVersion,
+  readVersion,
+  storeVersion,
+  type SnapshotBase,
+} from './versionSnapshots'
 
 export interface StoredEntity {
   key: string
+  snapshotBase?: SnapshotBase
   resource: ResourceName
   entity: ResourceMap[ResourceName]
 }
@@ -280,6 +294,7 @@ export class WorkspaceDatabase extends Dexie {
     this.version(11).stores({ entities: '&key,resource', metadata: '&key' })
     this.version(12).stores({ entities: '&key,resource', metadata: '&key' })
     this.version(13).stores({ entities: '&key,resource', metadata: '&key' })
+    this.version(14).stores({ entities: '&key,resource', metadata: '&key' })
     this.entities = this.table<StoredEntity, string>('entities')
     this.metadata = this.table<Metadata, string>('metadata')
   }
@@ -289,13 +304,20 @@ export class WorkspaceDatabase extends Dexie {
       await this.transaction('rw', this.entities, this.metadata, async () => {
         if (await this.metadata.get('initialized')) {
           const schema = (await this.metadata.get('schemaVersion'))?.value
-          if (schema === 13) return
-          if (schema !== 9 && schema !== 10 && schema !== 11 && schema !== 12)
+          if (schema === 14) return
+          if (
+            schema !== 9 &&
+            schema !== 10 &&
+            schema !== 11 &&
+            schema !== 12 &&
+            schema !== 13
+          )
             throw problem(503, 'indexeddb-schema-incompatible')
           if (schema < 11) await this.migrateResourceKinds()
           if (schema < 12) await this.retireResourcePlaceholder()
-          await this.backfillWbsNumbers()
-          await this.metadata.put({ key: 'schemaVersion', value: 13 })
+          if (schema < 13) await this.backfillWbsNumbers()
+          await this.extendVersionPolicy()
+          await this.metadata.put({ key: 'schemaVersion', value: 14 })
           return
         }
         const seed = seedData()
@@ -311,13 +333,37 @@ export class WorkspaceDatabase extends Dexie {
         await this.metadata.bulkPut([
           { key: 'preferences', value: defaultPreferences },
           { key: 'session', value: true },
-          { key: 'schemaVersion', value: 13 },
+          { key: 'schemaVersion', value: 14 },
           { key: 'initialized', value: true },
         ])
       })
     } catch (error) {
       if (error instanceof ApiError) throw error
       throw problem(503, 'indexeddb-initialization-failed')
+    }
+  }
+  private async extendVersionPolicy() {
+    const definition = masterDefinitions().find(
+      (master) => master.kind === 'version-policy',
+    )!
+    const extend = (schema: Master['schema']) =>
+      schema && [
+        ...schema,
+        ...definition.fields.filter(
+          (field) =>
+            ['publishEdits', 'intervalChanges'].includes(field.id) &&
+            !schema.some((prior) => prior.id === field.id),
+        ),
+      ]
+    for (const master of await this.all('masters')) {
+      if (master.kind !== 'version-policy') continue
+      await this.put('masters', {
+        ...master,
+        schema: extend(master.schema),
+        ...(master.draft && {
+          draft: { ...master.draft, schema: extend(master.draft.schema) },
+        }),
+      })
     }
   }
   private async backfillWbsNumbers() {
@@ -391,13 +437,63 @@ export class WorkspaceDatabase extends Dexie {
     resource: K,
     id: string,
   ): Promise<ResourceMap[K] | undefined> {
-    return (await this.entities.get(`${resource}:${id}`))?.entity as
-      ResourceMap[K] | undefined
+    const row = await this.entities.get(`${resource}:${id}`)
+    if (resource === 'versions' && row?.snapshotBase)
+      return readVersion(
+        row,
+        await this.entities.get('versions:' + row.snapshotBase.id),
+      ) as ResourceMap[K]
+    return row?.entity as ResourceMap[K] | undefined
   }
-  async all<K extends ResourceName>(resource: K): Promise<ResourceMap[K][]> {
-    return (
-      await this.entities.where('resource').equals(resource).toArray()
-    ).map((row) => row.entity as ResourceMap[K])
+  async all<K extends ResourceName>(
+    resource: K,
+    keyVersionsOnly = false,
+  ): Promise<ResourceMap[K][]> {
+    const rows = await this.entities
+      .where('resource')
+      .equals(resource)
+      .toArray()
+    if (resource !== 'versions')
+      return rows.map((row) => row.entity as ResourceMap[K])
+    const byId = new Map(rows.map((row) => [row.entity.id, row]))
+    return rows
+      .filter((row) => !keyVersionsOnly || isKeyVersion(row.entity as Version))
+      .map(
+        (row) =>
+          readVersion(
+            row,
+            row.snapshotBase && byId.get(row.snapshotBase.id),
+          ) as ResourceMap[K],
+      )
+  }
+  async appendVersion(
+    data: Omit<Version, 'number' | 'name' | 'names'>,
+    policy: Master['values'],
+  ) {
+    let number = 1
+    let base: Version | undefined
+    for (const row of await this.entities
+      .where('resource')
+      .equals('versions')
+      .toArray()) {
+      const previous = row.entity as Version
+      if (previous.projectId !== data.projectId) continue
+      number = Math.max(number, previous.number + 1)
+      if (
+        !row.snapshotBase &&
+        !previous.finalization &&
+        !previous.deletedAt &&
+        (!base || base.number < previous.number)
+      )
+        base = previous
+    }
+    const version = {
+      ...data,
+      number,
+      name: `Version ${number}`,
+      names: { ja: `版 ${number}`, en: `Version ${number}` },
+    }
+    await this.entities.add(storeVersion(version, base, policy))
   }
   async put<K extends ResourceName>(
     resource: K,

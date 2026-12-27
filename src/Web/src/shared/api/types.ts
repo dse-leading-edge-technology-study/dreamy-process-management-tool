@@ -347,7 +347,22 @@ export interface Change extends Entity {
   exceptionCode?: string
   approvalRequired?: boolean
 }
+export interface VersionEdit {
+  actorId: string
+  actorName: string
+  occurredAt: string
+  resource: ResourceName
+  entityId: string
+  name: string
+  code?: string
+  action: 'create' | 'update' | 'delete' | 'restore'
+  fields: string[]
+  reason: string
+  published?: boolean
+  descriptionChange?: { before: string; after: string }
+}
 export interface Version extends NamedEntity {
+  edit?: VersionEdit
   projectId: string
   number: number
   baseline: boolean
@@ -729,6 +744,7 @@ export interface SearchCondition {
   value: AttributeValue
 }
 export interface ListFilters {
+  keyVersionsOnly?: boolean
   projectId?: string
   projectIds?: string[]
   processId?: string

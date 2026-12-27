@@ -568,7 +568,17 @@ export function masterDefinitions(
       text('restoreRole', '復元ロール', 'Restore role'),
       number('restoreDays', '復元期間日', 'Restore period days'),
       bool('reasonRequired', '理由必須', 'Reason required', true),
-      number('intervalDays', '保存間隔日', 'Snapshot interval', 1),
+      number('intervalDays', '保存間隔（日）', 'Snapshot interval (days)', 1),
+      number(
+        'intervalChanges',
+        '保存間隔（件数、指定時は日数より優先）',
+        'Snapshot interval (changes, overrides days)',
+      ),
+      bool(
+        'publishEdits',
+        '通常の編集も版一覧に表示',
+        'List ordinary edits as versions',
+      ),
       bool('shareDraft', '日程案共有', 'Share schedule draft'),
       bool('promoteDraft', '日程案昇格', 'Promote draft'),
     ]),

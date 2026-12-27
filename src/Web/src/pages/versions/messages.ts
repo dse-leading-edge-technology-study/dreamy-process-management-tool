@@ -1,6 +1,19 @@
 export const namespace = 'versions'
 export const ja = {
   title: '版管理',
+  showAutomatic: '自動の記録も表示',
+  editSummary: '自動の記録',
+  editor: '変更者',
+  editedAt: '変更日時',
+  editReason: '変更理由',
+  descriptionBefore: '変更前の説明',
+  descriptionAfter: '変更後の説明',
+  editAction: {
+    create: '追加',
+    update: '変更',
+    delete: '削除',
+    restore: '復元',
+  },
   left: '比較元の版',
   right: '比較先の版',
   compare: '比較する',
@@ -62,8 +75,21 @@ export const ja = {
   number: '番号',
   viewRequest: '承認申請を開く',
 }
-export const en: Record<keyof typeof ja, string> = {
+export const en: typeof ja = {
   title: 'Versions',
+  showAutomatic: 'Show automatic records',
+  editSummary: 'Automatic record',
+  editor: 'Changed by',
+  editedAt: 'Changed at',
+  editReason: 'Change reason',
+  descriptionBefore: 'Previous description',
+  descriptionAfter: 'New description',
+  editAction: {
+    create: 'Created',
+    update: 'Updated',
+    delete: 'Deleted',
+    restore: 'Restored',
+  },
   left: 'Compare from',
   right: 'Compare to',
   compare: 'Compare',
