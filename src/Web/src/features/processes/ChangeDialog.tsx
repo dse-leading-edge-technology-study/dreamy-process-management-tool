@@ -61,6 +61,7 @@ interface ChangeForm {
 export interface ChangeDialogProps {
   projectId: string
   processes: Process[]
+  initialMethod?: 'attributes'
   initialEdits?: ScheduleEdit[]
   initialDays?: number
   initialDependency?: boolean
@@ -77,6 +78,7 @@ function dependencyDraft(
 export function ChangeDialog({
   projectId,
   processes,
+  initialMethod,
   initialEdits,
   initialDays,
   initialDependency,
@@ -219,7 +221,7 @@ export function ChangeDialog({
     formState: { isDirty },
   } = useForm<ChangeForm>({
     defaultValues: {
-      method: initialEdits ? 'date' : 'days',
+      method: initialMethod ?? (initialEdits ? 'date' : 'days'),
       days: initialDependency ? '0' : (initialDays?.toString() ?? ''),
       startDate: initialEdits?.[0]?.startDate ?? processes[0]?.startDate ?? '',
       endDate: initialEdits?.[0]?.endDate ?? processes[0]?.endDate ?? '',
@@ -398,6 +400,9 @@ export function ChangeDialog({
       }
     >
       <p>{t('protected')}</p>
+      {processes.length > 1 && (
+        <p>{t('processes:selected', { count: processes.length })}</p>
+      )}
       <ul className={styles.targetList}>
         {processes.map((process) => (
           <li key={process.id}>

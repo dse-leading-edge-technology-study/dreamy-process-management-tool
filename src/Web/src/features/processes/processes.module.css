@@ -254,6 +254,9 @@
   flex-shrink: 0;
 }
 .targetList {
+  max-height: 10rem;
+  flex-shrink: 0;
+  overflow-y: auto;
   display: flex;
   flex-wrap: wrap;
   gap: 8px 24px;

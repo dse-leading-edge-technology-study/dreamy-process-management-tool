@@ -49,6 +49,11 @@ export const processes = {
     expandRow: '{{name}}を展開',
     collapseRow: '{{name}}を折畳',
     selected: '{{count}}件選択',
+    matchingCount: '{{total}}件中 {{shown}}件を表示',
+    selectMatches: '条件に合う{{count}}件すべてを選択',
+    clearSelection: '選択を解除',
+    selectionFailed:
+      '全件を取得できませんでした。選択は変更していません。最新の一覧で再度選択してください。',
     name: '工程名',
     code: '工程番号',
     status: '状態',
@@ -214,6 +219,11 @@ export const processes = {
     expandRow: 'Expand {{name}}',
     collapseRow: 'Collapse {{name}}',
     selected: '{{count}} selected',
+    matchingCount: 'Showing {{shown}} of {{total}}',
+    selectMatches: 'Select all {{count}} matching processes',
+    clearSelection: 'Clear selection',
+    selectionFailed:
+      'Could not load all results. Your selection is unchanged. Refresh the list and select again.',
     name: 'Process name',
     code: 'Process code',
     status: 'Status',
