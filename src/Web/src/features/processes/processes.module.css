@@ -21,10 +21,11 @@
 .controls:empty {
   display: none;
 }
-/* The header anchors the 表示 menu; project headers are otherwise static. */
+/* The 表示 menu is anchored here. Keep it above the selection toolbar
+   (z-index 10), which follows the header in the document. */
 .projectWorkspace .controlsHeader {
   position: relative;
-  z-index: 10;
+  z-index: 20;
 }
 .processSummary {
   display: flex;
@@ -254,6 +255,9 @@
   flex-shrink: 0;
 }
 .targetList {
+  max-height: 10rem;
+  flex-shrink: 0;
+  overflow-y: auto;
   display: flex;
   flex-wrap: wrap;
   gap: 8px 24px;

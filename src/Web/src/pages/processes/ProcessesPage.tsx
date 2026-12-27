@@ -88,6 +88,7 @@ import {
 } from '../../features/processes/workspace'
 import type { WorkspaceMode } from '../../features/processes/workspace'
 import { SearchDrawer } from '../../features/processes/SearchDrawer'
+import { useMatchingSelection } from './useMatchingSelection'
 import { getOptionalColumns } from '../../features/processes/columns'
 import type { DisplaySettings } from '../../features/processes/SearchDrawer'
 import { ProcessDetail } from '../../features/processes/ProcessDetail'
@@ -361,6 +362,7 @@ export default function ProcessesPage() {
     processes: Process[]
     edits?: ScheduleEdit[]
     initialDependency?: boolean
+    initialMethod?: 'attributes'
   }>()
   const [inline, setInline] = useState<{ id: string; field?: string }>()
   const [inlineDirty, setInlineDirty] = useState(false)
@@ -584,7 +586,22 @@ export default function ProcessesPage() {
     query.data?.forEach((id) => parentIds.add(id))
   })
   const hierarchyError = hierarchyQueries.find((query) => query.error)?.error
-  const selected = rows.filter((row) => state.selectedIds.includes(row.id))
+  const selection = useMatchingSelection(filters, state.selectedIds)
+  const total = collection.data?.pages[0]?.total
+  const selectedIds = new Set(state.selectedIds)
+  const selected = rows.filter((row) => selectedIds.has(row.id))
+  const selectAllMatches = () =>
+    selection.selectAll(
+      collection.data?.pages ?? [],
+      async () => {
+        const next = await collection.fetchNextPage({
+          cancelRefetch: false,
+          throwOnError: true,
+        })
+        return next.data?.pages ?? []
+      },
+      (ids) => dispatch({ type: 'select', ids }),
+    )
   const selectedProcess = selected[0]
   const canEdit = !cross && Boolean(metadata.data?.canEdit)
   const canCreate = !cross && Boolean(metadata.data?.canCreate)
@@ -722,7 +739,11 @@ export default function ProcessesPage() {
   }
   function openChange(
     rowIds = state.selectedIds,
-    options: { edits?: ScheduleEdit[]; initialDependency?: boolean } = {},
+    options: {
+      edits?: ScheduleEdit[]
+      initialDependency?: boolean
+      initialMethod?: 'attributes'
+    } = {},
   ) {
     const processes = rows.filter((row) => rowIds.includes(row.id))
     if (cross || !processes.length) return
@@ -1220,6 +1241,28 @@ export default function ProcessesPage() {
   const contextDeletable =
     !cross &&
     (contextProcess?.permissions?.canDelete ?? metadata.data?.canDelete)
+  const selectionActions = (
+    <>
+      <Button
+        disabled={selection.pending || !canEdit || !selected.length}
+        disabledReason={t(
+          `common:disabledReasons.${selection.pending ? 'pending' : !selected.length ? 'process' : cross ? 'readOnly' : 'permission'}`,
+        )}
+        onClick={() => openChange(undefined, { initialMethod: 'attributes' })}
+      >
+        {t('bulk')}
+      </Button>
+      <Button
+        disabled={selection.pending || !canEdit || !selected.length}
+        disabledReason={t(
+          `common:disabledReasons.${selection.pending ? 'pending' : !selected.length ? 'process' : cross ? 'readOnly' : 'permission'}`,
+        )}
+        onClick={() => openChange()}
+      >
+        {t('schedule')}
+      </Button>
+    </>
+  )
   const newProcessAction = (
     <Button
       variant="primary"
@@ -1452,24 +1495,7 @@ export default function ProcessesPage() {
                   >
                     {t('detail')}
                   </Button>
-                  <Button
-                    disabled={!canEdit || !selected.length}
-                    disabledReason={t(
-                      `common:disabledReasons.${!selected.length ? 'process' : cross ? 'readOnly' : 'permission'}`,
-                    )}
-                    onClick={() => openChange()}
-                  >
-                    {t('bulk')}
-                  </Button>
-                  <Button
-                    disabled={!canEdit || !selected.length}
-                    disabledReason={t(
-                      `common:disabledReasons.${!selected.length ? 'process' : cross ? 'readOnly' : 'permission'}`,
-                    )}
-                    onClick={() => openChange()}
-                  >
-                    {t('schedule')}
-                  </Button>
+                  {(!selected.length || viewOpen || cross) && selectionActions}
                   <Button
                     disabled={!canEdit || !selectedProcess}
                     disabledReason={t(
@@ -1630,8 +1656,17 @@ export default function ProcessesPage() {
                   </Hourglass>
                 )}
               </span>
+              {total != null && (
+                <span>
+                  {t('matchingCount', { total, shown: visible.length })} ·{' '}
+                </span>
+              )}
               <span role="status">
-                {t('selected', { count: state.selectedIds.length })}
+                {t('selected', {
+                  count: collection.isPending
+                    ? state.selectedIds.length
+                    : selected.length,
+                })}
               </span>
             </span>
             {cross && <StatusBadge status="info" label={t('readOnly')} />}
@@ -1640,6 +1675,26 @@ export default function ProcessesPage() {
         }
       />
       <div className={styles.controls}>
+        {selected.length > 0 && !cross && (
+          <Toolbar>
+            {total != null && selected.length < total && (
+              <Button
+                onClick={() => void selectAllMatches()}
+                pending={selection.pending}
+              >
+                {t('selectMatches', { count: total })}
+              </Button>
+            )}
+            {!viewOpen && selectionActions}
+            <Button
+              variant="ghost"
+              onClick={() => dispatch({ type: 'select', ids: [] })}
+            >
+              {t('clearSelection')}
+            </Button>
+          </Toolbar>
+        )}
+        {selection.failed && <p role="alert">{t('selectionFailed')}</p>}
         {state.expandedIds.length > 0 && (
           <span role="status">{t('hierarchySort')}</span>
         )}
@@ -2192,6 +2247,7 @@ export default function ProcessesPage() {
           processes={changing.processes}
           initialEdits={changing.edits}
           initialDependency={changing.initialDependency}
+          initialMethod={changing.initialMethod}
           onClose={() => setChanging(undefined)}
           onAccepted={(change) => {
             setAccepted(change)
