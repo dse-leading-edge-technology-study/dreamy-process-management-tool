@@ -24,6 +24,7 @@ export interface SummaryExportData {
   processes: readonly Process[]
   wbs?: readonly Wbs[]
   alerts?: readonly Alert[]
+  delayed?: number
   plannedEffort?: number | null
   /** Leaf processes excluded from the effort totals because effort is unset. */
   missingEffortCount?: number
@@ -404,7 +405,16 @@ export async function exportSummary(
     { field: 'project', value: project.names[options.locale] || project.name },
     { field: 'id', value: project.id },
     { field: 'period', value: `${project.startDate} — ${project.endDate}` },
-    { field: 'progress', value: summary.progress },
+    {
+      field: 'progress',
+      value: summary.progress,
+      ...(project.progressDisplay?.source === 'manual'
+        ? {
+            name:
+              options.locale === 'ja' ? '進捗（手入力）' : 'Progress (manual)',
+          }
+        : {}),
+    },
     ...(summary.attributes ?? []).map((definition) => {
       const value = project.attributes?.[definition.id] ?? null
       const option =
@@ -431,9 +441,11 @@ export async function exportSummary(
     },
     {
       field: 'delayed',
-      value: summary.processes.filter(
-        (row) => row.status !== 'completed' && row.endDate < asOf,
-      ).length,
+      value:
+        summary.delayed ??
+        summary.processes.filter(
+          (row) => row.status !== 'completed' && row.endDate < asOf,
+        ).length,
     },
     { field: 'plannedEffort', value: summary.plannedEffort ?? null },
     ...(summary.missingEffortCount

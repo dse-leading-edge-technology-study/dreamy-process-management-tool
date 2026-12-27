@@ -16,6 +16,12 @@ export interface NamedEntity extends Entity {
   description: string
 }
 export interface Project extends NamedEntity {
+  /** Display-only. The stored progress is retained for manual entry. */
+  progressDisplay?: {
+    value: number | null
+    source: 'processes' | 'manual'
+    reason?: 'no-processes' | 'not-calculable'
+  }
   code: string
   status: 'inquiry' | 'ordered' | 'active' | 'completed'
   customer: string
@@ -974,11 +980,13 @@ export interface SummaryMetric {
   missingCount?: number
 }
 export interface ProjectSummary {
+  delayResolution?: 'auto-resolve' | 'manual-resolve'
   project: Project
   metrics: SummaryMetric[]
   calculatedAt: string
 }
 export interface ProjectMetadata {
+  projectProgress?: 'processes' | 'manual'
   fields: FieldDefinition[]
   // Published custom attributes whose target is the project.
   attributes?: FieldDefinition[]

@@ -196,9 +196,24 @@ test('project context, unique navigation and headings stay consistent on direct 
               link.getAttribute('href') === '/projects'
             ),
         )
-        .map((link) => link.getAttribute('href'))
-        .filter((href) => href !== '#main-content')
-      return hrefs.filter((href, index) => hrefs.indexOf(href) !== index)
+        .map((link) => ({
+          href: link.getAttribute('href')!,
+          table: link.closest('table')?.caption?.textContent,
+        }))
+        .filter(({ href }) => href !== '#main-content')
+      // A late process must remain reachable from both the process list and
+      // Needs attention. Repeated links within either list are still errors.
+      return hrefs.filter(({ href, table }, index) =>
+        hrefs.slice(0, index).some((previous) => {
+          if (href !== previous.href) return false
+          const sections = new Set([table, previous.table])
+          return !(
+            /^\/projects\/[^/]+\/processes\/[^/]+$/.test(href) &&
+            sections.has('工程一覧') &&
+            sections.has('要確認')
+          )
+        }),
+      )
     })
     expect(duplicates).toEqual([])
   }

@@ -18,6 +18,7 @@ import {
 import { useTranslation } from '../../shared/i18n'
 import { useDisplayPreferences } from '../../shared/hooks'
 import { toDateOnly } from '../../shared/lib/dateOnly'
+import { currentSummaryAlerts } from '../../shared/lib/summaryAlerts'
 import { processDelayDays } from '../../shared/lib/processDelay'
 import { formatAttributeValue } from '../../features/attributes/format'
 import { formatProgressNumber } from '../../features/processes/progressText'
@@ -207,7 +208,13 @@ export default function SummaryPage() {
         {
           processes: currentProcesses.items,
           wbs: currentWbs.items,
-          alerts: currentAlerts.items,
+          alerts: currentSummaryAlerts(
+            currentAlerts.items,
+            currentProcesses.items,
+            toDateOnly(new Date(current.calculatedAt), display.timeZone),
+            current.delayResolution,
+          ),
+          delayed: metric('delayed')?.value ?? undefined,
           progress: metricValue('progress'),
           plannedEffort: metricValue('planned-effort'),
           missingEffortCount: metric('planned-effort')?.missingCount ?? 0,
@@ -315,15 +322,16 @@ export default function SummaryPage() {
   const pageCount = Math.ceil(overviewProcesses.length / processPageSize)
   const currentPage = Math.min(paging.page, Math.max(0, pageCount - 1))
   const base = `/projects/${encodeURIComponent(project.id)}`
-  const visibleWarnings = (alerts.data?.items ?? []).filter(
-    (alert) =>
-      alert.status !== 'resolved' &&
-      preferences.data!.summaryAlerts.includes(alert.type),
-  )
   const processById = new Map(
     (processes.data ?? []).map((process) => [process.id, process]),
   )
   const today = toDateOnly(new Date(), display.timeZone)
+  const visibleWarnings = currentSummaryAlerts(
+    alerts.data?.items ?? [],
+    processes.data ?? [],
+    today,
+    summary.data.delayResolution,
+  ).filter((alert) => preferences.data!.summaryAlerts.includes(alert.type))
   const alertLink = (alert: Alert) =>
     alert.processId
       ? `${base}/processes/${encodeURIComponent(alert.processId)}`
@@ -463,7 +471,12 @@ export default function SummaryPage() {
                   <dl className={styles.attributes}>
                     {selectedFields.map((field) => (
                       <div key={field.id}>
-                        <dt>{field.names[locale] || field.names.ja}</dt>
+                        <dt>
+                          {field.names[locale] || field.names.ja}
+                          {field.id === 'progress' &&
+                            project.progressDisplay?.source === 'manual' &&
+                            ' (' + t('manual', { ns: 'projects' }) + ')'}
+                        </dt>
                         <dd>
                           {formatField(field)}
                           {field.unit && formatField(field) !== '—' && (
@@ -646,7 +659,19 @@ export default function SummaryPage() {
                     {metricVisible.map((metric) => (
                       <div key={metric.id}>
                         <dt>{metric.names[locale] || metric.names.ja}</dt>
-                        <dd>
+                        <dd
+                          title={
+                            metric.id === 'progress' && metric.value === null
+                              ? t(
+                                  project.progressDisplay?.reason ===
+                                    'no-processes'
+                                    ? 'noProcesses'
+                                    : 'progressUnavailable',
+                                  { ns: 'projects' },
+                                )
+                              : undefined
+                          }
+                        >
                           {metric.value === null
                             ? '—'
                             : metric.id === 'progress'

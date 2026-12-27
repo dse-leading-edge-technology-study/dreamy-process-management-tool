@@ -36,6 +36,14 @@ async function client() {
 describe('project basic information validation and concurrency', () => {
   it('guards required values, bounded progress and date order without saving invalid input', async () => {
     const { api, project } = await client()
+    const metadata = await api.getProjectMetadata(project.id)
+    vi.spyOn(api, 'getProjectMetadata').mockResolvedValue({
+      ...metadata,
+      projectProgress: 'manual',
+      fields: metadata.fields.map((field) =>
+        field.id === 'progress' ? { ...field, editable: true } : field,
+      ),
+    })
     const update = vi.spyOn(api, 'update')
     const closed = setup(api, project)
     const name = await screen.findByRole('textbox', { name: '案件名' })
@@ -68,6 +76,17 @@ describe('project basic information validation and concurrency', () => {
       startDate: project.startDate,
       endDate: project.startDate,
     })
+  })
+  it('shows the calculated progress without editing the stored manual value', async () => {
+    const { api, project } = await client()
+    const close = setup(api, project)
+    const input = await screen.findByLabelText('進捗（工程から集計）')
+    expect(input).toBeDisabled()
+    expect(input).toHaveValue('—')
+    await userEvent.type(screen.getByRole('textbox', { name: '案件名' }), 'A')
+    await userEvent.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() => expect(close).toHaveBeenCalledOnce())
+    expect((await api.get('projects', project.id)).progress).toBe(42)
   })
   it('focuses the invalid date and clears the error when the start is corrected', async () => {
     const { api, project } = await client()

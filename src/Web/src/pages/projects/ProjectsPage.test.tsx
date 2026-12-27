@@ -81,7 +81,18 @@ describe('project list controls', () => {
     const row = (
       await screen.findByRole('link', { name: project.names.ja })
     ).closest('tr')!
-    expect(row).toHaveTextContent('42.00%')
+    expect(row).toHaveTextContent('—')
+    expect(row).not.toHaveTextContent('42.00%')
+    const large = await api.get('projects', 'project-4')
+    const value = (await api.getProjectSummary(large.id)).metrics.find(
+      (m) => m.id === 'progress',
+    )!.value!
+    const largeRow = (
+      await screen.findByRole('link', { name: large.names.ja })
+    ).closest('tr')!
+    expect(largeRow).toHaveTextContent(
+      (Math.trunc(value * 100) / 100).toFixed(2) + '%',
+    )
     expect((await api.get('projects', project.id)).progress).toBe(42)
   })
   it('uses the navigation title without duplicating the my-work destination', async () => {

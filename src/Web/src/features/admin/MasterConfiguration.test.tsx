@@ -814,3 +814,29 @@ it('renders all seven API-defined basic roles and their initial permissions', as
     canEdit: true,
   })
 })
+it('offers manual entry when an existing progress policy has an older saved schema', async () => {
+  await i18n.changeLanguage('en')
+  const api = setup(
+    'progress-policy',
+    {
+      defaults: { projectProgress: 'processes' },
+      fields: [
+        {
+          ...field('projectProgress', 'select'),
+          includeInSavedSchema: true,
+          options: ['processes', 'manual'].map((code) => ({
+            code,
+            names: { ja: code, en: code },
+          })),
+        },
+      ],
+    },
+    { schema: [field('previous')] },
+  )
+  const setting = screen.getByLabelText('projectProgress')
+  expect(setting).toHaveValue('processes')
+  fireEvent.change(setting, { target: { value: 'manual' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save draft' }))
+  await waitFor(() => expect(api.update).toHaveBeenCalledOnce())
+  expect(api.update.mock.calls[0][2].values?.projectProgress).toBe('manual')
+})

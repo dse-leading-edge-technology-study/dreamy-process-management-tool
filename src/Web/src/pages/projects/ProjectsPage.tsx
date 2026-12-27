@@ -178,6 +178,31 @@ export default function ProjectsPage() {
     if (key === 'customer') return 'name'
     return 'code'
   }
+  const progressValue = (row: Project) =>
+    row.progressDisplay ? row.progressDisplay.value : row.progress
+  const progressCell = (row: Project) => {
+    const value = progressValue(row)
+    if (value === null) {
+      const reason = t(
+        row.progressDisplay?.reason === 'no-processes'
+          ? 'noProcesses'
+          : 'progressUnavailable',
+      )
+      return (
+        <span title={reason} aria-label={reason}>
+          —
+        </span>
+      )
+    }
+    return (
+      <>
+        {formatProgressNumber(value, display)}%
+        {row.progressDisplay?.source === 'manual' && (
+          <small> {t('manual')}</small>
+        )}
+      </>
+    )
+  }
   const columns: Column<Project>[] = [
     {
       key: 'name',
@@ -236,6 +261,18 @@ export default function ProjectsPage() {
                 attributeFormat,
               ),
           }
+        if (key === 'progress')
+          return {
+            key,
+            label: columnLabels[key],
+            kind: columnKind(key),
+            sortable: true,
+            sortValue: progressValue,
+            render: progressCell,
+            ...(metadata.data?.projectProgress === 'manual'
+              ? { width: 128 }
+              : {}),
+          }
         return {
           key,
           label: columnLabels[key],
@@ -249,8 +286,6 @@ export default function ProjectsPage() {
                 status={project.status}
                 label={t(`statuses.${project.status}`)}
               />
-            ) : key === 'progress' ? (
-              `${formatProgressNumber(project.progress, display)}%`
             ) : key === 'startDate' || key === 'endDate' ? (
               project[key] ? (
                 display.formatDate(project[key])
