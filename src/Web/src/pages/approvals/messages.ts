@@ -51,6 +51,10 @@ export const ja = {
   forbidden: '操作権限がありません。権限を確認してください。',
   unknown: '受付結果を確認してください。確認前に再送しないでください。',
   correlation: '問い合わせ ID',
+  numberInUse:
+    '工程番号「{{number}}」が既に使われています。差し戻して番号の見直しを依頼してください。',
+  entryPolicyConflict:
+    '現在の工程番号・完了条件を満たしていません。差し戻して内容の見直しを依頼してください。',
   outcome: '受付確認',
   approvedBy: '判定者',
   decisionAt: '判定日時',
@@ -198,6 +202,10 @@ export const en = {
   unknown:
     'Check whether the request was received. Do not resend before checking.',
   correlation: 'Correlation ID',
+  numberInUse:
+    'Process code “{{number}}” is already in use. Return the proposal to request a different code.',
+  entryPolicyConflict:
+    'The proposed process does not meet the current code or completion rules. Return it for revision.',
   outcome: 'Check receipt',
   approvedBy: 'Decided by',
   decisionAt: 'Decision time',

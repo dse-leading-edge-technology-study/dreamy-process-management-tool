@@ -1,0 +1,8 @@
+.conflict {
+  flex: 1 1 16rem;
+  align-self: center;
+  overflow-wrap: anywhere;
+  color: var(--danger);
+  max-height: 12dvh;
+  overflow: auto;
+}

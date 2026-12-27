@@ -131,3 +131,69 @@ test('the requester can find a return and propose a new shift from the original 
   await expect(row).toContainText('2026-11-21')
   await expect(row).toContainText('2026-11-24')
 })
+
+test('生成の承認時に別案件と番号が重なった場合、相手の名前を出さずに差し戻せる', async ({
+  page,
+}) => {
+  test.setTimeout(65000)
+  const notice = await requestGeneration(page)
+  await notice.click()
+  const proposal = page.getByRole('dialog', { name: '工程の追加' })
+  await expect(proposal).toBeVisible()
+  // A global numbering policy is published and another project uses the
+  // proposed number before this approver clicks Approve.
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        const read = indexedDB.open('process-workspace-v1')
+        read.onerror = () => reject(read.error)
+        read.onsuccess = () => {
+          const db = read.result
+          const tx = db.transaction('entities', 'readwrite')
+          const entities = tx.objectStore('entities')
+          const masters = entities.index('resource').getAll('masters')
+          masters.onsuccess = () => {
+            const policy = masters.result.find(
+              (value) => value.entity.kind === 'progress-policy',
+            )
+            policy.entity.values.duplicateCode = 'all-projects'
+            entities.put(policy)
+          }
+          const other = entities.get('processes:process-2-3')
+          other.onsuccess = () => {
+            other.result.entity.name = '別案件でのみ参照できる名前'
+            other.result.entity.code = 'GEN-3'
+            entities.put(other.result)
+          }
+          tx.oncomplete = () => {
+            db.close()
+            resolve()
+          }
+          tx.onabort = () => reject(tx.error)
+        }
+      }),
+  )
+  await proposal.getByLabel('判定理由').fill('番号を照合')
+  await proposal.getByRole('button', { name: '承認', exact: true }).click()
+  await page
+    .getByRole('dialog', { name: '承認しますか？' })
+    .getByRole('button', { name: '承認', exact: true })
+    .click()
+  await expect(
+    proposal.getByRole('alert').filter({ hasText: '工程番号「GEN-3」' }),
+  ).toBeInViewport({ ratio: 0.99 })
+  await expect(proposal).not.toContainText('別案件でのみ参照できる名前')
+  await expect(
+    proposal.getByRole('heading', { name: '競合', exact: true }),
+  ).toHaveCount(0)
+  await expect(
+    proposal.getByRole('button', { name: '差し戻し', exact: true }),
+  ).toBeEnabled()
+  await page.screenshot({
+    path:
+      '../../screenshots/' +
+      new Date().toISOString().slice(0, 10) +
+      '/generation-code-clash.png',
+  })
+  await decide(page, proposal, '差し戻し', '工程番号の再採番をお願いします')
+})

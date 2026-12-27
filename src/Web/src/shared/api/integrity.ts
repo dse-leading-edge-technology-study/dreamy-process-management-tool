@@ -1,4 +1,5 @@
 import type {
+  ChangeDiff,
   Master,
   Process,
   ProcessEntryPolicy,
@@ -89,20 +90,18 @@ export function assignProcessCode(
   }
   const duplicate = siblings.find((row) => row.code.trim() === process.code)
   if (duplicate && policy.duplicateCode !== 'warn-duplicate')
-    // A globally reserved number must not expose names from private projects.
-    throw problem(422, 'duplicate-process-code', {
-      code: duplicate.projectId === process.projectId ? [duplicate.name] : [],
-    })
+    throw codeConflict(process, duplicate)
 }
 
-export function validateProcessCollections(
-  process: Process,
-  processes: Process[],
-  versions: Version[],
-  resources: Resource[],
-  userIds: string[],
-  policy: ProcessEntryPolicy,
-) {
+function codeConflict(process: Process, duplicate: Process) {
+  // A globally reserved number must not expose names from private projects.
+  return problem(422, 'duplicate-process-code', {
+    code: duplicate.projectId === process.projectId ? [duplicate.name] : [],
+    processCode: [process.code.trim()],
+  })
+}
+
+function validateCompletion(process: Process, policy: ProcessEntryPolicy) {
   if (process.status === 'completed') {
     if (policy.completionDate === 'require-end' && !process.actualEndDate)
       throw problem(422, 'completion-date-required', {
@@ -119,6 +118,50 @@ export function validateProcessCollections(
     process.progress === 100
   )
     throw problem(422, 'progress-status', { status: ['progress-status'] })
+}
+
+// Approval may follow a policy change or a number reservation in a different
+// project. Check the entire result before writing the first row. A swap of
+// two codes is valid, and approval must never rewrite a reviewed code.
+export function validateProposedEntries(
+  diffs: readonly ChangeDiff[],
+  stored: Process[],
+  policy: ProcessEntryPolicy,
+) {
+  const changed = new Set(diffs.map((diff) => diff.entityId))
+  const reservations = new Map<string, Process>()
+  const key = (row: Process) =>
+    policy.duplicateCode === 'all-projects'
+      ? row.code.trim()
+      : JSON.stringify([row.projectId, row.code.trim()])
+  for (const row of stored) {
+    if (!row.deletedAt && !changed.has(row.id)) reservations.set(key(row), row)
+  }
+  for (const diff of diffs) {
+    const after = diff.after as Process | null
+    if (!after || after.deletedAt) continue
+    if (!after.code.trim()) {
+      if (policy.blankCode !== 'allow-blank')
+        throw problem(422, 'process-code-required', { code: ['required'] })
+    } else if (policy.duplicateCode !== 'warn-duplicate') {
+      const number = key(after)
+      const duplicate = reservations.get(number)
+      if (duplicate) throw codeConflict(after, duplicate)
+      reservations.set(number, after)
+    }
+    validateCompletion(after, policy)
+  }
+}
+
+export function validateProcessCollections(
+  process: Process,
+  processes: Process[],
+  versions: Version[],
+  resources: Resource[],
+  userIds: string[],
+  policy: ProcessEntryPolicy,
+) {
+  validateCompletion(process, policy)
   const ids = new Set<string>(),
     links = new Set<string>()
   for (const relation of process.relationships ?? []) {

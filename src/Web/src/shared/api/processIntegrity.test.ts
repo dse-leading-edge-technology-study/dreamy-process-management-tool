@@ -3,6 +3,7 @@ import { afterEach, expect, it } from 'vitest'
 import { WorkspaceDatabase } from './database'
 import type { ProcessEntryPolicy } from './types'
 import { createStubApi } from './stub'
+import { processEntryPolicy, validateProposedEntries } from './integrity'
 
 const open = () => createStubApi({ databaseName: crypto.randomUUID() })
 let api: ReturnType<typeof open>
@@ -139,4 +140,149 @@ it('keeps the completion date requirement independent of the warning-only status
       status: 'completed',
     }),
   ).rejects.toMatchObject({ problem: { code: 'completion-date-required' } })
+})
+
+async function generate(idempotencyKey = 'generation-integration') {
+  const project = await api.get('projects', 'project-1')
+  const preview = await api.trialGeneration({
+    projectId: project.id,
+    baseVersion: project.version,
+    startDate: '2026-12-01',
+    policy: 'preserve-manual',
+  })
+  return api.applyGeneration({
+    previewId: preview.id,
+    reason: 'initial run',
+    idempotencyKey,
+  })
+}
+const approve = (change: { id: string; version: number }) =>
+  api.decideChange({
+    changeId: change.id,
+    version: change.version,
+    decision: 'approve',
+    reason: 'reviewed',
+  })
+
+it('reserves existing manual codes before the generation preview and keeps them unique after approval', async () => {
+  api = open()
+  const row = await api.get('processes', 'process-1-3')
+  await api.update('processes', row.id, { version: row.version, code: 'GEN-1' })
+  const proposal = await generate()
+  const generated = proposal.diffs.map(
+    (diff) => (diff.after as { code: string }).code,
+  )
+  expect(generated).not.toContain('GEN-1')
+  expect(new Set(generated).size).toBe(3)
+  await approve(proposal)
+  const codes = (
+    await api.list('processes', { projectId: row.projectId })
+  ).items.map((process) => process.code)
+  expect(new Set(codes).size).toBe(codes.length)
+  expect(codes).toEqual(expect.arrayContaining(generated))
+  const latest = await api.get('projects', row.projectId)
+  const again = await api.trialGeneration({
+    projectId: row.projectId,
+    baseVersion: latest.version,
+    startDate: '2026-12-14',
+    policy: 'replace-generated',
+  })
+  expect(
+    again.diffs.map((diff) => (diff.after as { code: string }).code),
+  ).toEqual(generated)
+})
+
+it('rechecks all proposed codes in one transaction when another project has reserved a number after submission', async () => {
+  await configure({ duplicateCode: 'all-projects' })
+  const pending = await generate()
+  const other = await api.get('processes', 'process-2-3')
+  const reserved = (pending.diffs.at(-1)!.after as { code: string }).code
+  await api.update('processes', other.id, {
+    version: other.version,
+    code: reserved,
+  })
+  await expect(approve(pending)).rejects.toMatchObject({
+    problem: { code: 'duplicate-process-code', errors: { code: [] } },
+  })
+  expect((await api.get('changes', pending.id)).status).toBe('pending')
+  expect((await api.list('processes', { projectId: 'project-1' })).total).toBe(
+    5,
+  )
+  const retried = await generate('recalculated')
+  expect(
+    retried.diffs.map((diff) => (diff.after as { code: string }).code),
+  ).not.toContain(reserved)
+})
+
+it('shows the reopening in the actual release preview and does not leave a completed row without an end date', async () => {
+  api = open()
+  const row = await api.get('processes', 'process-1-3')
+  const completed = await api.update('processes', row.id, {
+    version: row.version,
+    status: 'completed',
+    progress: 100,
+    actualStartDate: row.startDate,
+    actualEndDate: row.endDate,
+  })
+  const project = await api.get('projects', row.projectId)
+  const preview = await api.previewActualRelease({
+    projectId: row.projectId,
+    processId: row.id,
+    version: completed.version,
+    baseVersion: project.version,
+    reason: 'correct a mistaken completion',
+  })
+  expect(preview.diffs[0].after).toMatchObject({
+    status: 'in-progress',
+    progress: 100,
+    actualEndDate: null,
+  })
+  const pending = await api.submitChange({
+    previewId: preview.id,
+    reason: 'correct a mistaken completion',
+    idempotencyKey: 'release-completion',
+  })
+  await approve(pending)
+  expect(await api.get('processes', row.id)).toMatchObject({
+    status: 'in-progress',
+    progress: 100,
+    actualEndDate: null,
+  })
+})
+
+it('validates the reviewed set as a whole without altering or auto-numbering proposal contents', async () => {
+  api = open()
+  const a = await api.get('processes', 'process-1-3')
+  const b = await api.get('processes', 'process-1-4')
+  const policy = processEntryPolicy([])
+  const swap = [
+    {
+      resource: 'processes' as const,
+      entityId: a.id,
+      before: a,
+      after: { ...a, code: b.code },
+    },
+    {
+      resource: 'processes' as const,
+      entityId: b.id,
+      before: b,
+      after: { ...b, code: a.code },
+    },
+  ]
+  expect(() => validateProposedEntries(swap, [a, b], policy)).not.toThrow()
+  swap[1].after.code = ' ' + b.code + ' '
+  expect(() => validateProposedEntries(swap, [a, b], policy)).toThrow(
+    'duplicate-process-code',
+  )
+  swap[1].after.code = ' '
+  expect(() => validateProposedEntries(swap, [a, b], policy)).toThrow(
+    'process-code-required',
+  )
+  expect(swap[1].after.code).toBe(' ')
+  swap[1].after.code = a.code
+  swap[1].after.status = 'completed'
+  swap[1].after.progress = 100
+  expect(() => validateProposedEntries(swap, [a, b], policy)).toThrow(
+    'completion-date-required',
+  )
 })

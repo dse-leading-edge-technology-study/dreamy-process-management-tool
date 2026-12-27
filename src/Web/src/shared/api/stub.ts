@@ -69,6 +69,7 @@ import { basicRoleDefinitions, masterDefinitions } from './catalog'
 import {
   assignProcessCode,
   processEntryPolicy,
+  validateProposedEntries,
   validateMasterCollections,
   validateProcessCollections,
 } from './integrity'
@@ -1800,6 +1801,15 @@ class PersistentWorkspaceApi implements StubApi {
         exception.operation === 'fixed-release'
           ? { ...process, fixed: false }
           : { ...process, actualStartDate: null, actualEndDate: null }
+      // Reopening is visible in the preview, including when the exception
+      // permits direct application. Keep the reported progress for correction.
+      if (
+        exception.operation === 'actual-release' &&
+        after.status === 'completed' &&
+        processEntryPolicy(await this.db.all('masters')).completionDate ===
+          'require-end'
+      )
+        after.status = 'in-progress'
       if (exception.operation === 'draft-promotion')
         throw problem(422, 'invalid-exception')
       if (
@@ -3238,6 +3248,15 @@ class PersistentWorkspaceApi implements StubApi {
                 throw problem(409, 'stale-change-set')
             }
           }
+          const entries = change.diffs.filter(
+            (diff) => diff.resource === 'processes',
+          )
+          if (entries.length)
+            validateProposedEntries(
+              entries,
+              await this.db.all('processes'),
+              processEntryPolicy(await this.db.all('masters')),
+            )
           for (const diff of change.diffs) {
             const current = await this.db.read(diff.resource, diff.entityId)
             if (
@@ -3494,7 +3513,8 @@ class PersistentWorkspaceApi implements StubApi {
         throw problem(422, 'validation-failed', {
           effortMultiplier: ['invalid-number'],
         })
-      const all = (await this.db.all('processes')).filter(
+      const storedProcesses = await this.db.all('processes')
+      const all = storedProcesses.filter(
         (row) => row.projectId === project.id && !row.deletedAt,
       )
       const rules = await this.effectiveGenerationRules(project.id, template)
@@ -3717,6 +3737,21 @@ class PersistentWorkspaceApi implements StubApi {
       )
         throw problem(422, 'template-outside-validity')
       const inherited = await this.inheritedAttributes(project)
+      // Allocate only new numbers. A regenerated process keeps the code
+      // already used by the workbook, even if earlier codes have freed up.
+      const entryPolicy = processEntryPolicy(await this.db.all('masters'))
+      const reserved = new Set(
+        (entryPolicy.duplicateCode === 'all-projects' ? storedProcesses : all)
+          .filter((row) => !row.deletedAt)
+          .map((row) => row.code.trim()),
+      )
+      let nextCode = 1
+      function generationCode() {
+        while (reserved.has('GEN-' + nextCode)) nextCode++
+        const code = 'GEN-' + nextCode++
+        reserved.add(code)
+        return code
+      }
       names.forEach(([ja, en], i) => {
         const generationKey = keyAt(i),
           before = all.find((row) => row.generationKey === generationKey)
@@ -3738,7 +3773,7 @@ class PersistentWorkspaceApi implements StubApi {
           names: { ja, en },
           description: before?.description ?? '',
           projectId: project.id,
-          code: `GEN-${i + 1}`,
+          code: before?.code.trim() || generationCode(),
           parentId:
             structure?.[i].parentIndex !== null &&
             structure?.[i].parentIndex !== undefined

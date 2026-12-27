@@ -177,17 +177,15 @@ export function ProposalDetails({ proposal }: { proposal: Change }) {
           t('none')
         )}
       </Card>
-      {proposal.conflicts && (
+      {/* An empty list on a loaded proposal is not a live conflict check.
+          Approval can still fail on a reservation in another project. */}
+      {Boolean(proposal.conflicts?.length) && (
         <Card title={t('conflicts')}>
-          {proposal.conflicts.length ? (
-            <ul>
-              {proposal.conflicts.map((item, index) => (
-                <li key={index}>{item}</li>
-              ))}
-            </ul>
-          ) : (
-            t('none')
-          )}
+          <ul>
+            {proposal.conflicts?.map((item, index) => (
+              <li key={index}>{item}</li>
+            ))}
+          </ul>
         </Card>
       )}
       {proposal.externalImpact && (
