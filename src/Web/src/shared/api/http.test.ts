@@ -299,6 +299,12 @@ describe('HTTP API boundary', () => {
         'GET',
       ],
       [() => api.getProjectSummary('p'), '/projects/p/summary', 'GET'],
+      [() => api.inspectPlan('p'), '/projects/p/plan-inspections', 'GET'],
+      [
+        () => api.inspectPlan('p', 'v/1'),
+        '/projects/p/plan-inspections?sourceVersionId=v%2F1',
+        'GET',
+      ],
       [
         () => api.getProcessMetadata('p'),
         '/projects/p/process-metadata',

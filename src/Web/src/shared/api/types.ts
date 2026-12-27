@@ -976,6 +976,7 @@ export interface ProjectMetadata {
   canEdit: boolean
 }
 export interface FinalizeVersionInput {
+  confirmedPlanErrors?: string[]
   projectId: string
   sourceVersionId: string
   version: number
@@ -1063,6 +1064,11 @@ export interface WorkspaceApi {
   trialGeneration(input: GenerationInput): Promise<Change>
   applyGeneration(input: SubmitChangeInput): Promise<Change>
   previewRestore(input: RestoreInput): Promise<Change>
+  inspectPlan(
+    projectId: string,
+    sourceVersionId?: string,
+    signal?: AbortSignal,
+  ): Promise<import('./planInspection').PlanInspection>
   finalizeVersion(input: FinalizeVersionInput): Promise<Version>
   compareVersions(
     projectId: string,

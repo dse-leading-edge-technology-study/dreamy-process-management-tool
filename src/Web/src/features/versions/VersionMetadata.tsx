@@ -17,6 +17,12 @@ import {
   DataTable,
 } from '../../shared/ui'
 import { Failure } from '../governance/Failure'
+import {
+  inspectionErrors,
+  scopedInspection,
+} from '../../shared/api/planInspection'
+import { usePlanInspection } from '../plan-inspection/usePlanInspection'
+import { InspectionResults } from '../plan-inspection/PlanInspection'
 import { Receipt } from '../governance/Receipt'
 
 export function VersionMetadata({
@@ -45,6 +51,35 @@ export function VersionMetadata({
   const [processIds, setProcessIds] = useState<string[]>([])
   const [orderNumber, setOrderNumber] = useState('')
   const [operationId] = useState(() => crypto.randomUUID())
+  const inspection = usePlanInspection(
+    finalize ? version.data?.projectId : undefined,
+    versionId,
+  )
+  const [confirmation, setConfirmation] = useState<string | null>(null)
+  const unit = version.data?.policy?.finalizationUnit
+  const scope =
+    unit === 'process'
+      ? processIds
+      : unit === 'order'
+        ? version.data?.snapshot.processes
+            .filter(
+              (row) =>
+                orderNumber.trim() &&
+                row.attributes.orderNumber === orderNumber.trim(),
+            )
+            .map((row) => row.id)
+        : undefined
+  const report =
+    inspection.data && !inspection.error && !inspection.isFetching
+      ? scopedInspection(inspection.data, scope)
+      : undefined
+  const errors = report ? inspectionErrors(report) : []
+  const checkKey = JSON.stringify([scope, errors])
+  const confirmed = confirmation === checkKey
+  const needsReview =
+    finalize &&
+    (!report ||
+      (errors.length > 0 && (!report.allowFinalizeWithErrors || !confirmed)))
   const createVersion = useMutation({
     mutationFn: () =>
       api.finalizeVersion({
@@ -60,6 +95,7 @@ export function VersionMetadata({
         description: description ?? '',
         baseline: baseline ?? false,
         idempotencyKey: operationId,
+        ...(confirmed && errors.length > 0 && { confirmedPlanErrors: errors }),
         ...(version.data?.policy?.finalizationUnit === 'process'
           ? { processIds }
           : {}),
@@ -103,7 +139,7 @@ export function VersionMetadata({
         setValidation(true)
         return
       }
-      createVersion.mutate()
+      if (!needsReview) createVersion.mutate()
       return
     }
     save.mutate(
@@ -152,9 +188,10 @@ export function VersionMetadata({
             onClick={() => {
               void Promise.all([
                 version.refetch(),
-                ...(finalize ? [project.refetch()] : []),
+                ...(finalize ? [project.refetch(), inspection.refetch()] : []),
               ]).then((results) => {
                 if (results.every((result) => !result.error)) {
+                  setConfirmation(null)
                   save.reset()
                   if (!(
                     createVersion.error instanceof ApiError &&
@@ -171,11 +208,25 @@ export function VersionMetadata({
             variant="primary"
             pending={pending}
             disabled={
-              !item || !dirty || Boolean(error) || (finalize && !project.data)
+              !item ||
+              !dirty ||
+              Boolean(error) ||
+              (finalize && !project.data) ||
+              needsReview
             }
-            disabledReason={t(
-              `common:disabledReasons.${!item || (finalize && !project.data) ? 'loading' : error ? 'receipt' : 'unchanged'}`,
-            )}
+            disabledReason={
+              needsReview
+                ? t(
+                    !report
+                      ? 'common:disabledReasons.loading'
+                      : report.allowFinalizeWithErrors
+                        ? 'planInspection:confirmFirst'
+                        : 'planInspection:blocked',
+                  )
+                : t(
+                    `common:disabledReasons.${!item || (finalize && !project.data) ? 'loading' : error ? 'receipt' : 'unchanged'}`,
+                  )
+            }
             onClick={onSave}
           >
             {t('save')}
@@ -193,6 +244,9 @@ export function VersionMetadata({
             void version.refetch()
           }}
         />
+      )}
+      {error instanceof ApiError && error.problem.code.startsWith('plan-') && (
+        <p role="alert">{t('planInspection:stale')}</p>
       )}
       {createVersion.error && (
         <Receipt
@@ -279,6 +333,38 @@ export function VersionMetadata({
                 validation && !orderNumber.trim() ? t('required') : undefined
               }
             />
+          )}
+          {finalize && (
+            <>
+              {inspection.isFetching && (
+                <p role="status">{t('planInspection:checking')}</p>
+              )}
+              {inspection.error && (
+                <Failure
+                  error={inspection.error}
+                  onReload={() => void inspection.refetch()}
+                />
+              )}
+              {report && (scope === undefined || scope.length > 0) && (
+                <>
+                  <h3>{t('planInspection:source')}</h3>
+                  <InspectionResults report={report} />
+                  {errors.length > 0 &&
+                    (report.allowFinalizeWithErrors ? (
+                      <CheckboxField
+                        label={t('planInspection:confirm')}
+                        checked={confirmed}
+                        onChange={(checked) =>
+                          setConfirmation(checked ? checkKey : null)
+                        }
+                        disabled={pending}
+                      />
+                    ) : (
+                      <p role="alert">{t('planInspection:blocked')}</p>
+                    ))}
+                </>
+              )}
+            </>
           )}
         </>
       )}

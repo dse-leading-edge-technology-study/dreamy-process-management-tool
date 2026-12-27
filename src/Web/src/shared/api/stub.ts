@@ -53,6 +53,11 @@ import type {
   ResourceKind,
   Terminology,
 } from './types'
+import {
+  inspectPlan,
+  inspectionErrors,
+  scopedInspection,
+} from './planInspection'
 import { ApiError, problem } from './errors'
 import { WorkspaceDatabase, touch } from './database'
 import {
@@ -326,6 +331,30 @@ class PersistentWorkspaceApi implements StubApi {
     return !projectId || user.projectIds.includes(String(projectId))
   }
   private masterForRead(master: Master): Master {
+    if (master.kind === 'version-policy') {
+      const definition = masterDefinitions().find(
+        (entry) => entry.kind === 'version-policy',
+      )!
+      const extend = (schema: Master['schema']) =>
+        schema?.length
+          ? [
+              ...schema,
+              ...definition.fields.filter(
+                (field) =>
+                  (field.id.startsWith('check') ||
+                    field.id === 'allowFinalizeWithErrors') &&
+                  !schema.some((saved) => saved.id === field.id),
+              ),
+            ]
+          : schema
+      return {
+        ...master,
+        schema: extend(master.schema),
+        ...(master.draft && {
+          draft: { ...master.draft, schema: extend(master.draft.schema) },
+        }),
+      }
+    }
     if (master.kind !== 'resource') return master
     return {
       ...this.withoutResourceChoices(master),
@@ -826,6 +855,28 @@ class PersistentWorkspaceApi implements StubApi {
       await this.require('masters', templateId),
     )
   }
+  async inspectPlan(
+    projectId: string,
+    sourceVersionId?: string,
+    signal?: AbortSignal,
+  ) {
+    await this.gate(signal)
+    await this.require('projects', projectId)
+    const source = sourceVersionId
+      ? await this.require('versions', sourceVersionId)
+      : undefined
+    if (source && source.projectId !== projectId)
+      throw problem(404, 'not-found')
+    const rows = source?.snapshot.processes ?? (await this.db.all('processes'))
+    const masters = await this.db.all('masters')
+    signal?.throwIfAborted()
+    return inspectPlan(
+      rows.filter(
+        (row) => row.projectId === projectId && this.visible('processes', row),
+      ),
+      masters,
+    )
+  }
   async finalizeVersion(
     input: Parameters<WorkspaceApi['finalizeVersion']>[0],
   ): Promise<ResourceMap['versions']> {
@@ -880,6 +931,23 @@ class PersistentWorkspaceApi implements StubApi {
               .map((process) => process.id)
             if (!entityIds.length) throw problem(422, 'order-not-found')
           }
+          // Recheck the immutable source and published policy inside the write
+          // transaction, including when the policy changed since the preview.
+          const report = scopedInspection(
+            inspectPlan(
+              source.snapshot.processes,
+              await this.db.all('masters'),
+            ),
+            unit === 'project' ? undefined : entityIds,
+          )
+          const errors = inspectionErrors(report)
+          if (errors.length && !report.allowFinalizeWithErrors)
+            throw problem(422, 'plan-finalization-blocked')
+          if (
+            errors.length &&
+            stableJson(input.confirmedPlanErrors) !== stableJson(errors)
+          )
+            throw problem(409, 'plan-confirmation-required')
           const versions = (await this.db.all('versions')).filter(
             (version) => version.projectId === project.id,
           )
