@@ -8,7 +8,9 @@ export interface DeletionImpact {
   processes: number
   tasks: number
   dependents: number
+  duplicateCode?: string
   blockedBy?:
+    | 'duplicate-process-code'
     | 'project-has-processes'
     | 'has-children'
     | 'in-use'
@@ -54,19 +56,49 @@ export async function deletionImpact(
   const liveTasks = (await db.all('wbs')).filter(
     (task) => task.projectId === projectId && !task.deletedAt,
   )
-  const active = (await db.all('processes')).filter(
+  const processes = await db.all('processes')
+  const active = processes.filter(
     (process) => process.projectId === projectId && !process.deletedAt,
   )
   const common = { version: row.version, deleted: Boolean(row.deletedAt) }
   if (!('projectId' in row)) {
-    const policy = (await db.all('masters')).find(
-      (master) =>
-        master.kind === 'version-policy' &&
-        master.status === 'published' &&
-        !master.deletedAt,
+    const published = (await db.all('masters')).filter(
+      (master) => master.status === 'published' && !master.deletedAt,
     )
+    const policy = published.find((master) => master.kind === 'version-policy')
     const cascade = policy?.values.projectDeletion === 'cascade'
     const batch = row.deletedAt ? await deletionBatch(db, row) : []
+    // A number may have been reused while the project was deleted. Only
+    // return the affected project's own number, never another project's data.
+    const globalCodes =
+      published.find((master) => master.kind === 'progress-policy')?.values
+        .duplicateCode === 'all-projects'
+    if (globalCodes && batch.length) {
+      const numbers = new Set(
+        processes
+          .filter(
+            (process) => !process.deletedAt && process.projectId !== projectId,
+          )
+          .map((process) => process.code.trim())
+          .filter(Boolean),
+      )
+      const restoring = new Set(batch.map(({ id }) => id))
+      const duplicate = processes.find(
+        (process) =>
+          process.projectId === projectId &&
+          restoring.has(process.id) &&
+          numbers.has(process.code.trim()),
+      )
+      if (duplicate)
+        return {
+          ...common,
+          processes: active.length + batch.length,
+          tasks: liveTasks.length,
+          dependents: 0,
+          blockedBy: 'duplicate-process-code',
+          duplicateCode: duplicate.code.trim(),
+        }
+    }
     return {
       ...common,
       processes: active.length + batch.length,
@@ -83,7 +115,7 @@ export async function deletionImpact(
     task.dependencies?.includes(row.id),
   ).length
   const linked = new Set(row.processIds)
-  const processes = active.filter(
+  const linkedProcesses = active.filter(
     (process) => process.wbsId === row.id || linked.has(process.id),
   ).length
   const unavailable = [row.parentId, ...(row.dependencies ?? [])].some(
@@ -92,7 +124,7 @@ export async function deletionImpact(
   return {
     ...common,
     tasks,
-    processes,
+    processes: linkedProcesses,
     dependents,
     blockedBy: row.deletedAt
       ? unavailable
@@ -100,7 +132,7 @@ export async function deletionImpact(
         : undefined
       : tasks
         ? 'has-children'
-        : processes || dependents
+        : linkedProcesses || dependents
           ? 'in-use'
           : undefined,
   }

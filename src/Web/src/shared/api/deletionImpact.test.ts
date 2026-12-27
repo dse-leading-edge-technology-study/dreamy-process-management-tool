@@ -134,6 +134,49 @@ describe('recoverable project and WBS deletion', () => {
       (await api.list('processes', { projectId: 'project-2' })).items,
     ).toHaveLength(5)
   })
+  it('prevents a project restore from reusing a globally reserved code, including when the conflict arose after preview', async () => {
+    await allowCascade()
+    const policy = (await db.all('masters')).find(
+      (row) => row.kind === 'progress-policy' && row.status === 'published',
+    )!
+    await db.put('masters', {
+      ...policy,
+      values: { ...policy.values, duplicateCode: 'all-projects' },
+    })
+    const project = await api.get('projects', 'project-1')
+    const original = await api.get('processes', 'process-1-5')
+    const removed = await api.delete('projects', project.id, project.version)
+    expect(
+      (await api.getDeletionImpact('projects', project.id)).blockedBy,
+    ).toBeUndefined()
+    const other = await api.get('processes', 'process-2-3')
+    const edited = await api.update('processes', other.id, {
+      version: other.version,
+      code: ' ' + original.code + ' ',
+    })
+    await expect(
+      api.restore('projects', project.id, removed.version),
+    ).rejects.toMatchObject({
+      problem: { status: 422, code: 'duplicate-process-code' },
+    })
+    expect(await api.getDeletionImpact('projects', project.id)).toMatchObject({
+      blockedBy: 'duplicate-process-code',
+      duplicateCode: original.code,
+    })
+    expect((await db.read('projects', project.id))?.deletedAt).toBe(
+      removed.deletedAt,
+    )
+    for (const process of (await db.all('processes')).filter(
+      (row) => row.projectId === project.id,
+    ))
+      expect(process.deletedAt).toBe(removed.deletedAt)
+    await api.update('processes', edited.id, {
+      version: edited.version,
+      code: other.code,
+    })
+    await api.restore('projects', project.id, removed.version)
+    expect((await api.get('processes', original.id)).code).toBe(original.code)
+  })
   it('rejects stale batches atomically instead of partially restoring a project', async () => {
     await allowCascade()
     const project = await api.get('projects', 'project-1')

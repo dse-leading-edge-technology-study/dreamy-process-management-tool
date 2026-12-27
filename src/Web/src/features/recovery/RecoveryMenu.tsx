@@ -218,7 +218,14 @@ function Review({
       await invalidateFresh(client, { queryKey: ['workspace'] })
       complete()
     },
-    onError: () => invalidateFresh(client, { queryKey: ['workspace'] }),
+    onError: async (error) => {
+      if (
+        error instanceof ApiError &&
+        error.problem.code === 'duplicate-process-code'
+      )
+        await preview.refetch()
+      await invalidateFresh(client, { queryKey: ['workspace'] })
+    },
   })
   const status = (error: unknown) =>
     error instanceof ApiError ? error.problem.status : undefined
@@ -227,15 +234,18 @@ function Review({
   const message =
     status(problem) === 403
       ? t('common:disabledReasons.permission')
-      : (impact &&
-            (impact.version !== row.version || impact.deleted !== restoring)) ||
-          [404, 409, 412, 422].includes(status(problem) ?? 0)
-        ? t('conflict')
-        : change.error
-          ? t('failed')
-          : blocked
-            ? t('blocked.' + blocked)
-            : undefined
+      : blocked === 'duplicate-process-code' && impact?.duplicateCode
+        ? t('blocked.duplicate-process-code', { code: impact.duplicateCode })
+        : (impact &&
+              (impact.version !== row.version ||
+                impact.deleted !== restoring)) ||
+            [404, 409, 412, 422].includes(status(problem) ?? 0)
+          ? t('conflict')
+          : change.error
+            ? t('failed')
+            : blocked
+              ? t('blocked.' + blocked)
+              : undefined
   return (
     <Dialog
       open

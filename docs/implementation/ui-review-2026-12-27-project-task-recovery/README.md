@@ -18,3 +18,9 @@ Aspire の Web を Chromium で確認した。案件一覧とWBSで対象を1件
 ![restore-wbs](images/restore-wbs.png)
 
 ![block-project-en](images/block-project-en.png)
+
+## 工程番号の再使用と復元
+
+案件を削除している間に、別の案件で同じ工程番号が使われた場合を確認しました。全案件の工程番号の重複を禁止した場合だけ、復元対象の番号と解消方法を示し、案件と工程を一括で復元するボタンを無効にします。別の案件の名称や工程の内容は表示しません。
+
+![restore-project-conflict](images/restore-project-conflict.png)

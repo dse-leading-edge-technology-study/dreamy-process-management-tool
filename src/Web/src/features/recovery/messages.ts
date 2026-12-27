@@ -31,6 +31,8 @@ export const ja = {
   blocked: {
     'project-has-processes':
       '工程がある{{project}}は削除できません。管理者が版方針で{{project}}と工程の一括削除を許可できます。',
+    'duplicate-process-code':
+      '別の{{project}}で工程番号「{{code}}」が使われています。重複を解消してから復元してください。',
     'has-children': '下位タスクを先に移動または削除してください。',
     'in-use': '関連工程や後続タスクとの関連付けを先に解除してください。',
     'missing-task-reference': '親タスクと先行タスクを先に復元してください。',
@@ -78,6 +80,8 @@ export const en: typeof ja = {
   blocked: {
     'project-has-processes':
       'This {{project}} has processes. An administrator can allow deleting them together in the version policy.',
+    'duplicate-process-code':
+      'Process code “{{code}}” is in use in another {{project}}. Resolve the duplicate before restoring.',
     'has-children': 'Move or delete the subtasks first.',
     'in-use': 'Remove links to processes and successor tasks first.',
     'missing-task-reference':

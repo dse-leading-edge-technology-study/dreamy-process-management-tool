@@ -148,3 +148,78 @@ test('英語・ダーク表示で案件削除の影響件数と版方針の初�
   await policy.selectOption('cascade')
   await expect(policy).toHaveValue('cascade')
 })
+
+test('全案件共通の工程番号が別の案件で使用された場合は案件ごとの復元を止める', async ({
+  page,
+}) => {
+  test.setTimeout(60000)
+  await page.setViewportSize({ width: 1440, height: 749 })
+  await page.goto('/projects')
+  const project = page.getByRole('checkbox', { name: /東工場.*を選択/ })
+  await expect(project).toBeVisible()
+  // Configure the published policies, then emulate a code change made by a
+  // different project editor while the original project is deleted.
+  async function configure(reused: boolean) {
+    await page.evaluate(
+      (reused) =>
+        new Promise<void>((resolve, reject) => {
+          const request = indexedDB.open('process-workspace-v1')
+          request.onerror = () => reject(request.error)
+          request.onsuccess = () => {
+            const db = request.result
+            const tx = db.transaction('entities', 'readwrite')
+            const store = tx.objectStore('entities')
+            if (reused) {
+              const process = store.get('processes:process-2-3')
+              process.onsuccess = () => {
+                process.result.entity.code = 'PJ-2026-001-5'
+                store.put(process.result)
+              }
+            } else {
+              for (const [name, key, value] of [
+                ['master-version-policy', 'projectDeletion', 'cascade'],
+                ['master-progress-policy', 'duplicateCode', 'all-projects'],
+              ]) {
+                const master = store.get('masters:' + name)
+                master.onsuccess = () => {
+                  master.result.entity.values[key] = value
+                  store.put(master.result)
+                }
+              }
+            }
+            tx.oncomplete = () => {
+              db.close()
+              resolve()
+            }
+            tx.onabort = () => reject(tx.error)
+          }
+        }),
+      reused,
+    )
+  }
+  await configure(false)
+  const menu = page.getByRole('button', { name: '案件のその他の操作' })
+  await project.check()
+  await menu.click()
+  await page.getByRole('button', { name: '選択した案件を削除' }).click()
+  const confirm = page.getByRole('dialog', { name: '案件の削除を確認' })
+  await confirm.getByRole('button', { name: '削除', exact: true }).click()
+  await expect(project).toHaveCount(0)
+  await configure(true)
+  await page.reload()
+  await menu.click()
+  await page.getByRole('button', { name: '削除済みの案件を表示' }).click()
+  await page
+    .getByRole('dialog', { name: '削除済みの案件を表示' })
+    .getByRole('button', { name: '復元', exact: true })
+    .click()
+  const restore = page.getByRole('dialog', { name: '案件の復元を確認' })
+  await expect(restore.getByRole('alert')).toContainText(
+    '工程番号「PJ-2026-001-5」',
+  )
+  await expect(
+    restore.getByRole('button', { name: '復元', exact: true }),
+  ).toBeDisabled()
+  await expect(restore).not.toContainText('物流ライン構築')
+  await page.screenshot({ path: folder + 'restore-project-conflict.png' })
+})
