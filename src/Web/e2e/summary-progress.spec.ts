@@ -60,3 +60,24 @@ test('遅れが解消した警告を自動で閉じるか選べる', async ({ pa
   await editor.getByRole('button', { name: '下書き保存' }).click()
   await expect(editor.getByText('下書きを保存しました')).toBeVisible()
 })
+
+test('概要の一覧と要確認から同じ遅延工程を開ける', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-01T03:00:00Z'))
+  await page.goto('/projects/project-4')
+  const detail = '/projects/project-4/processes/process-1x-2'
+  const list = page.getByRole('table', { name: '工程一覧', exact: true })
+  const warning = page.getByRole('table', { name: '要確認', exact: true })
+  await expect(
+    list.getByRole('link', { name: '詳細設計', exact: true }),
+  ).toHaveAttribute('href', detail)
+  const target = warning.getByRole('link', {
+    name: 'PJ-2026-004-2 詳細設計',
+    exact: true,
+  })
+  await expect(target).toHaveAttribute('href', detail)
+  await target.click()
+  await expect(page).toHaveURL(detail)
+  await expect(
+    page.getByRole('heading', { name: '工程詳細', exact: true }).first(),
+  ).toBeVisible()
+})
