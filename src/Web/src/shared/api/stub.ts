@@ -2621,6 +2621,87 @@ class PersistentWorkspaceApi implements StubApi {
     if (project.version !== version) throw problem(409, 'stale-change-set')
     return project
   }
+  private async checkScheduleApproval(
+    change: Change,
+    confirmedVersion: number | undefined,
+  ) {
+    const project = await this.require('projects', change.projectId)
+    if (project.version === change.baseVersion) return
+    const published = (await this.db.all('masters')).filter(
+      (row) =>
+        row.kind === 'approval' &&
+        row.status === 'published' &&
+        !row.deletedAt &&
+        row.values.enabled !== false,
+    )
+    const target = (row: Master) =>
+      row.values.target || row.values.kind || 'all'
+    const specific = published.filter((row) => target(row) === 'schedule')
+    // With several equally specific rules, a less restrictive rule must
+    // never silently disable the additional confirmation or the block.
+    const options = (
+      specific.length
+        ? specific
+        : published.filter((row) => target(row) === 'all')
+    ).map((row) => row.values.scheduleConflict)
+    // Compare the target revisions first. An unrelated edit can still change
+    // a predecessor or parent, so validate the proposal over the current graph
+    // before letting an approval through, even after explicit confirmation.
+    const live = new Map(
+      (await this.db.all('processes'))
+        .filter((row) => !row.deletedAt && row.projectId === change.projectId)
+        .map((row) => [row.id, row]),
+    )
+    const affected: Process[] = []
+    const removed: Process[] = []
+    for (const diff of change.diffs) {
+      if (diff.resource !== 'processes') continue
+      const current = live.get(diff.entityId)
+      if (diff.before && current?.version !== diff.before.version)
+        throw problem(409, 'stale-change-set', {
+          process: [(diff.before as Process).name],
+        })
+      if (diff.after) {
+        const row = diff.after as Process
+        live.set(row.id, row)
+        affected.push(row)
+      } else if (current) {
+        live.delete(current.id)
+        removed.push(current)
+      }
+    }
+    if (options.includes('stop-approval'))
+      throw problem(409, 'schedule-approval-blocked')
+    const proposed = Array.from(live.values())
+    for (const row of removed) {
+      if (
+        proposed.some(
+          (other) =>
+            other.parentId === row.id || other.dependencies.includes(row.id),
+        )
+      )
+        throw problem(409, 'schedule-invalid-process', { process: [row.name] })
+    }
+    for (const row of affected) {
+      try {
+        await this.validate('processes', { ...row }, proposed)
+      } catch (error) {
+        if (
+          !(error instanceof ApiError) ||
+          ![404, 422].includes(error.problem.status)
+        )
+          throw error
+        throw problem(409, 'schedule-invalid-process', { process: [row.name] })
+      }
+    }
+    if (
+      options.includes('confirm-again') &&
+      confirmedVersion !== project.version
+    )
+      throw problem(409, 'schedule-approval-confirmation', {
+        projectVersion: [String(project.version)],
+      })
+  }
   private async wbsConfiguration() {
     const masters = (await this.db.all('masters')).filter(
       (master) => master.status === 'published' && !master.deletedAt,
@@ -3243,9 +3324,16 @@ class PersistentWorkspaceApi implements StubApi {
           throw problem(409, 'invalid-transition')
         if (!input.reason.trim())
           throw problem(422, 'validation-failed', { reason: ['required'] })
-        if (change.kind !== 'master')
-          await this.baseProject(change.projectId, change.baseVersion)
         if (input.decision === 'approve') {
+          // Schedule proposals carry versions for every affected process.
+          // Other workflows (e.g. project restore) depend on the whole snapshot.
+          if (change.kind === 'schedule')
+            await this.checkScheduleApproval(
+              change,
+              input.confirmedProjectVersion,
+            )
+          else if (change.kind !== 'master')
+            await this.baseProject(change.projectId, change.baseVersion)
           if (change.kind === 'actual-release') {
             const process = await this.require(
               'processes',
@@ -3274,8 +3362,15 @@ class PersistentWorkspaceApi implements StubApi {
             if (
               diff.before &&
               (!current || current.version !== diff.before.version)
-            )
+            ) {
+              if (change.kind === 'schedule' && diff.resource === 'processes') {
+                const before = diff.before as Process
+                throw problem(409, 'stale-change-set', {
+                  process: [before.name],
+                })
+              }
               throw problem(409, 'stale-change-set')
+            }
             if (!diff.before && current && !current.deletedAt)
               throw problem(409, 'stale-change-set')
             if (
@@ -5482,6 +5577,13 @@ class PersistentWorkspaceApi implements StubApi {
         )
       }
       for (const definition of master.draft?.schema ?? master.schema ?? []) {
+        // An older policy may not have a value for a newly added control.
+        // Fill omitted settings only. Explicit empty values still fail validation.
+        if (
+          definition.includeInSavedSchema &&
+          candidate[definition.id] === undefined
+        )
+          candidate[definition.id] = definition.defaultValue
         const value = candidate[definition.id]
         if (
           definition.required &&

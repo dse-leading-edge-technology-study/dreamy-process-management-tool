@@ -47,6 +47,15 @@ export const ja = {
   inspect: '詳細',
   retry: '再試行',
   error: '処理できませんでした',
+  approveAgain: '確認して承認',
+  otherChanges:
+    '申請外の工程などが変わりました。{{project}}の第{{version}}版で承認を続けるか確認してください。',
+  approvalBlocked:
+    '申請後に{{project}}が変わりました。承認方針に従い差し戻して再申請を依頼してください。',
+  invalidScheduleProcess:
+    '工程「{{name}}」を現在の計画に反映できません。参照先や依存関係を確認し、差し戻してください。',
+  processConflict:
+    '工程「{{name}}」が変更されたため承認できません。差し戻して再申請を依頼してください。',
   conflict: '対象が更新されています。再取得し、変更案を再作成してください。',
   forbidden: '操作権限がありません。権限を確認してください。',
   unknown: '受付結果を確認してください。確認前に再送しないでください。',
@@ -192,6 +201,15 @@ export const en = {
   inspect: 'Details',
   retry: 'Retry',
   error: 'Unable to complete operation',
+  approveAgain: 'Review and approve',
+  otherChanges:
+    'The {{project}} changed outside this proposal. Confirm whether to approve against revision {{version}}.',
+  approvalBlocked:
+    'The {{project}} changed after submission. The approval policy requires you to return this proposal for revision.',
+  invalidScheduleProcess:
+    'The current plan conflicts with “{{name}}”. Check its references and return the proposal for revision.',
+  processConflict:
+    'Cannot approve because “{{name}}” changed. Return the proposal for revision.',
   conflict: 'The target has changed. Reload and recreate the proposal.',
   forbidden:
     'You do not have permission for this operation. Check your access.',

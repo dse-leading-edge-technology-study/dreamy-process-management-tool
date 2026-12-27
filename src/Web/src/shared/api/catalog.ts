@@ -438,6 +438,16 @@ export function masterDefinitions(
         'Actual release approval',
         true,
       ),
+      policyChoice(
+        'scheduleConflict',
+        '申請外の工程が変わったとき',
+        'Other processes changed after submission',
+        [
+          ['allow-approval', 'そのまま承認可能', 'Allow approval'],
+          ['confirm-again', '注意を表示して再確認', 'Warn and confirm again'],
+          ['stop-approval', '承認を止める', 'Block approval'],
+        ],
+      ),
       bool('reasonRequired', '理由必須', 'Reason required', true),
     ]),
     definition('version-policy', '版方針', 'Version policy', [

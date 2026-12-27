@@ -861,6 +861,8 @@ export interface DecideChangeInput {
   version: number
   decision: 'approve' | 'return'
   reason: string
+  /** Project revision shown to the approver for unrelated schedule changes. */
+  confirmedProjectVersion?: number
   idempotencyKey?: string
 }
 export interface GenerationInput {

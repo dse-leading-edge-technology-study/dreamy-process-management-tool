@@ -27,6 +27,7 @@ import { ProposalDetails } from '../../features/governance/ProposalDetails'
 import { useDisplayPreferences } from '../../shared/hooks'
 import { Failure } from '../../features/governance/Failure'
 import { decideProposal } from '../../features/governance/workflow'
+import styles from './decision.module.css'
 import { ReturnedSchedule } from './ReturnedSchedule'
 import { Receipt } from '../../features/governance/Receipt'
 import {
@@ -87,11 +88,13 @@ function Decision({
       item,
       action,
       operation,
+      projectVersion,
     }: {
       item: Change
       action: 'approve' | 'return'
       operation: string
-    }) => decideProposal(api, item, action, reason, operation),
+      projectVersion?: number
+    }) => decideProposal(api, item, action, reason, operation, projectVersion),
     onSuccess: async () => {
       setConfirmation(null)
       setReason('')
@@ -100,6 +103,31 @@ function Decision({
     onError: () => setConfirmation(null),
     retry: false,
   })
+  const failure =
+    decision.error instanceof ApiError ? decision.error.problem : undefined
+  const staleProcess =
+    failure?.code === 'stale-change-set' ||
+    failure?.code === 'schedule-invalid-process'
+      ? failure.errors?.process?.[0]
+      : undefined
+  const revision = Number(failure?.errors?.projectVersion?.[0])
+  const confirmRevision =
+    failure?.code === 'schedule-approval-confirmation' &&
+    Number.isSafeInteger(revision) &&
+    revision > 0
+  const conflict = staleProcess
+    ? t(
+        failure?.code === 'schedule-invalid-process'
+          ? 'invalidScheduleProcess'
+          : 'processConflict',
+        { name: staleProcess },
+      )
+    : failure?.code === 'schedule-approval-blocked'
+      ? t('approvalBlocked')
+      : confirmRevision
+        ? t('otherChanges', { version: revision })
+        : undefined
+  const requiresReload = Boolean(decision.error && !conflict)
   const unknown =
     decision.error instanceof ApiError &&
     decision.error.problem.code === 'result-unknown'
@@ -135,6 +163,11 @@ function Decision({
       dirty={Boolean(reason)}
       footer={
         <>
+          {conflict && (
+            <span role="alert" className={styles.conflict}>
+              {conflict}
+            </span>
+          )}
           <Button
             disabled={decision.isPending}
             disabledReason={t('common:disabledReasons.pending')}
@@ -147,10 +180,10 @@ function Decision({
               !proposal.data?.policy?.canReturn ||
               proposal.data?.status !== 'pending' ||
               decision.isPending ||
-              Boolean(decision.error)
+              requiresReload
             }
             disabledReason={t(
-              `common:disabledReasons.${decision.isPending ? 'pending' : decision.error ? 'reload' : !proposal.data ? 'loading' : proposal.data.status !== 'pending' ? 'approved' : 'permission'}`,
+              `common:disabledReasons.${decision.isPending ? 'pending' : requiresReload ? 'reload' : !proposal.data ? 'loading' : proposal.data.status !== 'pending' ? 'approved' : 'permission'}`,
             )}
             variant="danger"
             onClick={() => openConfirmation('return')}
@@ -162,15 +195,15 @@ function Decision({
               !proposal.data?.policy?.canApprove ||
               proposal.data?.status !== 'pending' ||
               decision.isPending ||
-              Boolean(decision.error)
+              (Boolean(decision.error) && !confirmRevision)
             }
             disabledReason={t(
-              `common:disabledReasons.${decision.isPending ? 'pending' : decision.error ? 'reload' : !proposal.data ? 'loading' : proposal.data.status !== 'pending' ? 'approved' : 'permission'}`,
+              `common:disabledReasons.${decision.isPending ? 'pending' : decision.error && !confirmRevision ? 'reload' : !proposal.data ? 'loading' : proposal.data.status !== 'pending' ? 'approved' : 'permission'}`,
             )}
             variant="primary"
             onClick={() => openConfirmation('approve')}
           >
-            {t('approve')}
+            {t(confirmRevision ? 'approveAgain' : 'approve')}
           </Button>
         </>
       }
@@ -184,8 +217,8 @@ function Decision({
           }}
         />
       )}
-      {decision.error && <Failure error={decision.error} onReload={reload} />}
-      {decision.error && operationId && (
+      {requiresReload && <Failure error={decision.error} onReload={reload} />}
+      {requiresReload && operationId && (
         <Receipt
           operationId={operationId}
           onAccepted={() => {
@@ -233,11 +266,13 @@ function Decision({
             decision.mutate({
               item: proposal.data,
               action: confirmation,
+              projectVersion: confirmRevision ? revision : undefined,
               operation,
             })
           }
         }}
       >
+        {confirmation === 'approve' && confirmRevision && <p>{conflict}</p>}
         {reason}
       </ConfirmDialog>
     </Dialog>
