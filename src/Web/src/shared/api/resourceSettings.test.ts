@@ -323,6 +323,15 @@ it('rejects stale runtime restores and deletes after the corresponding master ch
 
 it('hides masters, inherited drafts and publication requests while their project is deleted', async () => {
   const project = await api.get('projects', 'project-1')
+  // Explicitly enable deletion of a populated project for this visibility test.
+  const db = new WorkspaceDatabase(databaseName)
+  await db.initialize()
+  const policy = (await db.read('masters', 'master-version-policy'))!
+  await db.put('masters', {
+    ...policy,
+    values: { ...policy.values, projectDeletion: 'cascade' },
+  })
+  db.close()
   const child = await create('draft-child', 'cell', 'resource-1')
   const nested = await create('draft-nested', 'user', child.id)
   const pending = await request(child)

@@ -1855,6 +1855,19 @@ describe('persistent workspace adapter', () => {
       resourceIds: [],
       dependencies: [],
     })
+    await expect(
+      api.delete(
+        'projects',
+        project.id,
+        (await api.get('projects', project.id)).version,
+      ),
+    ).rejects.toMatchObject({ problem: { code: 'project-has-processes' } })
+    expect(await api.get('processes', copy.id)).toMatchObject({
+      projectId: project.id,
+    })
+    await publishValues(api, 'master-version-policy', {
+      projectDeletion: 'cascade',
+    })
     await api.delete(
       'projects',
       project.id,

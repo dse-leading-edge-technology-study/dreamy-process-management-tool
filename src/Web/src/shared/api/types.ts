@@ -1098,6 +1098,11 @@ export interface WorkspaceApi {
     id: string,
     input: UpdateInput<K>,
   ): Promise<ResourceMap[K]>
+  getDeletionImpact(
+    resource: 'projects' | 'wbs',
+    id: string,
+    signal?: AbortSignal,
+  ): Promise<import('./deletionImpact').DeletionImpact>
   delete<K extends ResourceName>(
     resource: K,
     id: string,
