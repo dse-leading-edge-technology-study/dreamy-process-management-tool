@@ -13,12 +13,12 @@ export function withCurrentLabels(
   current: readonly FieldDefinition[],
 ): FieldDefinition[] {
   const labels = new Map(current.map((field) => [field.id, field.names]))
-  const missingAuditFields = current.filter(
+  const missing = current.filter(
     (field) =>
-      ['auditRetentionYears', 'auditMasterManagers'].includes(field.id) &&
+      field.includeInSavedSchema &&
       !saved.some((prior) => prior.id === field.id),
   )
-  return [...saved, ...missingAuditFields].map((field) => {
+  return [...saved, ...missing].map((field) => {
     const names = labels.get(field.id)
     return names ? { ...field, names } : field
   })
