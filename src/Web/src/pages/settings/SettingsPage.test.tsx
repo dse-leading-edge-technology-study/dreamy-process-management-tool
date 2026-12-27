@@ -42,6 +42,9 @@ describe('settings persistence', () => {
     )
     const scope = await screen.findByLabelText('集計範囲')
     const chart = screen.getByLabelText('グラフ形式')
+    const axis = screen.getByLabelText('グラフの縦軸')
+    expect(axis).toHaveValue('resource')
+    await userEvent.selectOptions(axis, 'shared')
     expect(scope).toHaveValue('')
     expect(chart).toHaveValue('effort')
     await userEvent.selectOptions(scope, 'project-1')
@@ -57,14 +60,17 @@ describe('settings persistence', () => {
     expect(await reopened.getPreferences()).toMatchObject({
       capacityProjectId: 'project-1',
       capacityChart: 'ratio',
+      capacityAxis: 'shared',
       theme: 'dark',
     })
     await userEvent.selectOptions(scope, '')
     await userEvent.selectOptions(chart, 'effort')
+    await userEvent.selectOptions(axis, 'resource')
     await userEvent.click(screen.getByRole('button', { name: '保存' }))
     expect(await screen.findByRole('status')).toHaveTextContent('保存しました')
     const cleared = await reopened.getPreferences()
     expect(cleared.capacityChart).toBeUndefined()
+    expect(cleared.capacityAxis).toBeUndefined()
     expect(cleared.capacityProjectId).toBeUndefined()
   })
   it('saves progress display settings and restores them on reopening', async () => {

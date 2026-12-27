@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useId,
   useMemo,
@@ -9,7 +10,7 @@ import {
 import { useVirtualizer } from '@tanstack/react-virtual'
 import Chart from 'chart.js/auto'
 import type { ChartData, ChartOptions } from 'chart.js'
-import type { CapacityRow } from '../../shared/api'
+import type { CapacityRow, Preferences } from '../../shared/api'
 import { nextCapacityPeriod } from '../../features/capacity/capacity'
 import { addDays } from '../../shared/lib/dateOnly'
 import styles from './capacity.module.css'
@@ -20,6 +21,7 @@ type CapacityChartProps = {
   onSelect?: (row: ChartRow) => void
   rows: ChartRow[]
   type: 'effort' | 'ratio'
+  axis?: Preferences['capacityAxis']
   scale: 'day' | 'week' | 'month'
   period: { startDate: string; endDate: string }
   label: string
@@ -173,65 +175,76 @@ function CapacityPlot({
     scale,
     type,
   ])
-  const chartOptions = useMemo<ChartOptions<'line' | 'bar'>>(() => {
-    return {
-      responsive: true,
-      animation: false,
-      onClick: (_event, elements) => {
-        const row = points[elements[0]?.index ?? -1]
-        if (row) onSelect?.(row)
-      },
-      maintainAspectRatio: false,
-      interaction: { intersect: false, mode: 'index' },
-      plugins: {
-        legend: { display: false },
-        tooltip: {
-          enabled: true,
-          callbacks: {
-            title: (items) => {
-              const row = points[items[0]?.dataIndex ?? -1]
-              if (!row) return ''
-              const bounds = getBounds(row.date, scale, period)
-              return formatRange(bounds.start, bounds.end, formatDate)
-            },
-            label: (context) =>
-              `${context.dataset.label}: ${formatValue(context.parsed.y)}${type === 'ratio' ? '%' : ` ${unit}`}`,
-          },
+  const chartOptions = useCallback(
+    (text: string, border: string): ChartOptions<'line' | 'bar'> => {
+      return {
+        color: text,
+        borderColor: border,
+        responsive: true,
+        animation: false,
+        onClick: (_event, elements) => {
+          const row = points[elements[0]?.index ?? -1]
+          if (row) onSelect?.(row)
         },
-      },
-      scales: {
-        x: {
-          offset: type === 'effort',
-          grid: { display: false },
-          ticks: {
-            autoSkip: true,
-            maxTicksLimit: 4,
-            maxRotation: 0,
-            minRotation: 0,
-            callback: (_value, index) => {
-              const row = points[index]
-              return row
-                ? formatDate(getBounds(row.date, scale, period).start)
-                : ''
+        maintainAspectRatio: false,
+        interaction: { intersect: false, mode: 'index' },
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            enabled: true,
+            callbacks: {
+              title: (items) => {
+                const row = points[items[0]?.dataIndex ?? -1]
+                if (!row) return ''
+                const bounds = getBounds(row.date, scale, period)
+                return formatRange(bounds.start, bounds.end, formatDate)
+              },
+              label: (context) =>
+                `${context.dataset.label}: ${formatValue(context.parsed.y)}${type === 'ratio' ? '%' : ` ${unit}`}`,
             },
           },
         },
-        y: {
-          beginAtZero: true,
-          suggestedMax: type === 'ratio' ? Math.max(100, scaleMax) : scaleMax,
-          title: {
-            display: true,
-            text: type === 'ratio' ? '%' : unit,
+        scales: {
+          x: {
+            offset: type === 'effort',
+            grid: { display: false },
+            border: { color: border },
+            ticks: {
+              color: text,
+              autoSkip: true,
+              maxTicksLimit: 4,
+              maxRotation: 0,
+              minRotation: 0,
+              callback: (_value, index) => {
+                const row = points[index]
+                return row
+                  ? formatDate(getBounds(row.date, scale, period).start)
+                  : ''
+              },
+            },
           },
-          ticks: {
-            maxTicksLimit: 5,
-            callback: (value) =>
-              type === 'ratio' ? `${value}%` : String(value),
+          y: {
+            beginAtZero: true,
+            border: { color: border },
+            grid: { color: border },
+            suggestedMax: type === 'ratio' ? Math.max(100, scaleMax) : scaleMax,
+            title: {
+              color: text,
+              display: true,
+              text: type === 'ratio' ? '%' : unit,
+            },
+            ticks: {
+              color: text,
+              maxTicksLimit: 5,
+              callback: (value) =>
+                type === 'ratio' ? `${value}%` : String(value),
+            },
           },
         },
-      },
-    }
-  }, [formatDate, period, points, scale, scaleMax, type, unit, onSelect])
+      }
+    },
+    [formatDate, period, points, scale, scaleMax, type, unit, onSelect],
+  )
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -264,11 +277,12 @@ function CapacityPlot({
     const chart = new Chart(canvas, {
       type: type === 'effort' ? 'bar' : 'line',
       data,
-      options: {
-        ...chartOptions,
-        color: css.getPropertyValue('--muted').trim(),
-        borderColor: css.getPropertyValue('--border').trim(),
-      },
+      // Chart.js uses fallback canvas colours for ticks unless each axis
+      // receives the theme's foreground and grid colour explicitly.
+      options: chartOptions(
+        css.getPropertyValue('--muted').trim(),
+        css.getPropertyValue('--border').trim(),
+      ),
     })
     return () => chart.destroy()
   }, [chartData, chartOptions, type])
@@ -417,6 +431,7 @@ function ChartGrid({
 export function CapacityChart({
   rows,
   type,
+  axis = 'resource',
   scale,
   period,
   label,
@@ -427,10 +442,12 @@ export function CapacityChart({
   formatDate,
   onSelect,
 }: CapacityChartProps) {
-  const { groups, unitsByResource, scaleMaxByUnit } = useMemo(() => {
+  const { groups, unitsByResource, maxima } = useMemo(() => {
     const grouped = new Map<string, ChartRow[]>()
     const unitsByResource = new Map<string, Set<string>>()
-    const scaleMaxByUnit = new Map<string, number>()
+    // Compute limits from the filtered, expanded rows before virtualization.
+    // Scrolling the chart grid should not change the scale of a visible plot.
+    const maxima = new Map<string, number>()
     for (const row of rows) {
       const key = `${row.resourceId}\u0000${row.unit}`
       const group = grouped.get(key)
@@ -448,14 +465,12 @@ export function CapacityChart({
             ? (row.demand / row.capacity) * 100
             : 0
           : Math.max(row.capacity ?? 0, row.demand ?? 0)
-      scaleMaxByUnit.set(
-        row.unit,
-        Math.max(scaleMaxByUnit.get(row.unit) ?? 0, value),
-      )
+      const scope = axis === 'shared' ? row.unit : key
+      maxima.set(scope, Math.max(maxima.get(scope) ?? 0, value))
     }
 
-    return { groups: [...grouped], unitsByResource, scaleMaxByUnit }
-  }, [rows, type])
+    return { groups: [...grouped], unitsByResource, maxima }
+  }, [rows, type, axis])
   return (
     <ChartGrid
       count={groups.length}
@@ -481,7 +496,7 @@ export function CapacityChart({
                   : '%'
                 : unit
             }
-            scaleMax={scaleMaxByUnit.get(unit) ?? 0}
+            scaleMax={maxima.get(axis === 'shared' ? unit : key) ?? 0}
             demandLabel={demandLabel}
             capacityLabel={capacityLabel}
             noCapacityLabel={noCapacityLabel}

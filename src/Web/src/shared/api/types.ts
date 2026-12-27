@@ -776,6 +776,7 @@ export interface Preferences {
   summaryAlerts: string[]
   capacityProjectId?: string
   capacityChart?: 'effort' | 'ratio'
+  capacityAxis?: 'resource' | 'shared'
   summaryLayout?: {
     sections: string[]
     orderFields: string[]

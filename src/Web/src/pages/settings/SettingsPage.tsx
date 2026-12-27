@@ -47,6 +47,7 @@ function PreferencesForm({ preferences }: { preferences: Preferences }) {
     'weekStartsOn',
     'capacityProjectId',
     'capacityChart',
+    'capacityAxis',
   ].some(
     (key) => draft[key as keyof Preferences] !== base[key as keyof Preferences],
   )
@@ -84,6 +85,10 @@ function PreferencesForm({ preferences }: { preferences: Preferences }) {
           draft.capacityChart !== base.capacityChart
             ? draft.capacityChart
             : latest.capacityChart,
+        capacityAxis:
+          draft.capacityAxis !== base.capacityAxis
+            ? draft.capacityAxis
+            : latest.capacityAxis,
         locale: draft.locale !== base.locale ? draft.locale : latest.locale,
         timeZone:
           draft.timeZone !== base.timeZone ? draft.timeZone : latest.timeZone,
@@ -322,6 +327,20 @@ function PreferencesForm({ preferences }: { preferences: Preferences }) {
             options={[
               { value: 'effort', label: t('effortChart') },
               { value: 'ratio', label: t('ratioChart') },
+            ]}
+          />
+          <SelectField
+            native
+            label={t('capacityAxis')}
+            name="capacityAxis"
+            value={draft.capacityAxis ?? 'resource'}
+            onChange={(value) =>
+              change('capacityAxis', value === 'shared' ? value : undefined)
+            }
+            disabled={save.isPending}
+            options={[
+              { value: 'resource', label: t('perResource') },
+              { value: 'shared', label: t('sharedAxis') },
             ]}
           />
         </fieldset>

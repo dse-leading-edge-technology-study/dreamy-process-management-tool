@@ -1924,6 +1924,9 @@ describe('persistent workspace adapter', () => {
       problem: { errors: { timeZone: ['invalid-time-zone'] } },
     })
     await expect(
+      api.savePreferences({ ...preferences, capacityAxis: 'bad' as 'shared' }),
+    ).rejects.toMatchObject({ problem: { code: 'invalid-preferences' } })
+    await expect(
       api.savePreferences({ ...preferences, locale: 'bad' as 'ja' }),
     ).rejects.toMatchObject({ problem: { code: 'invalid-preferences' } })
     await api.savePreferences({ ...preferences, locale: 'en' })
