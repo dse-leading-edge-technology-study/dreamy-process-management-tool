@@ -1,6 +1,6 @@
 import { defaultProcessTypeColor, processIconNames } from './processIcons'
-import { inspectionRules } from './planInspection'
 import { defaultHierarchy, machine } from './resourceLevels'
+import { inspectionRules } from './planInspection'
 import type {
   AttributeValue,
   FieldDefinition,
