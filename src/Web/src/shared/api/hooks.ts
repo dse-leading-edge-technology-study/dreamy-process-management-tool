@@ -501,15 +501,35 @@ export function useSignIn() {
     retry: false,
   })
 }
+export function openSessionChannel() {
+  try {
+    if (typeof BroadcastChannel !== 'undefined')
+      return new BroadcastChannel('process-management.session')
+  } catch {
+    // Some shared browsers disable cross-tab messaging.
+  }
+}
+export function clearSession(client: QueryClient) {
+  clearPreferenceSaves(client)
+  // Keep the session observer attached while removing the previous user's data.
+  void client.cancelQueries({ queryKey: ['session'] })
+  client.removeQueries({
+    predicate: (query) => query.queryKey[0] !== 'session',
+  })
+  client.getMutationCache().clear()
+  client.setQueryData(['session'], { authenticated: false, user: null })
+}
+
 export function useSignOut() {
   const api = useApi(),
     client = useQueryClient()
   return useMutation({
     mutationFn: () => api.signOut(),
     onSuccess: () => {
-      clearPreferenceSaves(client)
-      client.clear()
-      client.setQueryData(['session'], { authenticated: false, user: null })
+      clearSession(client)
+      const channel = openSessionChannel()
+      channel?.postMessage('signed-out')
+      channel?.close()
     },
     retry: false,
   })

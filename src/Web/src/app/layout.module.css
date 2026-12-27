@@ -40,12 +40,37 @@
 }
 .account {
   display: flex;
+  max-width: min(32vw, 18rem);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid transparent;
+  background: transparent;
+  border-radius: var(--radius);
+  cursor: pointer;
   align-items: center;
   gap: 8px;
   font-size: var(--font-sm);
   color: var(--muted);
 }
+.account:hover,
+.account[aria-expanded='true'] {
+  border-color: var(--border);
+  background: var(--bg);
+}
+.accountName {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.roles {
+  max-width: min(18rem, 80vw);
+  white-space: normal;
+  font-size: var(--font-sm);
+  color: var(--muted);
+  padding: var(--space-2);
+  border-bottom: 1px solid var(--border);
+}
 .avatar {
+  flex: none;
   display: grid;
   place-items: center;
   width: 30px;
@@ -277,7 +302,7 @@
   .header {
     padding: 0 10px;
   }
-  .account > span:last-child {
+  .accountName {
     display: none;
   }
   .brand {

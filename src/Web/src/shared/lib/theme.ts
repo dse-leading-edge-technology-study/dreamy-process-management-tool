@@ -25,5 +25,9 @@ export function applyTheme(
   return theme
 }
 export function saveTheme(preference: ThemePreference): void {
-  localStorage.setItem(themeStorageKey, preference)
+  try {
+    localStorage.setItem(themeStorageKey, preference)
+  } catch {
+    // Storage may be disabled on shared devices. Still update this tab.
+  }
 }

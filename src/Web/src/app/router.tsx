@@ -6,6 +6,8 @@ import {
   useRouteError,
 } from 'react-router-dom'
 import type { ContextType } from 'react'
+import { SessionBoundary } from './SessionBoundary'
+import { UnsavedChangesProvider } from './UnsavedChangesProvider'
 import { AppLayout } from './AppLayout'
 import { registerNamespace, useTranslation } from '../shared/i18n'
 import { Button, ErrorState } from '../shared/ui'
@@ -105,7 +107,13 @@ export const router = createBrowserRouter([
   },
   {
     path: '/',
-    element: <AppLayout />,
+    element: (
+      <SessionBoundary>
+        <UnsavedChangesProvider>
+          <AppLayout />
+        </UnsavedChangesProvider>
+      </SessionBoundary>
+    ),
     errorElement: <RouteFailure />,
     HydrateFallback: RoutePending,
     children: [

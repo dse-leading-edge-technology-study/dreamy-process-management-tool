@@ -40,6 +40,7 @@ import {
   AppHeaderTitleContext,
   ProjectHeaderActionsContext,
 } from '../shared/ui/projectHeaderContext'
+import { AccountMenu } from './AccountMenu'
 import styles from './layout.module.css'
 
 const navigation = [
@@ -329,7 +330,10 @@ export function AppLayout({
           <span>Process Workspace</span>
         </div>
         <div className={styles.pageTitle} ref={setTitleSlot} />
-        <div className={styles.account}>
+        <AccountMenu
+          user={session.data?.user}
+          label={accountLabel ?? t('account')}
+        >
           <span
             className={styles.avatar}
             role="img"
@@ -345,8 +349,10 @@ export function AppLayout({
               initials || <UserRound size={18} aria-hidden="true" />
             )}
           </span>
-          <span>{accountLabel ?? t('account')}</span>
-        </div>
+          <span className={styles.accountName}>
+            {accountLabel ?? t('account')}
+          </span>
+        </AccountMenu>
       </header>
       <aside
         id={sidebarId}

@@ -121,8 +121,12 @@ const MENU_MARGIN = 8
 export function MoreMenu({
   children,
   label,
+  triggerContent,
+  triggerClassName,
 }: {
   children: ReactNode
+  triggerContent?: ReactNode
+  triggerClassName?: string
   // Name the trigger after its row when several menus share a screen.
   label?: string
 }) {
@@ -188,13 +192,13 @@ export function MoreMenu({
       <button
         ref={trigger}
         type="button"
-        className={styles.moreMenuTrigger}
+        className={triggerClassName ?? styles.moreMenuTrigger}
         aria-label={name}
         title={name}
         aria-expanded={open}
         onClick={() => (open ? close(true) : setOpen(true))}
       >
-        <MoreHorizontal size={16} aria-hidden="true" />
+        {triggerContent ?? <MoreHorizontal size={16} aria-hidden="true" />}
       </button>
       {open &&
         createPortal(
@@ -212,7 +216,26 @@ export function MoreMenu({
               if (event.key === 'Escape') {
                 event.stopPropagation()
                 close(true)
-              } else if (event.key === 'Tab') close(true)
+              } else if (['Tab', 'ArrowDown', 'ArrowUp'].includes(event.key)) {
+                const items = Array.from(
+                  event.currentTarget.querySelectorAll<HTMLElement>(
+                    'button:not(:disabled), a[href], [tabindex="0"]',
+                  ),
+                )
+                const index = items.indexOf(
+                  document.activeElement as HTMLElement,
+                )
+                const previous =
+                  event.key === 'ArrowUp' ||
+                  (event.key === 'Tab' && event.shiftKey)
+                const next = index + (previous ? -1 : 1)
+                if (event.key === 'Tab') {
+                  if (!items[next]) close(true)
+                } else {
+                  event.preventDefault()
+                  items.at(next === items.length ? 0 : next)?.focus()
+                }
+              }
             }}
             // Focus returns to the stable trigger before any dialog opened by an item records its opener.
             onClick={() => close(true)}

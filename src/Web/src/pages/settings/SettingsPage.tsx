@@ -6,6 +6,7 @@ import {
   useSavePreferences,
   type Preferences,
 } from '../../shared/api'
+import { useUnsavedChanges } from '../../shared/hooks/useUnsavedChanges'
 import { useTheme } from '../../shared/hooks/useTheme'
 import { useTranslation } from '../../shared/i18n'
 import {
@@ -50,6 +51,7 @@ function PreferencesForm({ preferences }: { preferences: Preferences }) {
   ].some(
     (key) => draft[key as keyof Preferences] !== base[key as keyof Preferences],
   )
+  const discard = useUnsavedChanges(dirty)
   const change = <K extends keyof Preferences>(
     key: K,
     value: Preferences[K],
@@ -354,6 +356,7 @@ function PreferencesForm({ preferences }: { preferences: Preferences }) {
         open={confirmCancel}
         onClose={() => setConfirmCancel(false)}
         onConfirm={() => {
+          discard()
           setDraft(preferences)
           navigate('/projects')
         }}

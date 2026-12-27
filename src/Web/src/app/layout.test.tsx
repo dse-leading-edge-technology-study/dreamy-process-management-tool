@@ -34,6 +34,7 @@ beforeEach(() => {
   user.photoUrl = null
 })
 vi.mock('../shared/api', () => ({
+  useSignOut: () => ({ isPending: false, isError: false }),
   useSession: () => ({
     data: { authenticated: true, user },
   }),
