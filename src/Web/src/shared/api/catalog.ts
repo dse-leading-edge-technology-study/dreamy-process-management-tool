@@ -110,6 +110,21 @@ const select = (
   options: string[],
   value = options[0],
 ) => field(id, ja, en, 'select', value, options)
+// The first option is also the safe default for settings saved before
+// the option was introduced. Existing choices are never overwritten.
+function policyChoice(
+  id: string,
+  ja: string,
+  en: string,
+  options: [string, string, string][],
+): FieldDefinition {
+  return {
+    ...field(id, ja, en, 'select', options[0][0]),
+    required: true,
+    includeInSavedSchema: true,
+    options: options.map(([code, ja, en]) => ({ code, names: { ja, en } })),
+  }
+}
 const dates = () => [
   field('validFrom', '有効開始', 'Valid from', 'date'),
   field('validTo', '有効終了', 'Valid to', 'date'),
@@ -270,11 +285,50 @@ export function masterDefinitions(
       number('capacity', '有効工数', 'Capacity'),
       number('overtime', '残業', 'Overtime'),
       number('downtime', '停止時間', 'Downtime'),
+      policyChoice(
+        'shiftUnit',
+        '休日をスキップするときの移動日数',
+        'Day shifts when skipping holidays',
+        [
+          ['working', '稼働日で数える', 'Count working days'],
+          ['calendar', '暦の日数で数える', 'Count calendar days'],
+        ],
+      ),
+      policyChoice(
+        'shiftDuration',
+        '休日をスキップするときの作業日数',
+        'Duration when skipping holidays',
+        [
+          [
+            'preserve-duration',
+            '元の稼働日数を保つ',
+            'Preserve working duration',
+          ],
+          [
+            'adjust',
+            '開始日と完了日を個別に調整',
+            'Adjust start and end separately',
+          ],
+        ],
+      ),
       text('reason', '停止理由', 'Downtime reason'),
       bool('leave', '休暇', 'Leave'),
       text('notes', '備考', 'Notes'),
     ]),
     definition('capacity-policy', '負荷方針', 'Capacity policy', [
+      policyChoice(
+        'allocationMove',
+        '日程移動時の資源割当期間',
+        'Allocation dates on rescheduling',
+        [
+          ['move', '工程と一緒に動かす', 'Move with the process'],
+          [
+            'keep',
+            '日付を維持して注意を表示',
+            'Keep original dates and show a warning',
+          ],
+        ],
+      ),
       select('allocation', '按分', 'Allocation', [
         'working-equal',
         'calendar-equal',

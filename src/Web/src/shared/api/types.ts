@@ -457,6 +457,8 @@ export interface FieldDefinition {
   required: boolean
   editable: boolean
   searchable: boolean
+  // New built-in policy controls may extend a previously saved master schema.
+  includeInSavedSchema?: boolean
   precision?: number
   unit?: string
   options?: { code: string; names: LocalizedName }[]
@@ -507,6 +509,7 @@ export interface ProcessMetadata {
     kinds: { code: ProcessRelationKind; names: LocalizedName }[]
   }
   allocations?: {
+    keepDates?: boolean
     canEdit: boolean
     roles: { code: 'main' | 'sub'; names: LocalizedName }[]
     fields: FieldDefinition[]

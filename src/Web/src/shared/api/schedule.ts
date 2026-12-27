@@ -35,6 +35,7 @@ export function scheduleCalendar(
     return adjust(date)
   }
   function duration(period: Period) {
+    if (period.startDate > period.endDate) throw problem(422, 'invalid-date')
     let days = 0
     for (let date = period.startDate; ; date = step(date, 1)) {
       if (working(date)) days++

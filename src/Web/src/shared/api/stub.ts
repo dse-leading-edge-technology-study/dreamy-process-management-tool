@@ -60,7 +60,7 @@ import {
   publishedProcessTypes,
   validIconSettings,
 } from './processIcons'
-import { movedAllocations } from './allocationDates'
+import { keepsAllocationDates, movedAllocations } from './allocationDates'
 import { scheduleCalendar } from './schedule'
 import { wbsNumberChanges } from './wbsNumbering'
 import { isResourceKind, machine } from './resourceLevels'
@@ -2835,9 +2835,16 @@ class PersistentWorkspaceApi implements StubApi {
       const diffs: ChangeDiff[] = [],
         exclusions: Change['exclusions'] = []
       const candidates = new Map<string, Process>()
+      const masters = await this.db.all('masters')
+      const keepDates = keepsAllocationDates(masters)
       const calendars = new Map(
-        (await this.db.all('masters'))
-          .filter((row) => row.kind === 'calendar' && !row.deletedAt)
+        masters
+          .filter(
+            (row) =>
+              row.kind === 'calendar' &&
+              row.status === 'published' &&
+              !row.deletedAt,
+          )
           .map((row) => [row.id, row]),
       )
       const apply = async (
@@ -2861,16 +2868,29 @@ class PersistentWorkspaceApi implements StubApi {
         }
         let period = { startDate, endDate }
         if (input.skipHolidays) {
-          const calendar = scheduleCalendar(calendars.get(before.calendarId))
+          const entry = calendars.get(before.calendarId)
+          const calendar = scheduleCalendar(entry)
           if (
             daysBetween(before.startDate, startDate) ===
             daysBetween(before.endDate, endDate)
           ) {
             const target =
-              workingDays === undefined
+              workingDays === undefined ||
+              entry?.values.shiftUnit === 'calendar'
                 ? startDate
                 : calendar.move(before.startDate, workingDays)
-            period = calendar.relocate(before, target)
+            period =
+              entry?.values.shiftDuration === 'adjust'
+                ? {
+                    startDate: calendar.adjust(target),
+                    endDate: calendar.adjust(
+                      shift(
+                        before.endDate,
+                        daysBetween(before.startDate, target),
+                      ),
+                    ),
+                  }
+                : calendar.relocate(before, target)
           } else {
             period = {
               startDate: calendar.adjust(startDate),
@@ -3085,7 +3105,7 @@ class PersistentWorkspaceApi implements StubApi {
           (before.startDate !== after.startDate ||
             before.endDate !== after.endDate)
         )
-          after.resourceAllocations = movedAllocations(before, after)
+          after.resourceAllocations = movedAllocations(before, after, keepDates)
         if (JSON.stringify(before) !== JSON.stringify(after))
           diffs.push({ resource: 'processes', entityId: id, before, after })
       }
@@ -5051,6 +5071,7 @@ class PersistentWorkspaceApi implements StubApi {
         })),
       },
       allocations: {
+        keepDates: keepsAllocationDates(masters),
         canEdit,
         roles: allocationRoles,
         fields: [
@@ -5306,6 +5327,7 @@ class PersistentWorkspaceApi implements StubApi {
       )
       if (input.baseDate && !dateValid(input.baseDate))
         throw problem(422, 'invalid-date')
+      const keepDates = keepsAllocationDates(await this.db.all('masters'))
       const displacement = input.baseDate
         ? daysBetween(original.startDate, input.baseDate)
         : 0
@@ -5386,7 +5408,9 @@ class PersistentWorkspaceApi implements StubApi {
           source: 'manual',
           generationKey: null,
         }
-        copy.resourceAllocations = (movedAllocations(row, copy) ?? [])
+        copy.resourceAllocations = (
+          movedAllocations(row, copy, keepDates) ?? []
+        )
           .filter((allocation) =>
             copy.resourceIds.includes(allocation.resourceId),
           )

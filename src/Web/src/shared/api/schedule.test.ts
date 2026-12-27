@@ -9,13 +9,23 @@ let api: ReturnType<typeof createStubApi>
 const projectId = 'project-1'
 const period = { startDate: '2027-01-18', endDate: '2027-01-22' }
 const processId = 'process-1-3'
-async function setup(overrides: Record<string, Partial<Process>>) {
+async function setup(
+  overrides: Record<string, Partial<Process>>,
+  choices: Record<string, Record<string, string>> = {},
+) {
   const databaseName = crypto.randomUUID()
   const db = new WorkspaceDatabase(databaseName)
   await db.initialize()
   for (const [id, fields] of Object.entries(overrides)) {
     const row = (await db.read('processes', id))!
     await db.put('processes', { ...row, ...fields })
+  }
+  for (const [id, settings] of Object.entries(choices)) {
+    const master = (await db.read('masters', id))!
+    await db.put('masters', {
+      ...master,
+      values: { ...master.values, ...settings },
+    })
   }
   db.close()
   api = createStubApi({ databaseName })
@@ -189,4 +199,76 @@ it('moves allocation periods once, retains demand and clears excluded allocation
   expect(
     await api.duplicateProcess({ ...args, copyResources: false }),
   ).toMatchObject({ resourceIds: [], resourceAllocations: [] })
+})
+
+it.each([
+  ['working', 'preserve-duration', '2027-01-26', '2027-02-01'],
+  ['calendar', 'preserve-duration', '2027-01-25', '2027-01-29'],
+  ['calendar', 'adjust', '2027-01-25', '2027-01-28'],
+])(
+  'applies calendar policy %s / %s to relative moves',
+  async (shiftUnit, shiftDuration, startDate, endDate) => {
+    const input = await setup(
+      { [processId]: period },
+      { 'calendar-standard': { shiftUnit, shiftDuration } },
+    )
+    const preview = await api.previewChange({
+      ...input,
+      workingDays: 6,
+      skipHolidays: true,
+      edits: [{ processId, startDate: '2027-01-24', endDate: '2027-01-28' }],
+    })
+    expect(preview.diffs[0].after).toMatchObject({ startDate, endDate })
+  },
+)
+
+it('keeps dated allocations on explicit request and exposes the warning policy to the duplicate dialog', async () => {
+  const resourceId = 'resource-person-1'
+  const allocation = {
+    id: 'fixed-period',
+    resourceId,
+    role: 'main' as const,
+    plannedEffort: 40,
+    requiredPersons: null,
+    requiredMachines: null,
+    allocationRate: null,
+    unit: 'h',
+    effectiveStartDate: period.startDate,
+    effectiveEndDate: period.endDate,
+    assigneeIds: [],
+    responsibleId: null,
+  }
+  const input = await setup(
+    {
+      [processId]: {
+        ...period,
+        resourceIds: [resourceId],
+        resourceAllocations: [allocation],
+      },
+    },
+    { 'master-capacity-policy': { allocationMove: 'keep' } },
+  )
+  const preview = await api.previewChange({
+    ...input,
+    edits: [{ processId, startDate: '2027-02-01', endDate: '2027-02-05' }],
+  })
+  expect(preview.diffs[0].after).toMatchObject({
+    resourceAllocations: [allocation],
+  })
+  expect((await api.getProcessMetadata(projectId)).allocations?.keepDates).toBe(
+    true,
+  )
+  const version = (await api.get('processes', processId)).version
+  const copy = await api.duplicateProcess({
+    processId,
+    version,
+    name: 'Keep dates',
+    includeChildren: false,
+    copyResources: true,
+    baseDate: '2027-02-01',
+  })
+  expect(copy.resourceAllocations?.[0]).toMatchObject({
+    effectiveStartDate: period.startDate,
+    effectiveEndDate: period.endDate,
+  })
 })

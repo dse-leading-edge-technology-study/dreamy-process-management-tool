@@ -854,25 +854,32 @@ export function ChangeDialog({
               },
             ]}
           />
-          {preview.diffs.map(({ entityId, after }) => {
-            if (
-              !after ||
-              !('resourceAllocations' in after) ||
-              !after.resourceAllocations?.some(
-                (a) =>
-                  (a.effectiveStartDate &&
-                    (a.effectiveStartDate < after.startDate ||
-                      a.effectiveStartDate > after.endDate)) ||
-                  (a.effectiveEndDate &&
-                    (a.effectiveEndDate > after.endDate ||
-                      a.effectiveEndDate < after.startDate)),
-              )
+          {preview.diffs.map(({ entityId, before, after }) => {
+            if (!after || !('resourceAllocations' in after)) return null
+            const kept =
+              before &&
+              'resourceAllocations' in before &&
+              before.startDate !== after.startDate &&
+              after.resourceAllocations?.some(
+                (a) => a.effectiveStartDate || a.effectiveEndDate,
+              ) &&
+              JSON.stringify(before.resourceAllocations) ===
+                JSON.stringify(after.resourceAllocations)
+            const outside = after.resourceAllocations?.some(
+              (a) =>
+                (a.effectiveStartDate &&
+                  (a.effectiveStartDate < after.startDate ||
+                    a.effectiveStartDate > after.endDate)) ||
+                (a.effectiveEndDate &&
+                  (a.effectiveEndDate > after.endDate ||
+                    a.effectiveEndDate < after.startDate)),
             )
-              return null
+            if (!kept && !outside) return null
             return (
               <p key={entityId}>
                 <StatusBadge status="warning" label={t('warning')} />{' '}
-                {t('allocationOutsidePeriod', { name: after.name })}
+                {kept && t('allocationDatesKept', { name: after.name })}{' '}
+                {outside && t('allocationOutsidePeriod', { name: after.name })}
               </p>
             )
           })}
