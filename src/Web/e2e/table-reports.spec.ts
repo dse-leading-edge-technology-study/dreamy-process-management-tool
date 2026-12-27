@@ -36,6 +36,13 @@ async function download(
   }
 }
 
+async function visibleHeaders(table: Locator) {
+  const headers = await table
+    .locator('thead th:not([data-kind="selection"]):not([data-kind="actions"])')
+    .allTextContents()
+  return headers.map((text) => text.replace(/ [▲▼]$/, '').trim())
+}
+
 async function fits(page: Page) {
   expect(
     await page.evaluate(() => {
@@ -107,6 +114,7 @@ test('警告センターの適用済み条件と並び順で未表示のペー�
     .fill('not yet applied')
   await page.screenshot({ path: folder + 'report-alerts.png' })
   const result = await download(page, 'alerts')
+  expect(result.headers).toEqual(await visibleHeaders(table))
   const subject = result.keys.indexOf('subject')
   expect(result.headers[subject]).toBe('件名')
   expect(result.keys).not.toContain('actions')
@@ -177,6 +185,7 @@ test('自分の作業は表示中のタブと絞り込みだけを出力し、�
       ),
     )
   const processes = await download(page, 'my-processes')
+  expect(processes.headers).toEqual(await visibleHeaders(table))
   expect(processes.rows).toEqual(visible)
   await fits(page)
   for (const [label, name] of [
@@ -214,6 +223,12 @@ test('負荷は期間内の画面外のセルと単位別の工数、寄与工�
   await page.getByLabel('完了日').fill('2026-12-01')
   const timeline = page.getByRole('region', { name: '負荷', exact: true })
   await expect(timeline.getByText('作業班 2', { exact: true })).toBeVisible()
+  const dateBox = (await page.getByLabel('開始日').boundingBox())!
+  const exportBox = (await page
+    .getByRole('button', { name: 'Excel に出力' })
+    .boundingBox())!
+  expect(exportBox.y).toBeLessThan(dateBox.y + dateBox.height)
+  expect(exportBox.y + exportBox.height).toBeGreaterThan(dateBox.y)
   const result = await download(page, 'capacity')
   const target = result.rows.find(
     (row) =>
@@ -238,6 +253,9 @@ test('負荷は期間内の画面外のセルと単位別の工数、寄与工�
     drawer.getByRole('row').filter({ hasText: 'PJ-2026-002-4' }),
   ).toBeVisible()
   const detail = await download(page, 'capacity-processes', drawer)
+  expect(detail.headers).toEqual(
+    await visibleHeaders(drawer.getByRole('table')),
+  )
   expect(detail.rows.map((row) => row[detail.keys.indexOf('code')])).toContain(
     'PJ-2026-002-4',
   )

@@ -513,13 +513,16 @@ export default function CapacityPage() {
         actions={
           <>
             <IconButton
+              className={styles.refresh}
               label={t('refresh')}
               onClick={() => void refreshCapacity()}
               pending={query.isFetching || refreshing}
               disabled={!canLoad}
               disabledReason={t('common:disabledReasons.date')}
             >
-              <RefreshCw size={16} aria-hidden="true" />
+              {!query.isFetching && !refreshing && (
+                <RefreshCw size={16} aria-hidden="true" />
+              )}
             </IconButton>
             <ReportButton
               compact
