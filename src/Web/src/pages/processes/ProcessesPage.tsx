@@ -1,4 +1,5 @@
 import { ProcessIcon } from '../../features/processes/ProcessIcon'
+import { DeletedProcesses } from './DeletedProcesses'
 import { PendingGeneration } from './PendingGeneration'
 import { processProgressText } from '../../features/processes/progressText'
 import {
@@ -268,6 +269,7 @@ export default function ProcessesPage() {
       Object.keys(columnWidths).length ? columnWidths : undefined,
     )
   }
+  const [showDeleted, setShowDeleted] = useState(false)
   const [columnPicker, setColumnPicker] = useState(false)
   const viewMenu = useRef<HTMLDetailsElement>(null)
   const viewOptions = useRef<HTMLDivElement>(null)
@@ -1411,6 +1413,19 @@ export default function ProcessesPage() {
                   >
                     {t(state.expandedIds.length ? 'collapse' : 'expand')}
                   </Button>
+                  {!cross && primaryProject && (
+                    <Button
+                      onClick={() => {
+                        if (viewMenu.current) {
+                          viewMenu.current.open = false
+                          viewMenu.current.querySelector('summary')?.focus()
+                        }
+                        setShowDeleted(true)
+                      }}
+                    >
+                      {t('showDeleted')}
+                    </Button>
+                  )}
                   {state.mode !== 'list' && (
                     <>
                       <PlanDrafts
@@ -2153,6 +2168,14 @@ export default function ProcessesPage() {
             />
           )
         ))}
+      {showDeleted && !cross && primaryProject && (
+        <DeletedProcesses
+          key={primaryProject}
+          projectId={primaryProject}
+          canRestore={metadata.data?.canDelete === true}
+          onClose={() => setShowDeleted(false)}
+        />
+      )}
       {creating && (
         <ProcessEditor
           projectId={primaryProject}

@@ -6,6 +6,15 @@ export const processes = {
     edit: '編集',
     duplicate: '複製',
     delete: '削除',
+    showDeleted: '削除済みを表示',
+    deletedProcesses: '削除済みの工程',
+    deletedAt: '削除日時',
+    findDeleted: '工程番号・工程名で検索',
+    noDeleted: '該当する削除済みの工程はありません。',
+    restoredProcess: '「{{name}}」を復元しました。',
+    restoreNamed: '{{name}} を復元',
+    restoreDuplicate:
+      '「{{name}}」と工程番号が同じため復元できません。先に番号を変更してください。',
     addDependency: '依存関係の追加',
     keyPlansHelp:
       '工程内の主要な計画期間とマイルストーンをガントに表示します。',
@@ -171,6 +180,15 @@ export const processes = {
     edit: 'Edit',
     duplicate: 'Duplicate',
     delete: 'Delete',
+    showDeleted: 'Show deleted',
+    deletedProcesses: 'Deleted processes',
+    deletedAt: 'Deleted at',
+    findDeleted: 'Search by process code or name',
+    noDeleted: 'No matching deleted processes.',
+    restoredProcess: 'Restored “{{name}}”.',
+    restoreNamed: 'Restore {{name}}',
+    restoreDuplicate:
+      'The code is in use by “{{name}}”. Change that code before restoring.',
     addDependency: 'Add dependency',
     keyPlansHelp:
       'Show key planned periods and milestones within each process.',
