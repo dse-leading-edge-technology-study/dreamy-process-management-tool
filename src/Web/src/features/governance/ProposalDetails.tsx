@@ -5,9 +5,9 @@ import { useDisplayPreferences } from '../../shared/hooks'
 import { useTranslation } from '../../shared/i18n'
 import { Card, DataTable, StatusBadge } from '../../shared/ui'
 import { useGenerationLabel } from '../generation/useGenerationLabel'
-import { approvalRows, type ApprovalRow } from './approvalRows'
+import { approvalRows } from './approvalRows'
 import { useProcessOptions } from '../processes/queries'
-import { formatValue } from './format'
+import { useApprovalValue } from './useApprovalValue'
 import { useFieldLabel } from './useFieldLabel'
 import { requesterName } from './presentation'
 export function ProposalDetails({ proposal }: { proposal: Change }) {
@@ -50,17 +50,7 @@ export function ProposalDetails({ proposal }: { proposal: Change }) {
       row.entityName ? [[row.entityId, row.entityName] as const] : [],
     ),
   ])
-  const value = (row: ApprovalRow, side: 'before' | 'after') => {
-    const entry = row[side]
-    const unit = side === 'before' ? row.beforeUnit : row.afterUnit
-    const formatted =
-      row.field === 'status' && typeof entry === 'string'
-        ? t(`statusValues.${entry}`, { defaultValue: entry })
-        : formatValue(entry, t('unset'), display.language, display.preferences)
-    return unit && typeof entry === 'number'
-      ? `${formatted} ${unit}`
-      : formatted
-  }
+  const value = useApprovalValue(proposal, rows, session.data?.user)
   return (
     <>
       <dl>

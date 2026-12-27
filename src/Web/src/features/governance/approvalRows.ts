@@ -21,7 +21,9 @@ export function approvalRows(
 ): ApprovalRow[] {
   if (proposal.kind === 'generation')
     return flattenDiffs(proposal.diffs, locale).filter(
-      (row) => !(empty(row.before) && empty(row.after)),
+      (row) =>
+        row.field !== 'generationKey' &&
+        !(empty(row.before) && empty(row.after)),
     )
   if (proposal.kind !== 'master') return flattenDiffs(proposal.diffs, locale)
 
@@ -37,7 +39,12 @@ export function approvalRows(
         ? ((diff.after ?? diff.before) as Master)
         : null
     if (!resource || (master && master.kind !== 'resource'))
-      return flattenDiffs([diff], locale)
+      return flattenDiffs([diff], locale).filter(
+        (row) =>
+          !['draft', 'draftValues', 'resourceProjectId'].includes(
+            row.field.split('.')[0],
+          ) && !(empty(row.before) && empty(row.after)),
+      )
 
     const before = resource.before as Resource | null
     const after = resource.after as Resource | null
