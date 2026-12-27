@@ -5626,6 +5626,10 @@ class PersistentWorkspaceApi implements StubApi {
         !['ja', 'en'].includes(input.numberFormat) ||
         (input.progressFractionDigits !== undefined &&
           ![0, 1, 2].includes(input.progressFractionDigits)) ||
+        (input.processMode !== undefined &&
+          !['list', 'horizontal', 'vertical', 'gantt'].includes(
+            input.processMode,
+          )) ||
         (input.progressRounding !== undefined &&
           !['round', 'truncate'].includes(input.progressRounding)) ||
         (input.capacityChart !== undefined &&

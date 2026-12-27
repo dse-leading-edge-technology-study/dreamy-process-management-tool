@@ -79,6 +79,7 @@ import type {
 import { addDays } from '../../shared/lib/dateOnly'
 import { useDisplayPreferences, useMediaQuery } from '../../shared/hooks'
 import { PlanDrafts } from '../../features/processes/PlanDrafts'
+import { ProcessTabContext } from '../../features/processes/tabMemory'
 import { usePlanDrafts } from '../../features/processes/planQueries'
 import {
   initialWorkspace,
@@ -87,6 +88,7 @@ import {
   getProcessDepths,
   validateDates,
   readSearchFilters,
+  writeSearchFilters,
   resolveBarColor,
   isBaselineCondition,
   summarizeGroup,
@@ -212,20 +214,40 @@ export default function ProcessesPage() {
   const plans = usePlanDrafts(primaryProject)
   const [selectedPlanIds, setSelectedPlanIds] = useState<string[]>([])
   const [showKeyPlans, setShowKeyPlans] = useState(true)
-  const [state, dispatch] = useReducer(workspaceReducer, undefined, () => {
+  const tabs = useContext(ProcessTabContext)
+  const url = location.pathname + location.search
+  const [restored] = useState(() => {
+    const previous = !cross && id ? tabs?.byProject.get(id) : undefined
+    return previous?.url === url ? previous : undefined
+  })
+  const explicitMode = modes.find((mode) => mode === search.get('mode'))
+  const ganttRoute = location.pathname.endsWith('/gantt')
+  const [workspace, dispatch] = useReducer(workspaceReducer, undefined, () => {
     const initial = initialWorkspace(
-      location.pathname.endsWith('/gantt') ? 'gantt' : 'list',
+      explicitMode ?? (ganttRoute ? 'gantt' : 'list'),
       search.get('from') ?? addDays(today, -7),
       search.get('to') ?? addDays(today, 35),
     )
     initial.filters = readSearchFilters(search)
-    return initial
+    return { ...initial, ...restored?.workspace }
   })
+  // The user preference loads asynchronously. Explicit links, restored tabs
+  // and the cross-project workspace always keep their own mode.
+  const preferredMode = modes.find(
+    (mode) => mode === preferences.data?.processMode,
+  )
+  const state = useMemo(
+    () =>
+      !cross && !restored && !explicitMode && !ganttRoute && preferredMode
+        ? { ...workspace, mode: preferredMode }
+        : workspace,
+    [cross, restored, explicitMode, ganttRoute, preferredMode, workspace],
+  )
   // Only fields the user changed on this screen; the rest follow the saved
   // preferences and the width-dependent default columns.
   const [settingsOverride, setSettingsOverride] = useState<
     Partial<DisplaySettings>
-  >({})
+  >(restored?.settings ?? {})
   const columnWidthStore = useContext(ColumnWidthsContext)
   const savedColumnWidths = columnWidthStore?.get('processes')
   const tabletColumns = useMediaQuery(tabletColumnsQuery)
@@ -316,9 +338,13 @@ export default function ProcessesPage() {
       document.removeEventListener('keydown', dismissOnEscape)
     }
   }, [])
-  const [scale, setScale] = useState<TimelineScale>('week')
-  const [weekLabelMode, setWeekLabelMode] = useState<WeekLabelMode>('start')
-  const [listPaneRatio, setListPaneRatio] = useState(50)
+  const [scale, setScale] = useState<TimelineScale>(restored?.scale ?? 'week')
+  const [weekLabelMode, setWeekLabelMode] = useState<WeekLabelMode>(
+    restored?.weekLabelMode ?? 'start',
+  )
+  const [listPaneRatio, setListPaneRatio] = useState(
+    restored?.listPaneRatio ?? 50,
+  )
   const [panes, setPanes] = useState<HTMLDivElement | null>(null)
   const [panesWidth, setPanesWidth] = useState(0)
   const listPaneId = useId()
@@ -333,11 +359,43 @@ export default function ProcessesPage() {
   }, [panes])
   const listPaneLimits = listPaneRange(panesWidth)
   const shownListPaneRatio = clampListPaneRatio(listPaneRatio, listPaneLimits)
-  const [compress, setCompress] = useState(false)
-  const [assigned, setAssigned] = useState(false)
-  const [showDependencies, setShowDependencies] = useState(true)
+  const [compress, setCompress] = useState(restored?.compress ?? false)
+  const [assigned, setAssigned] = useState(restored?.assigned ?? false)
+  const [showDependencies, setShowDependencies] = useState(
+    restored?.showDependencies ?? true,
+  )
   const [dependenciesOpen, setDependenciesOpen] = useState(false)
-  const [baselineId, setBaselineId] = useState('')
+  const [baselineId, setBaselineId] = useState(restored?.baselineId ?? '')
+  useLayoutEffect(() => {
+    if (cross || !id || !tabs) return
+    const { mode, filters, startDate, endDate, scroll, expandedIds } = state
+    tabs.byProject.set(id, {
+      url,
+      workspace: { mode, filters, startDate, endDate, scroll, expandedIds },
+      settings: settingsOverride,
+      scale,
+      weekLabelMode,
+      listPaneRatio,
+      compress,
+      assigned,
+      showDependencies,
+      baselineId,
+    })
+  }, [
+    cross,
+    id,
+    tabs,
+    url,
+    state,
+    settingsOverride,
+    scale,
+    weekLabelMode,
+    listPaneRatio,
+    compress,
+    assigned,
+    showDependencies,
+    baselineId,
+  ])
   const [draftIds, setDraftIds] = useState<string[]>([])
   const [detailId, setDetailId] = useState<string>()
   const [directDetail, setDirectDetail] = useState(false)
@@ -376,6 +434,7 @@ export default function ProcessesPage() {
   // column save and a pending Gantt save both run.
   const columnQueue = usePreferenceSaveQueue('process-columns')
   const timelineQueue = usePreferenceSaveQueue('process-gantt')
+  const modeQueue = usePreferenceSaveQueue('process-mode')
   const preferencesReason = !preferences.data
     ? t('common:disabledReasons.loading')
     : undefined
@@ -612,7 +671,9 @@ export default function ProcessesPage() {
     )
     if (permitted.length < 2) navigate('/projects', { replace: true })
   }, [cross, projects.data, projectIds, navigate])
-  const periodInitialized = useRef(search.has('from') || search.has('to'))
+  const periodInitialized = useRef(
+    Boolean(restored) || search.has('from') || search.has('to'),
+  )
   const initialPeriod = useRef({
     startDate: state.startDate,
     endDate: state.endDate,
@@ -671,19 +732,22 @@ export default function ProcessesPage() {
     dispatch({ type: 'apply', filters })
     dispatch({ type: 'expand', ids: display.expandedIds })
     setSettingsOverride(display)
-    const next = new URLSearchParams(search)
-    if (filters.search) next.set('q', filters.search)
-    else next.delete('q')
-    if (filters.conditions?.length)
-      next.set('conditions', JSON.stringify(filters.conditions))
-    else next.delete('conditions')
-    next.set('join', filters.conjunction ?? 'and')
+    setSearch(writeSearchFilters(search, filters), { replace: true })
+  }
+  function changeMode(mode: WorkspaceMode, next = new URLSearchParams(search)) {
+    dispatch({ type: 'mode', mode })
+    next.set('mode', mode)
     setSearch(next, { replace: true })
+    if (!cross)
+      modeQueue.run({ build: (saved) => ({ ...saved, processMode: mode }) })
   }
   function loadView(view: SavedView) {
     setBaselineId(view.filters.baselineId ?? '')
-    if (modes.includes(view.mode as WorkspaceMode))
-      dispatch({ type: 'mode', mode: view.mode as WorkspaceMode })
+    setAssigned(false)
+    const next = writeSearchFilters(search, view.filters)
+    const mode = modes.find((mode) => mode === view.mode)
+    if (mode) changeMode(mode, next)
+    else setSearch(next, { replace: true })
     dispatch({ type: 'apply', filters: view.filters })
     dispatch({ type: 'expand', ids: view.expandedIds ?? [] })
     setSettingsOverride({
@@ -1195,10 +1259,13 @@ export default function ProcessesPage() {
   const baselineConditions =
     state.filters.conditions?.filter(isBaselineCondition) ?? []
   const filtersActive =
+    assignedGantt ||
     Boolean(
       state.filters.search || state.filters.status || state.filters.assigneeId,
-    ) || (state.filters.conditions?.length ?? 0) > baselineConditions.length
+    ) ||
+    (state.filters.conditions?.length ?? 0) > baselineConditions.length
   const clearFilters = () => {
+    setAssigned(false)
     dispatch({
       type: 'apply',
       filters: {
@@ -1212,6 +1279,8 @@ export default function ProcessesPage() {
     })
     const next = new URLSearchParams(search)
     next.delete('q')
+    next.delete('assigneeId')
+    next.delete('status')
     if (baselineConditions.length)
       next.set('conditions', JSON.stringify(baselineConditions))
     else for (const key of ['conditions', 'join']) next.delete(key)
@@ -1366,7 +1435,7 @@ export default function ProcessesPage() {
                     label: t(mode),
                   }))}
                   onChange={(mode) => {
-                    dispatch({ type: 'mode', mode })
+                    changeMode(mode)
                     if (viewMenu.current) {
                       viewMenu.current.open = false
                       viewMenu.current.querySelector('summary')?.focus()
@@ -1493,12 +1562,13 @@ export default function ProcessesPage() {
                     value={state.filters.assigneeId ?? ''}
                     onChange={(assigneeId) => {
                       if (assignedGantt) setAssigned(false)
-                      dispatch({
-                        type: 'apply',
-                        filters: {
-                          ...state.filters,
-                          assigneeId: assigneeId || undefined,
-                        },
+                      const filters = {
+                        ...state.filters,
+                        assigneeId: assigneeId || undefined,
+                      }
+                      dispatch({ type: 'apply', filters })
+                      setSearch(writeSearchFilters(search, filters), {
+                        replace: true,
                       })
                     }}
                     options={[
@@ -1926,6 +1996,11 @@ export default function ProcessesPage() {
           )}
         </div>
       )}
+      <ApiFeedback
+        preference
+        error={modeQueue.error}
+        onRetry={modeQueue.retry}
+      />
       <ApiFeedback
         preference
         error={timelineQueue.error}

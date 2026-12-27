@@ -838,6 +838,7 @@ export interface Preferences {
     processDepth: number
   }
   views: SavedView[]
+  processMode?: 'list' | 'horizontal' | 'vertical' | 'gantt'
   timeline?: TimelineDisplaySettings
   // Column widths (px) the user changed by dragging, keyed by table and column.
   tableColumnWidths?: Record<string, Record<string, number>>

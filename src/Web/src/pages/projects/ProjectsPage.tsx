@@ -39,7 +39,7 @@ export default function ProjectsPage() {
   const { t, i18n } = useTranslation(namespace)
   const navigate = useNavigate()
   const api = useApi()
-  const [searchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
   const target = searchParams.get('target')
   const projectPath = (project: Project) => {
     const base = `/projects/${encodeURIComponent(project.id)}`
@@ -59,11 +59,28 @@ export default function ProjectsPage() {
   const columnQueue = usePreferenceSaveQueue('project-columns')
   // Choices shown at once while they wait for earlier saves.
   const [shownOverride, setShownOverride] = useState<string[]>()
-  const [search, setSearch] = useState('')
-  const [status, setStatus] = useState('')
-  const [attributeConditions, setAttributeConditions] = useState<
-    Record<string, string>
-  >({})
+  const search = searchParams.get('q') ?? ''
+  const status = searchParams.get('status') ?? ''
+  const attributePrefix = 'attribute.'
+  const attributeConditions = Object.fromEntries(
+    Array.from(searchParams.entries())
+      .filter(([key]) => key.startsWith(attributePrefix))
+      .map(([key, value]) => [key.slice(attributePrefix.length), value]),
+  )
+  function setFilter(key: string, value: string) {
+    const params = new URLSearchParams(searchParams)
+    if (value) params.set(key, value)
+    else params.delete(key)
+    setSearchParams(params, { replace: true })
+  }
+  function clearFilters() {
+    const params = new URLSearchParams(searchParams)
+    for (const key of searchParams.keys()) {
+      if (key === 'q' || key === 'status' || key.startsWith(attributePrefix))
+        params.delete(key)
+    }
+    setSearchParams(params, { replace: true })
+  }
   const [selected, setSelected] = useState<string[]>([])
   const [opening, setOpening] = useState(false)
   const [denied, setDenied] = useState(false)
@@ -459,24 +476,20 @@ export default function ProjectsPage() {
               status ||
               Object.values(attributeConditions).some(Boolean),
             )}
-            onClear={() => {
-              setSearch('')
-              setStatus('')
-              setAttributeConditions({})
-            }}
+            onClear={clearFilters}
           >
             <Field
               ref={searchInput}
               label={t('searchName')}
               value={search}
-              onChange={setSearch}
+              onChange={(value) => setFilter('q', value)}
               type="search"
             />
             <SelectField
               native
               label={t('status')}
               value={status}
-              onChange={setStatus}
+              onChange={(value) => setFilter('status', value)}
               options={[
                 { value: '', label: t('all') },
                 ...['inquiry', 'ordered', 'active', 'completed'].map(
@@ -488,10 +501,7 @@ export default function ProjectsPage() {
               const label = attribute.names[locale] || attribute.names.ja
               const value = attributeConditions[attribute.id] ?? ''
               const onChange = (next: string) =>
-                setAttributeConditions((current) => ({
-                  ...current,
-                  [attribute.id]: next,
-                }))
+                setFilter(attributePrefix + attribute.id, next)
               return attribute.type === 'boolean' ||
                 attribute.type === 'select' ? (
                 <SelectField

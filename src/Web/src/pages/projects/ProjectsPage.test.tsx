@@ -642,6 +642,24 @@ describe('project list controls', () => {
       }),
     ).toBeVisible()
   })
+  it('restores search, status and the destination from a project list URL', async () => {
+    const { api } = setup('/projects?q=PJ-2026-001&status=active&target=wbs')
+    const first = await api.get('projects', 'project-1')
+    const second = await api.get('projects', 'project-2')
+    const link = await screen.findByRole('link', { name: first.names.ja })
+    expect(link).toHaveAttribute('href', '/projects/project-1/wbs')
+    expect(screen.getByRole('searchbox')).toHaveValue(first.code)
+    expect(screen.getByLabelText('状態', { selector: 'select' })).toHaveValue(
+      'active',
+    )
+    expect(
+      screen.queryByRole('link', { name: second.names.ja }),
+    ).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '条件を解除' }))
+    expect(
+      await screen.findByRole('link', { name: second.names.ja }),
+    ).toHaveAttribute('href', '/projects/project-2/wbs')
+  })
   it('shows and filters published project attributes', async () => {
     const api = createStubApi({ databaseName: crypto.randomUUID() })
     const metadata = await api.getProjectMetadata()

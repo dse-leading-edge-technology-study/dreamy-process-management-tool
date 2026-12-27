@@ -558,6 +558,8 @@ test.describe('keyword and browser history', () => {
     test(`${route} follows the URL on back and drops a pending edit`, async ({
       page,
     }) => {
+      const start = new Date()
+      await page.clock.install({ time: start })
       await page.goto(route)
       const search = page.getByRole('searchbox').first()
       const q = () => new URL(page.url()).searchParams.get('q')
@@ -565,14 +567,34 @@ test.describe('keyword and browser history', () => {
       await expect.poll(q).toBe('aaa')
       await search.fill('bbb')
       await expect.poll(q).toBe('bbb')
+      // Keep this edit pending even when rendering or tracing takes
+      // longer than the 300 ms debounce interval on a busy machine.
+      await page.clock.pauseAt(new Date(start.getTime() + 60_000))
       await search.fill('ccc')
+      await expect(search).toHaveValue('ccc')
+      expect(q()).toBe('bbb')
       await page.goBack()
-      await expect(search).toHaveValue('aaa')
-      await page.waitForTimeout(600)
+      await page.clock.fastForward(600)
+      await page.clock.resume()
       expect(q()).toBe('aaa')
       await expect(search).toHaveValue('aaa')
       await page.goForward()
       await expect(search).toHaveValue('bbb')
+    })
+
+    test(`${route} restores the previous search immediately after the next URL is pushed`, async ({
+      page,
+    }) => {
+      await page.goto(route + '?q=bbb')
+      const search = page.getByRole('searchbox').first()
+      await expect(search).toHaveValue('bbb')
+      await search.fill('ccc')
+      await page.waitForURL(route + '?q=ccc')
+      await page.goBack()
+      await expect(page).toHaveURL(route + '?q=bbb')
+      await expect(search).toHaveValue('bbb')
+      await page.goForward()
+      await expect(search).toHaveValue('ccc')
     })
   }
 })

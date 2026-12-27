@@ -1,5 +1,7 @@
 import {
+  useContext,
   useEffect,
+  useMemo,
   useId,
   useLayoutEffect,
   useRef,
@@ -43,6 +45,10 @@ import {
 } from '../shared/ui/projectHeaderContext'
 import { AccountMenu } from './AccountMenu'
 import styles from './layout.module.css'
+import {
+  ProcessTabContext,
+  type ProcessTab,
+} from '../features/processes/tabMemory'
 
 const navigation = [
   { to: '/projects', key: 'projects', icon: BriefcaseBusiness },
@@ -83,6 +89,11 @@ function ProjectNavigation({
   const suffix = location.pathname.startsWith(`${base}/`)
     ? location.pathname.slice(base.length)
     : ''
+  const tabs = useContext(ProcessTabContext)
+  const processUrl =
+    suffix === '/processes' || suffix === '/gantt'
+      ? location.pathname + location.search
+      : (tabs?.byProject.get(projectId)?.url ?? `${base}/processes`)
   const processPage = suffix === '/gantt' || suffix.startsWith('/processes')
   const currentKey =
     suffix === '/processes/new'
@@ -198,7 +209,7 @@ function ProjectNavigation({
           {projectNavigation.map(([path, key]) => (
             <NavLink
               key={key}
-              to={`${base}${key === 'processWorkspace' && suffix === '/gantt' ? '/gantt' : path}`}
+              to={key === 'processWorkspace' ? processUrl : `${base}${path}`}
               end={path === ''}
               className={tabClassName}
             >
@@ -225,6 +236,13 @@ export function AppLayout({
 }: AppLayoutProps) {
   const { t } = useTranslation('common')
   const session = useSession()
+  const processTabs = useMemo(
+    () => ({
+      userId: session.data?.user?.id,
+      byProject: new Map<string, ProcessTab>(),
+    }),
+    [session.data?.user?.id],
+  )
   const preferences = usePreferences()
   const { setTheme } = useTheme()
   const preferredTheme = preferences.data?.theme
@@ -308,7 +326,7 @@ export function AppLayout({
     Boolean(projectId) &&
     location.pathname !== '/jobs' &&
     !/\/processes\/[^/]+/.test(location.pathname)
-  return (
+  const shell = (
     <div
       className={styles.shell}
       data-collapsed={!tablet && collapsed}
@@ -427,5 +445,10 @@ export function AppLayout({
         </main>
       </div>
     </div>
+  )
+  return (
+    <ProcessTabContext.Provider value={processTabs}>
+      {shell}
+    </ProcessTabContext.Provider>
   )
 }
