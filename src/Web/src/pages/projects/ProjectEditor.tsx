@@ -1,3 +1,4 @@
+import { useUnsavedChanges } from '../../shared/hooks/useUnsavedChanges'
 import { useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import {
@@ -133,6 +134,7 @@ function ProjectForm({
     setDraft((current) => ({ ...current, [key]: value }))
     clearError(errorKey)
   }
+  useUnsavedChanges(dirty)
   const requestClose = () => {
     if (dirty) setConfirmClose(true)
     else onClose()

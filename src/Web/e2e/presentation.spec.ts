@@ -150,6 +150,9 @@ test('Gantt names, resize handles and date hints remain legible in both themes',
 test('saved English date preferences and both themes remain usable on desktop and tablet', async ({
   page,
 }, info) => {
+  // This scenario saves preferences, reloads and checks 16 rendered pages.
+  // Allow those navigations to run concurrently with other browser tests.
+  test.slow()
   const shot = recorder(page, info)
   await page.goto('/settings')
   await page.getByLabel('言語', { exact: true }).selectOption('en')

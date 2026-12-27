@@ -599,7 +599,7 @@ export function MasterEditor({
       open
       title={master ? t('edit') : t('create')}
       onClose={onClose}
-      dirty={dirty || form.formState.isDirty}
+      dirty={dirty || form.formState.isDirty || trialForm.formState.isDirty}
       pending={busy}
       footer={
         <div className={styles.footerContent}>
@@ -609,7 +609,9 @@ export function MasterEditor({
               disabled={busy}
               disabledReason={t('common:disabledReasons.pending')}
               onClick={() =>
-                dirty || form.formState.isDirty ? setDiscard(true) : onClose()
+                dirty || form.formState.isDirty || trialForm.formState.isDirty
+                  ? setDiscard(true)
+                  : onClose()
               }
             >
               {t('close')}

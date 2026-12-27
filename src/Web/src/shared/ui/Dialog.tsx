@@ -15,6 +15,7 @@ import {
   Dialog as AriaDialog,
   Heading,
 } from 'react-aria-components'
+import { useUnsavedChanges } from '../hooks/useUnsavedChanges'
 import { X } from 'lucide-react'
 import { useTranslation } from '../i18n'
 import { Button, IconButton } from './Button'
@@ -132,6 +133,7 @@ function DialogFrame({
 }: DialogProps & { drawer?: boolean }) {
   const { t } = useTranslation('common')
   const { boundary, dialogRef } = useDialogFocusBoundary(open)
+  const release = useUnsavedChanges(open && !!dirty)
   const [confirming, setConfirming] = useState(false)
   const dismiss = () => {
     if (pending) return
@@ -172,6 +174,7 @@ function DialogFrame({
               onClose={() => setConfirming(false)}
               onConfirm={() => {
                 setConfirming(false)
+                release()
                 onClose()
               }}
               confirmLabel={t('discard')}
