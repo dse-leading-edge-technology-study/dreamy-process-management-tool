@@ -786,7 +786,7 @@ describe('hierarchical process rollup', () => {
         startDate: middle.startDate,
         endDate: middle.endDate,
         actualStartDate: null,
-        actualEndDate: null,
+        actualEndDate: progress === 100 ? middle.endDate : null,
         fixed: false,
         progress,
         effort,
@@ -830,6 +830,7 @@ describe('hierarchical process rollup', () => {
         effort,
         progress,
         status: progress === 100 ? 'completed' : 'not-started',
+        actualEndDate: progress === 100 ? '2026-11-21' : null,
         actualStartDate: null,
       })
     const totals = async (reader = api) =>
@@ -915,6 +916,7 @@ describe('hierarchical process rollup', () => {
     expect(leaf.aggregated).toBeUndefined()
     await api.update('processes', leaf.id, {
       version: leaf.version,
+      actualEndDate: leaf.endDate,
       progress: 100,
       status: 'completed',
     })

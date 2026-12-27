@@ -67,6 +67,7 @@ import { syntheticUser } from './seed'
 import { defaultTerminology, terminologyLimit } from '../i18n/terminology'
 import { basicRoleDefinitions, masterDefinitions } from './catalog'
 import {
+  assignProcessCode,
   validateMasterCollections,
   validateProcessCollections,
 } from './integrity'
@@ -2240,6 +2241,15 @@ class PersistentWorkspaceApi implements StubApi {
         delete (entity as unknown as Record<string, unknown>).reason
       if (resource === 'processes') {
         const process = entity as Process
+        // A progress-only update never records completion on the user's behalf.
+        if (
+          !rollup &&
+          'progress' in input &&
+          !('status' in input) &&
+          process.progress === 100 &&
+          process.status === 'not-started'
+        )
+          process.status = 'in-progress'
         delete process.aggregated
         delete process.manualProgress
         delete process.progressUnset
@@ -2511,6 +2521,8 @@ class PersistentWorkspaceApi implements StubApi {
         }
       }
       const entity = touch({ ...previous, deletedAt: deleted ? now() : null })
+      if (!deleted && resource === 'processes')
+        assignProcessCode(entity as Process, await this.db.all('processes'))
       await this.db.put(resource, entity)
       if (resource === 'masters') {
         const master = previous as Master

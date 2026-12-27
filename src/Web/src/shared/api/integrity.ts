@@ -29,6 +29,26 @@ function unique(id: string, ids: Set<string>, code: string) {
   ids.add(id)
 }
 
+export function assignProcessCode(process: Process, processes: Process[]) {
+  const siblings = processes.filter(
+    (row) =>
+      !row.deletedAt &&
+      row.projectId === process.projectId &&
+      row.id !== process.id,
+  )
+  process.code = process.code.trim()
+  if (!process.code) {
+    const used = new Set(siblings.map((row) => row.code.trim()))
+    let next = 1
+    do {
+      process.code = 'P-' + String(next++).padStart(4, '0')
+    } while (used.has(process.code))
+  }
+  const duplicate = siblings.find((row) => row.code.trim() === process.code)
+  if (duplicate)
+    throw problem(422, 'duplicate-process-code', { code: [duplicate.name] })
+}
+
 export function validateProcessCollections(
   process: Process,
   processes: Process[],
@@ -36,6 +56,19 @@ export function validateProcessCollections(
   resources: Resource[],
   userIds: string[],
 ) {
+  assignProcessCode(process, processes)
+  if (process.status === 'completed') {
+    if (!process.actualEndDate)
+      throw problem(422, 'completion-date-required', {
+        actualEndDate: ['required'],
+      })
+    if (process.progress !== 100)
+      throw problem(422, 'completion-progress', {
+        progress: ['completion-progress'],
+      })
+  }
+  if (process.status === 'not-started' && process.progress === 100)
+    throw problem(422, 'progress-status', { status: ['progress-status'] })
   const ids = new Set<string>(),
     links = new Set<string>()
   for (const relation of process.relationships ?? []) {
