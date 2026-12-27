@@ -203,6 +203,25 @@ async function workbookFile(
   options: ExportOptions,
   headers?: readonly string[],
 ): Promise<ExportFile> {
+  const { blob, fileName } = await workbookDownload(
+    sheetName,
+    fields,
+    rows,
+    options,
+    headers,
+  )
+  return fileFromBlob(blob, fileName)
+}
+
+function asDownload(blob: Blob, fileName: string) {
+  return { blob, fileName }
+}
+
+// Only files saved in a project's download history need a Base64 copy.
+export async function workbookDownload(
+  ...input: Parameters<typeof workbookFile>
+) {
+  const [sheetName, fields, rows, options, headers] = input
   const { default: ExcelJS } = await import('exceljs')
   const workbook = new ExcelJS.Workbook()
   workbook.creator = 'Process Management'
@@ -241,7 +260,7 @@ async function workbookFile(
     column.width = 24
   })
   const data = await workbook.xlsx.writeBuffer()
-  return fileFromBlob(
+  return asDownload(
     new Blob([new Uint8Array(data)], {
       type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     }),

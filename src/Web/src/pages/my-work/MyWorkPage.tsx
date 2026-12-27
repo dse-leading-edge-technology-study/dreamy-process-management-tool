@@ -1,4 +1,7 @@
-import { useState } from 'react'
+import { ReportButton } from '../../features/documents/ReportButton'
+import { tableReport } from '../../features/documents/viewReport'
+import type { TableView } from '../../shared/ui'
+import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   useApi,
@@ -25,6 +28,8 @@ import styles from './my-work.module.css'
 
 export default function MyWorkPage() {
   const { t, i18n } = useTranslation(namespace)
+  const projectView = useRef<TableView<Project>>(null)
+  const activityView = useRef<TableView<Activity>>(null)
   const api = useApi()
   const navigate = useNavigate()
   const session = useSession()
@@ -98,46 +103,69 @@ export default function MyWorkPage() {
   return (
     <>
       <PageHeader title={t('title')}>
-        <TabList aria-label={t('title')}>
-          {(
-            ['processes', 'assigned', 'draft', 'edited', 'viewed'] as const
-          ).map((value) => (
-            <Tab
-              key={value}
-              id={`tab-${value}`}
-              aria-controls={`panel-${value}`}
-              selected={tab === value}
-              onClick={() => setTab(value)}
-              onKeyDown={(event) => {
-                const tabs = [
-                  'processes',
-                  'assigned',
-                  'draft',
-                  'edited',
-                  'viewed',
-                ] as const
-                const index = tabs.indexOf(value)
-                const next =
-                  event.key === 'ArrowRight'
-                    ? tabs[(index + 1) % tabs.length]
-                    : event.key === 'ArrowLeft'
-                      ? tabs[(index + tabs.length - 1) % tabs.length]
-                      : event.key === 'Home'
-                        ? tabs[0]
-                        : event.key === 'End'
-                          ? tabs[tabs.length - 1]
-                          : null
-                if (next) {
-                  event.preventDefault()
-                  setTab(next)
-                  document.getElementById(`tab-${next}`)?.focus()
-                }
-              }}
-            >
-              {t(value)}
-            </Tab>
-          ))}
-        </TabList>
+        <div className={styles.tabs}>
+          <TabList aria-label={t('title')}>
+            {(
+              ['processes', 'assigned', 'draft', 'edited', 'viewed'] as const
+            ).map((value) => (
+              <Tab
+                key={value}
+                id={`tab-${value}`}
+                aria-controls={`panel-${value}`}
+                selected={tab === value}
+                onClick={() => setTab(value)}
+                onKeyDown={(event) => {
+                  const tabs = [
+                    'processes',
+                    'assigned',
+                    'draft',
+                    'edited',
+                    'viewed',
+                  ] as const
+                  const index = tabs.indexOf(value)
+                  const next =
+                    event.key === 'ArrowRight'
+                      ? tabs[(index + 1) % tabs.length]
+                      : event.key === 'ArrowLeft'
+                        ? tabs[(index + tabs.length - 1) % tabs.length]
+                        : event.key === 'Home'
+                          ? tabs[0]
+                          : event.key === 'End'
+                            ? tabs[tabs.length - 1]
+                            : null
+                  if (next) {
+                    event.preventDefault()
+                    setTab(next)
+                    document.getElementById(`tab-${next}`)?.focus()
+                  }
+                }}
+              >
+                {t(value)}
+              </Tab>
+            ))}
+          </TabList>
+          {tab !== 'processes' && (
+            <ReportButton
+              name={`my-${tab}`}
+              scope={String(
+                tab === 'assigned'
+                  ? projects.dataUpdatedAt
+                  : activities.dataUpdatedAt,
+              )}
+              unavailable={error}
+              empty={!(tab === 'assigned' ? assigned : rows).length}
+              busy={pending || opening}
+              read={() =>
+                tab === 'assigned'
+                  ? tableReport(projectView.current, (project) => project.id)
+                  : tableReport(
+                      activityView.current,
+                      (activity) => activity.projectId,
+                    )
+              }
+            />
+          )}
+        </div>
       </PageHeader>
       {denied && (
         <ErrorState
@@ -174,6 +202,7 @@ export default function MyWorkPage() {
         ) : tab === 'assigned' ? (
           <DataTable
             tableId="my-work-1"
+            viewRef={projectView}
             fill
             columns={[
               {
@@ -193,6 +222,7 @@ export default function MyWorkPage() {
         ) : (
           <DataTable
             tableId="my-work-2"
+            viewRef={activityView}
             fill
             columns={[
               { key: 'title', label: t('name'), kind: 'name' },

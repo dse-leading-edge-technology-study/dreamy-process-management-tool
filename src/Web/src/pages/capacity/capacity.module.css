@@ -141,7 +141,11 @@
   }
 }
 .page .filters {
-  gap: var(--space-2);
+  gap: var(--space-2) var(--space-1);
+}
+.page .refresh {
+  width: var(--control-standard);
+  padding-inline: 0;
 }
 .page .filters > * {
   flex: 0 0 144px;
@@ -176,7 +180,7 @@
   list-style: none;
 }
 .legend li {
-  padding: 1px 5px;
+  padding: 1px var(--space-1);
   white-space: nowrap;
 }
 .footer {

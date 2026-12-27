@@ -1,5 +1,8 @@
+import { ReportButton } from '../../features/documents/ReportButton'
+import { ReportChanged, tableReport } from '../../features/documents/viewReport'
+import type { TableView } from '../../shared/ui'
 import { ProcessIcon } from '../../features/processes/ProcessIcon'
-import { useCallback, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
@@ -44,6 +47,7 @@ registerNamespace(namespace, { ja, en })
 export default function AlertsPage() {
   const { t, i18n } = useTranslation('alerts')
   const locale = i18n.resolvedLanguage === 'en' ? 'en' : 'ja'
+  const view = useRef<TableView<Alert>>(null)
   const [params, setParams] = useSearchParams()
   const [draft, setDraft] = useState(() => Object.fromEntries(params))
   const [cursors, setCursors] = useState<string[]>([])
@@ -228,6 +232,89 @@ export default function AlertsPage() {
     <>
       <ListPageHeader
         title={t('title')}
+        primaryAction={
+          <ReportButton
+            compact
+            name="alerts"
+            scope={JSON.stringify([
+              alerts.data?.appliedFilters,
+              alerts.dataUpdatedAt,
+            ])}
+            empty={!alerts.data?.items.length}
+            unavailable={
+              alerts.isError ||
+              projects.isError ||
+              processes.isError ||
+              definitions.isError
+            }
+            busy={
+              alerts.isFetching ||
+              projects.isPending ||
+              processes.isPending ||
+              definitions.isPending
+            }
+            read={async (signal) => {
+              const page = alerts.data
+              const table = view.current
+              if (!page || !table) throw new ReportChanged()
+              const all = await collectAll(
+                api,
+                'alerts',
+                { ...page.appliedFilters, cursor: undefined, limit: 1000 },
+                signal,
+              )
+              const versions = new Map(
+                all.items.map((row) => [row.id, row.version]),
+              )
+              if (
+                all.total !== page.total ||
+                versions.size !== all.total ||
+                all.items.length !== all.total ||
+                page.items.some((row) => versions.get(row.id) !== row.version)
+              )
+                throw new ReportChanged()
+              return {
+                ...tableReport(
+                  table,
+                  (alert) => alert.projectId,
+                  {
+                    status: (alert) => t(`states.${alert.status}`),
+                    subject: (alert) =>
+                      alert.subject || alert.names[locale] || alert.message,
+                    condition: (alert) =>
+                      [
+                        alert.condition ?? '—',
+                        ...(alert.resolvedAt || alert.status === 'resolved'
+                          ? [t('resolvedCondition')]
+                          : []),
+                      ].join(' '),
+                    project: (alert) =>
+                      projectById.has(alert.projectId)
+                        ? projectLabel(alert.projectId)
+                        : '—',
+                    process: (alert) => {
+                      const process =
+                        alert.processId && processById.get(alert.processId)
+                      return process && process.projectId === alert.projectId
+                        ? `${process.code} ${process.names[locale] || process.name}`
+                        : '—'
+                    },
+                    recipientIds: (alert) =>
+                      alert.recipientIds
+                        ?.map((id) => userNames.get(id) ?? '—')
+                        .join(', ') || '—',
+                    notificationStatus: (alert) =>
+                      t(`notifications.${alert.notificationStatus}`),
+                    occurredAt: (alert) => time(alert.occurredAt),
+                    updatedAt: (alert) => time(alert.updatedAt),
+                  },
+                  all.items,
+                ),
+                calculatedAt: all.calculatedAt,
+              }
+            }}
+          />
+        }
         onSubmit={(event) => {
           event.preventDefault()
           applyParams(draft)
@@ -436,6 +523,7 @@ export default function AlertsPage() {
       )}
       {alerts.data && (
         <DataTable
+          viewRef={view}
           tableId="alerts"
           fill
           rows={alerts.data.items}

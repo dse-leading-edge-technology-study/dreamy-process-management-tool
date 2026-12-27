@@ -40,6 +40,8 @@ export function useCollection<K extends ResourceName>(
   return useQuery({
     queryKey: ['workspace', resource, filters ?? {}],
     queryFn: ({ signal }) => api.list(resource, filters, signal),
+    // Keep the filters applied to the current page separate from unsaved inputs.
+    select: (page) => ({ ...page, appliedFilters: filters ?? {} }),
     refetchInterval:
       resource === 'jobs'
         ? (query) =>

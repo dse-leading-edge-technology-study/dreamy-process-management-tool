@@ -1,6 +1,9 @@
+import { ReportButton } from '../../features/documents/ReportButton'
+import { tableReport } from '../../features/documents/viewReport'
+import type { TableView } from '../../shared/ui'
 import { ProcessIcon } from '../../features/processes/ProcessIcon'
 import { processProgressText } from '../../features/processes/progressText'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import {
@@ -48,6 +51,7 @@ interface Props {
 }
 
 export function MyProcesses({ projects, userId, locale }: Props) {
+  const view = useRef<TableView<Process>>(null)
   const icons = useProcessIcons()
   const api = useApi()
   const mine = useProcessOptions('processes', { assigneeId: userId })
@@ -140,9 +144,17 @@ export function MyProcesses({ projects, userId, locale }: Props) {
           }))}
           onChange={setFilter}
         />
+        <ReportButton
+          name="my-processes"
+          scope={JSON.stringify([filter, today, mine.dataUpdatedAt])}
+          empty={!rows.length}
+          busy={mine.isFetching}
+          read={() => tableReport(view.current, (process) => process.projectId)}
+        />
       </Toolbar>
       <DataTable
         tableId="my-processes"
+        viewRef={view}
         fill
         columns={[
           {
