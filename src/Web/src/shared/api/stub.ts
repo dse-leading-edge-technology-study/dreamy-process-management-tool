@@ -62,6 +62,7 @@ import {
 } from './processIcons'
 import { wbsNumberChanges } from './wbsNumbering'
 import { isResourceKind, machine } from './resourceLevels'
+import * as allocationDates from './allocationDates'
 import { readHierarchy, saveHierarchy } from './resourceSettings'
 import { syntheticUser } from './seed'
 import { defaultTerminology, terminologyLimit } from '../i18n/terminology'
@@ -79,7 +80,6 @@ import {
   summarizeLeafEffort,
   type ProcessRollup,
 } from './planning'
-import { keepsAllocationDates } from './allocationDates'
 import { checkImportColumns, importedProcess } from './processImport'
 import { expandTemplate } from './template'
 import {
@@ -4098,7 +4098,9 @@ class PersistentWorkspaceApi implements StubApi {
       const rows = structuredClone(job.rows)
       const live = await this.checkWorkbook(rows, project)
       const derivedFields = await this.processRollup(live)
-      const keepDates = keepsAllocationDates(await this.db.all('masters'))
+      const keepDates = allocationDates.keepsAllocationDates(
+        await this.db.all('masters'),
+      )
       let nextOrder = live.length
       const inherited = await this.inheritedAttributes(project)
       let applied = false
