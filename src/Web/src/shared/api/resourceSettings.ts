@@ -112,8 +112,7 @@ export async function saveHierarchy(
         values !== master.values &&
         isResourceKind(values.resourceType)
       )
-        await db.put(
-          'resources',
+        await db.putResourceMirror(
           touch({
             ...resource,
             kind: values.resourceType,

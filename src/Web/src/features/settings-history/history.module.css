@@ -1,0 +1,29 @@
+.filters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2) var(--space-3);
+  flex: none;
+}
+.results {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  flex: none;
+  overflow-wrap: anywhere;
+}
+.results > div:has(> table) {
+  max-height: clamp(11rem, calc(100dvh - 25rem), 55dvh);
+}
+.change + .change {
+  border-top: 1px solid var(--border);
+  padding-top: var(--space-1);
+  margin-top: var(--space-1);
+}
+.value {
+  white-space: pre-wrap;
+}
+@media (max-width: 460px) {
+  .filters {
+    grid-template-columns: 1fr;
+  }
+}

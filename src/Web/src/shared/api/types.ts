@@ -1271,6 +1271,9 @@ export interface WorkspaceApi {
   saveProcessIcons(input: ProcessIconSettings): Promise<ProcessIconCatalog>
   getTerminology(signal?: AbortSignal): Promise<Terminology>
   saveTerminology(input: Terminology): Promise<Terminology>
+  getSettingsHistory(
+    signal?: AbortSignal,
+  ): Promise<import('./settingsHistory').SettingEvent[]>
   getSession(signal?: AbortSignal): Promise<Session>
   signIn(): Promise<Session>
   signOut(): Promise<void>

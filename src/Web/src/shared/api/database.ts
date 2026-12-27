@@ -58,6 +58,10 @@ function resourceMaster(
 export class WorkspaceDatabase extends Dexie {
   readonly entities
   readonly metadata
+  recordSettingChange?: (
+    resource: 'projects' | 'masters' | 'resources',
+    current: ResourceMap['projects' | 'masters' | 'resources'],
+  ) => Promise<void>
   constructor(name: string) {
     super(name)
     this.version(1).stores({ entities: '&key,resource', metadata: '&key' })
@@ -499,6 +503,28 @@ export class WorkspaceDatabase extends Dexie {
     resource: K,
     entity: ResourceMap[K],
   ): Promise<void> {
+    if (
+      this.recordSettingChange &&
+      (resource === 'projects' ||
+        resource === 'masters' ||
+        resource === 'resources')
+    ) {
+      await this.recordSettingChange(
+        resource,
+        entity as ResourceMap['projects' | 'masters' | 'resources'],
+      )
+    }
+    return this.putEntity(resource, entity)
+  }
+  // The master update already records its own complete change and scope.
+  // Writing the runtime mirror must not append a second history entry.
+  putResourceMirror(entity: ResourceMap['resources']) {
+    return this.putEntity('resources', entity)
+  }
+  private async putEntity<K extends ResourceName>(
+    resource: K,
+    entity: ResourceMap[K],
+  ) {
     await this.entities.put({
       key: `${resource}:${entity.id}`,
       resource,

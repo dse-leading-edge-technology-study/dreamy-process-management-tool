@@ -566,6 +566,28 @@ export function masterDefinitions(
         'process',
         'order',
       ]),
+      {
+        ...number(
+          'auditRetentionYears',
+          '監査履歴の保持年数',
+          'Audit history retention (years)',
+          10,
+        ),
+        required: true,
+        includeInSavedSchema: true,
+        minimum: 1,
+        maximum: 9999,
+        precision: 0,
+      },
+      {
+        includeInSavedSchema: true,
+        ...bool(
+          'auditMasterManagers',
+          'マスタ管理者に監査履歴の閲覧を許可',
+          'Allow master managers to view audit history',
+          true,
+        ),
+      },
       text('restoreRole', '復元ロール', 'Restore role'),
       number('restoreDays', '復元期間日', 'Restore period days'),
       bool('reasonRequired', '理由必須', 'Reason required', true),

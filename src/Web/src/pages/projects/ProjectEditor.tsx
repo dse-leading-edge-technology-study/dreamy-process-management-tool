@@ -13,6 +13,7 @@ import { useDisplayPreferences, useInvalidDates } from '../../shared/hooks'
 import { formatProgressNumber } from '../../features/processes/progressText'
 import { useTranslation } from '../../shared/i18n'
 import { AttributeField } from '../../features/processes/AttributeField'
+import { SettingsHistory } from '../../features/settings-history/SettingsHistory'
 import { validateDefinition } from '../../features/processes/validateDefinition'
 import {
   Button,
@@ -278,6 +279,11 @@ function ProjectForm({
         </>
       }
     >
+      {project && (
+        <div>
+          <SettingsHistory target={{ kind: 'project', id: project.id }} />
+        </div>
+      )}
       <form
         ref={form}
         id="project-basics"

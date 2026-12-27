@@ -61,6 +61,15 @@ import {
 import { ApiError, problem } from './errors'
 import { WorkspaceDatabase, touch } from './database'
 import {
+  settingsPrefix,
+  recordSetting,
+  recordEntitySetting,
+  historyStart,
+  mayReadHistory,
+  type RecordedEvent,
+  type SettingEvent,
+} from './settingsHistory'
+import {
   isProcessIcon,
   publishedProcessTypes,
   validIconSettings,
@@ -244,7 +253,13 @@ class PersistentWorkspaceApi implements StubApi {
     this.db = new WorkspaceDatabase(
       options.databaseName ?? 'process-workspace-v1',
     )
-    this.ready = this.db.initialize()
+    this.ready = this.db.initialize().then(() => {
+      // Seed and schema upgrades are not changes made by the signed-in user.
+      this.db.recordSettingChange = (resource, entity) =>
+        recordEntitySetting(this.db, this.user(), resource, entity, (master) =>
+          this.resourceMasterProjectId(master.id, new Set(), master),
+        )
+    })
     // Initialization remains rejected for every caller, without an unhandled rejection before the first query.
     void this.ready.catch(() => undefined)
     this.scenario = options.scenario ?? {}
@@ -1592,6 +1607,28 @@ class PersistentWorkspaceApi implements StubApi {
         : this.require(resource, id)
     if (resource === 'masters') {
       const master = entity as Master
+      if (master.kind === 'version-policy') {
+        const values =
+          master.draft?.values ?? master.draftValues ?? master.values
+        const years = values.auditRetentionYears
+        if (
+          years !== undefined &&
+          (typeof years !== 'number' ||
+            !Number.isSafeInteger(years) ||
+            years < 1 ||
+            years > 9999)
+        )
+          throw problem(422, 'validation-failed', {
+            auditRetentionYears: ['invalid-value'],
+          })
+        if (
+          'auditMasterManagers' in values &&
+          typeof values.auditMasterManagers !== 'boolean'
+        )
+          throw problem(422, 'validation-failed', {
+            auditMasterManagers: ['invalid-value'],
+          })
+      }
       if (master.kind === 'process-type') {
         const values =
           master.draft?.values ?? master.draftValues ?? master.values
@@ -2965,8 +3002,7 @@ class PersistentWorkspaceApi implements StubApi {
             (row) => row.id === id,
           )
           if (resourceRecord)
-            await this.db.put(
-              'resources',
+            await this.db.putResourceMirror(
               touch({
                 ...resourceRecord,
                 deletedAt: entity.deletedAt,
@@ -3860,7 +3896,9 @@ class PersistentWorkspaceApi implements StubApi {
               } as ResourceMap[ResourceName])
               if (diff.resource === 'masters' || diff.resource === 'resources')
                 await this.validate(diff.resource, after as Master | Resource)
-              await this.db.put(diff.resource, after)
+              if (change.kind === 'master' && diff.resource === 'resources')
+                await this.db.putResourceMirror(after as Resource)
+              else await this.db.put(diff.resource, after)
               if (diff.resource === 'processes')
                 await this.recordProcessHistory(
                   current as Process | null,
@@ -5527,6 +5565,13 @@ class PersistentWorkspaceApi implements StubApi {
         colorMode: input.colorMode,
         colors: input.colors,
       }
+      await recordSetting(
+        this.db,
+        this.user(),
+        { kind: 'process-icons', id: 'process-icons' },
+        current,
+        settings,
+      )
       await this.db.metadata.put({ key: 'process-icons', value: settings })
       return {
         settings,
@@ -5570,9 +5615,66 @@ class PersistentWorkspaceApi implements StubApi {
           projects: term(input.en?.projects),
         },
       }
+      await recordSetting(
+        this.db,
+        this.user(),
+        { kind: 'terminology', id: 'terminology' },
+        previous,
+        terminology,
+      )
       await this.db.metadata.put({ key: 'terminology', value: terminology })
       return terminology
     })
+  }
+  async getSettingsHistory(signal?: AbortSignal): Promise<SettingEvent[]> {
+    await this.gate(signal)
+    const user = this.user()
+    const policy =
+      (await this.db.all('masters')).find(
+        (row) =>
+          row.kind === 'version-policy' &&
+          row.status === 'published' &&
+          !row.deletedAt,
+      )?.values ?? {}
+    if (!mayReadHistory(user, policy.auditMasterManagers !== false))
+      throw problem(403, 'forbidden')
+    const since = historyStart(policy)
+    const events: SettingEvent[] = []
+    const rows = await this.db.metadata
+      .where('key')
+      .startsWith(settingsPrefix)
+      .toArray()
+    for (const row of rows) {
+      signal?.throwIfAborted()
+      const { scopes, ...event } = row.value as RecordedEvent
+      if (
+        event.occurredAt < since ||
+        !scopes.every((id) => user.projectIds.includes(id))
+      )
+        continue
+      const { kind, id } = event.target
+      if (
+        kind === 'resource' &&
+        this.resourceMasters.has(id) &&
+        !this.canAccessScope(this.resourceMasterProjectId(id))
+      )
+        continue
+      if (
+        kind === 'resource-hierarchy' &&
+        !this.masterCapabilities('resource').canRead
+      )
+        continue
+      if (
+        kind !== 'project' &&
+        kind !== 'process-icons' &&
+        kind !== 'terminology' &&
+        kind !== 'resource-hierarchy' &&
+        !this.masterCapabilities(kind).canRead
+      )
+        continue
+      events.push(event)
+    }
+    return events.sort((a, b) => b.occurredAt.localeCompare(a.occurredAt))
   }
   async getSession(signal?: AbortSignal): Promise<Session> {
     await this.ready
@@ -6655,9 +6757,20 @@ class PersistentWorkspaceApi implements StubApi {
     if (!this.user().roles.includes('admin'))
       throw problem(403, 'admin-required')
     this.checkMaster('resource', 'canEdit')
-    return this.write(() =>
-      saveHierarchy(this.db, input, (row) => this.visible('masters', row)),
-    )
+    return this.write(async () => {
+      const before = await readHierarchy(this.db)
+      const after = await saveHierarchy(this.db, input, (row) =>
+        this.visible('masters', row),
+      )
+      await recordSetting(
+        this.db,
+        this.user(),
+        { kind: 'resource-hierarchy', id: 'resource-hierarchy' },
+        before,
+        after,
+      )
+      return after
+    })
   }
   async getMasterDefinitions(): Promise<MasterDefinition[]> {
     await this.gate()
