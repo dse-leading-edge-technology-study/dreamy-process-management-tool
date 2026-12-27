@@ -164,3 +164,21 @@ test('英語のダークテーマで再読み込みの中止後も下書きと�
   await page.getByRole('button', { name: 'Keep editing' }).click()
   await expect(week).toHaveValue('0')
 })
+
+test('工程の新規登録を破棄するときは一度だけ確認し、登録前は編集を続けられる', async ({
+  page,
+}) => {
+  await page.goto('/projects/project-1/processes/new')
+  const editor = page.getByRole('dialog', { name: '工程の登録' })
+  const name = editor.getByLabel('工程名')
+  await name.fill('破棄する工程')
+  await page.keyboard.press('Escape')
+  const confirm = page.getByRole('dialog', { name: '変更を破棄しますか？' })
+  await confirm.getByRole('button', { name: '編集を続ける' }).click()
+  await expect(name).toHaveValue('破棄する工程')
+  await page.keyboard.press('Escape')
+  await confirm.getByRole('button', { name: '破棄', exact: true }).click()
+  await expect(page).toHaveURL(/\/projects\/project-1\/processes$/)
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByText('破棄する工程')).toHaveCount(0)
+})

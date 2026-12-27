@@ -1,10 +1,11 @@
 import {
+  Navigate,
   useLocation,
   useNavigate,
   useParams,
   useSearchParams,
 } from 'react-router-dom'
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import type { AttributeValue } from '../../shared/api'
 import { useTranslation } from '../../shared/i18n'
 import { PageHeader } from '../../shared/ui'
@@ -12,6 +13,30 @@ import { ApiFeedback } from '../../features/processes/ApiFeedback'
 import { ProcessDetail } from '../../features/processes/ProcessDetail'
 import { useProcessDetail } from '../../features/processes/queries'
 import { ProcessEditor } from '../../features/processes/ProcessEditor'
+
+function CreateProcess({
+  projectId,
+  wbsId,
+}: {
+  projectId: string
+  wbsId: string | null
+}) {
+  const list = `/projects/${encodeURIComponent(projectId)}/processes`
+  const [destination, setDestination] = useState<string>()
+  // Unmount the editor and release only its navigation guard before redirecting.
+  // An explicit discard has already been confirmed by the editor.
+  if (destination) return <Navigate to={destination} replace />
+  return (
+    <ProcessEditor
+      projectId={projectId}
+      onClose={() => setDestination(list)}
+      onSaved={(process) =>
+        setDestination(`${list}/${encodeURIComponent(process.id)}`)
+      }
+      {...(wbsId ? { wbsId } : {})}
+    />
+  )
+}
 
 export default function ProcessDetailPage() {
   const { id, processId } = useParams<{ id: string; processId: string }>()
@@ -27,14 +52,7 @@ export default function ProcessDetailPage() {
     <>
       <PageHeader title={t(creating ? 'create' : 'title')} />
       {creating ? (
-        <ProcessEditor
-          projectId={id ?? ''}
-          onClose={close}
-          onSaved={(process) =>
-            navigate(`/projects/${id}/processes/${process.id}`)
-          }
-          {...(search.get('wbsId') ? { wbsId: search.get('wbsId')! } : {})}
-        />
+        <CreateProcess projectId={id ?? ''} wbsId={search.get('wbsId')} />
       ) : detail.isPending ? (
         <p role="status">{t('loading')}</p>
       ) : detail.error ? (

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Controller, useForm, useWatch } from 'react-hook-form'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useNavigate, useParams } from 'react-router-dom'
+import { Navigate, useNavigate, useParams } from 'react-router-dom'
 import {
   useApi,
   useCollection,
@@ -89,6 +89,7 @@ function GenerationForm({
     change: Change
     input: GenerationInput
   } | null>(null)
+  const [result, setResult] = useState<{ generationId: string | undefined }>()
   const [confirmation, setConfirmation] = useState(false)
   const [reason, setReason] = useState('')
   const [selected, setSelected] = useState<Process | null>(null)
@@ -181,7 +182,7 @@ function GenerationForm({
   })
   const showResult = async (generationId: string | undefined) => {
     await invalidateFresh(client, { queryKey: ['workspace'] })
-    navigate(`/projects/${project.id}/processes`, { state: { generationId } })
+    setResult({ generationId })
   }
   const apply = useMutation({
     mutationFn: () =>
@@ -336,6 +337,9 @@ function GenerationForm({
         : Array.isArray(value)
           ? value.join(', ')
           : String(value)
+  // The confirmation owns a navigation guard until it is unmounted.
+  if (result)
+    return <Navigate to={`/projects/${project.id}/processes`} state={result} />
   return (
     <div className={styles.page}>
       <PageHeader title={t('title')} />
