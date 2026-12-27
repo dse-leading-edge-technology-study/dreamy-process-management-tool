@@ -68,6 +68,7 @@ import { defaultTerminology, terminologyLimit } from '../i18n/terminology'
 import { basicRoleDefinitions, masterDefinitions } from './catalog'
 import {
   assignProcessCode,
+  processEntryPolicy,
   validateMasterCollections,
   validateProcessCollections,
 } from './integrity'
@@ -1351,11 +1352,28 @@ class PersistentWorkspaceApi implements StubApi {
         this.user().projectIds,
       )
     }
-    if (resource === 'processes')
+    if (resource === 'processes') {
+      const process = entity as Process
+      const policy = processEntryPolicy(await this.db.all('masters'))
+      const stored =
+        !proposedProcesses || policy.duplicateCode === 'all-projects'
+          ? await this.db.all('processes')
+          : []
+      // Drafts and imports supply the proposed rows of the current project.
+      // Use stored rows for the other projects, including private ones.
+      const codes = proposedProcesses
+        ? [
+            ...proposedProcesses.filter(
+              (row) => row.projectId === process.projectId,
+            ),
+            ...stored.filter((row) => row.projectId !== process.projectId),
+          ]
+        : stored
+      assignProcessCode(process, codes, policy)
       validateProcessCollections(
-        entity as Process,
+        process,
         proposedProcesses ??
-          (await this.db.all('processes')).filter(
+          stored.filter(
             (row) => !row.deletedAt && this.visible('processes', row),
           ),
         (await this.db.all('versions')).filter(
@@ -1365,7 +1383,9 @@ class PersistentWorkspaceApi implements StubApi {
           (row) => !row.deletedAt && this.visible('resources', row),
         ),
         [this.user().id],
+        policy,
       )
+    }
     if (
       resource === 'processes' &&
       (entity as Process).dueDate !== undefined &&
@@ -2247,7 +2267,9 @@ class PersistentWorkspaceApi implements StubApi {
           'progress' in input &&
           !('status' in input) &&
           process.progress === 100 &&
-          process.status === 'not-started'
+          process.status === 'not-started' &&
+          processEntryPolicy(await this.db.all('masters')).progressSync ===
+            'sync-status'
         )
           process.status = 'in-progress'
         delete process.aggregated
@@ -2522,7 +2544,11 @@ class PersistentWorkspaceApi implements StubApi {
       }
       const entity = touch({ ...previous, deletedAt: deleted ? now() : null })
       if (!deleted && resource === 'processes')
-        assignProcessCode(entity as Process, await this.db.all('processes'))
+        assignProcessCode(
+          entity as Process,
+          await this.db.all('processes'),
+          processEntryPolicy(await this.db.all('masters')),
+        )
       await this.db.put(resource, entity)
       if (resource === 'masters') {
         const master = previous as Master
@@ -4943,6 +4969,7 @@ class PersistentWorkspaceApi implements StubApi {
       canEdit,
       canCreate: canEdit,
       canDelete: canEdit,
+      entryPolicy: processEntryPolicy(masters),
       defaults: {
         status: 'not-started',
         progress: 0,

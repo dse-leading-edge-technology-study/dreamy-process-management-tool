@@ -1,4 +1,10 @@
-import type { Master, Process, Resource, Version } from './types'
+import type {
+  Master,
+  Process,
+  ProcessEntryPolicy,
+  Resource,
+  Version,
+} from './types'
 import { problem } from './errors'
 import { collidesWithStandardField } from './attributes'
 
@@ -29,15 +35,52 @@ function unique(id: string, ids: Set<string>, code: string) {
   ids.add(id)
 }
 
-export function assignProcessCode(process: Process, processes: Process[]) {
+export function processEntryPolicy(
+  masters: readonly Master[],
+): ProcessEntryPolicy {
+  const values = masters.find(
+    (row) =>
+      row.kind === 'progress-policy' &&
+      row.status === 'published' &&
+      !row.deletedAt,
+  )?.values
+  const { duplicateCode, blankCode, progressSync, completionDate } =
+    values ?? {}
+  // Older workspaces may have none or just some of these settings.
+  return {
+    duplicateCode:
+      duplicateCode === 'all-projects' || duplicateCode === 'warn-duplicate'
+        ? duplicateCode
+        : 'same-project',
+    blankCode:
+      blankCode === 'require-code' || blankCode === 'allow-blank'
+        ? blankCode
+        : 'auto-code',
+    progressSync:
+      progressSync === 'warn-status' || progressSync === 'keep-status'
+        ? progressSync
+        : 'sync-status',
+    completionDate:
+      completionDate === 'recommend-end' ? completionDate : 'require-end',
+  }
+}
+export function assignProcessCode(
+  process: Process,
+  processes: Process[],
+  policy: ProcessEntryPolicy,
+) {
   const siblings = processes.filter(
     (row) =>
       !row.deletedAt &&
-      row.projectId === process.projectId &&
+      (row.projectId === process.projectId ||
+        policy.duplicateCode === 'all-projects') &&
       row.id !== process.id,
   )
   process.code = process.code.trim()
   if (!process.code) {
+    if (policy.blankCode === 'allow-blank') return
+    if (policy.blankCode === 'require-code')
+      throw problem(422, 'process-code-required', { code: ['required'] })
     const used = new Set(siblings.map((row) => row.code.trim()))
     let next = 1
     do {
@@ -45,8 +88,11 @@ export function assignProcessCode(process: Process, processes: Process[]) {
     } while (used.has(process.code))
   }
   const duplicate = siblings.find((row) => row.code.trim() === process.code)
-  if (duplicate)
-    throw problem(422, 'duplicate-process-code', { code: [duplicate.name] })
+  if (duplicate && policy.duplicateCode !== 'warn-duplicate')
+    // A globally reserved number must not expose names from private projects.
+    throw problem(422, 'duplicate-process-code', {
+      code: duplicate.projectId === process.projectId ? [duplicate.name] : [],
+    })
 }
 
 export function validateProcessCollections(
@@ -55,19 +101,23 @@ export function validateProcessCollections(
   versions: Version[],
   resources: Resource[],
   userIds: string[],
+  policy: ProcessEntryPolicy,
 ) {
-  assignProcessCode(process, processes)
   if (process.status === 'completed') {
-    if (!process.actualEndDate)
+    if (policy.completionDate === 'require-end' && !process.actualEndDate)
       throw problem(422, 'completion-date-required', {
         actualEndDate: ['required'],
       })
-    if (process.progress !== 100)
+    if (policy.progressSync === 'sync-status' && process.progress !== 100)
       throw problem(422, 'completion-progress', {
         progress: ['completion-progress'],
       })
   }
-  if (process.status === 'not-started' && process.progress === 100)
+  if (
+    policy.progressSync === 'sync-status' &&
+    process.status === 'not-started' &&
+    process.progress === 100
+  )
     throw problem(422, 'progress-status', { status: ['progress-status'] })
   const ids = new Set<string>(),
     links = new Set<string>()

@@ -99,3 +99,37 @@ test('日程固定でも実績日を入力でき、完了日なしでは保存�
   await expect(editor).not.toBeVisible()
   await expect(row).toHaveCount(0)
 })
+
+test('進捗方針で番号の重複、空欄、進捗との整合、実績日の必須条件を変更できる', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1320, height: 900 })
+  await page.goto('/admin?kind=progress-policy')
+  await page.getByRole('button', { name: '進捗方針', exact: true }).click()
+  const editor = page.getByRole('dialog', { name: '編集', exact: true })
+  const duplicate = editor.getByLabel('工程番号の重複')
+  const blank = editor.getByLabel('工程番号が空欄のとき')
+  const sync = editor.getByLabel('状態と進捗が一致しないとき')
+  const date = editor.getByLabel('完了時の実績完了日')
+  await expect(duplicate).toHaveValue('same-project')
+  await expect(blank).toHaveValue('auto-code')
+  await expect(sync).toHaveValue('sync-status')
+  await expect(date).toHaveValue('require-end')
+  await duplicate.selectOption('all-projects')
+  await blank.selectOption('require-code')
+  await sync.selectOption('warn-status')
+  await date.selectOption('recommend-end')
+  await expect(duplicate.locator('option:checked')).toHaveText(
+    'すべての案件で禁止',
+  )
+  await expect(sync.locator('option:checked')).toHaveText('注意を表示')
+  await blank.scrollIntoViewIfNeeded()
+  await page.screenshot({
+    path:
+      '../../screenshots/' +
+      new Date().toISOString().slice(0, 10) +
+      '/completion-options.png',
+  })
+  await editor.getByRole('button', { name: '下書き保存' }).click()
+  await expect(editor.getByText('下書きを保存しました')).toBeVisible()
+})

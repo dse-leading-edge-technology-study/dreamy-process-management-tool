@@ -197,6 +197,25 @@ export function ProcessEditor({
     }
   }, [draft, setValue])
   const values = useWatch({ control, compute: (values: EditForm) => values })
+  const policy = metadata.data?.entryPolicy
+  const syncProgress = !policy || policy.progressSync === 'sync-status'
+  const requireEnd = policy?.completionDate !== 'recommend-end'
+  const requireCode = policy?.blankCode === 'require-code'
+  const warnDuplicate = policy?.duplicateCode === 'warn-duplicate'
+  const codes = useCollectionPages('processes', { projectId }, warnDuplicate)
+  const duplicate =
+    warnDuplicate &&
+    values.code.trim() &&
+    codes.data?.find(
+      (row) =>
+        !row.deletedAt &&
+        row.id !== base?.id &&
+        row.code.trim() === values.code.trim(),
+    )
+  const progressMismatch =
+    !base?.aggregated &&
+    ((values.status === 'completed' && Number(values.progress) !== 100) ||
+      (values.status === 'not-started' && Number(values.progress) > 0))
   const permission = base?.permissions
   const canEdit = base
     ? (permission?.canEdit ?? metadata.data?.canEdit ?? false)
@@ -339,13 +358,20 @@ export function ProcessEditor({
     onError: (error) => {
       if (
         error instanceof ApiError &&
-        error.problem.code === 'duplicate-process-code'
+        ['duplicate-process-code', 'process-code-required'].includes(
+          error.problem.code,
+        )
       ) {
         setError('code', {
           type: 'server',
-          message: t('duplicateCode', {
-            name: error.problem.errors?.code?.[0],
-          }),
+          message:
+            error.problem.code === 'process-code-required'
+              ? t('required')
+              : error.problem.errors?.code?.[0]
+                ? t('duplicateCode', {
+                    name: error.problem.errors.code[0],
+                  })
+                : t('codeReserved'),
         })
         const code =
           formRef.current?.querySelector<HTMLInputElement>('input[name="code"]')
@@ -483,7 +509,8 @@ export function ProcessEditor({
       rules={{
         required: options.required ? t('required') : false,
         validate: (value) => {
-          if (name === 'name') return !!value.trim() || t('required')
+          if (name === 'name' || (name === 'code' && requireCode))
+            return !!value.trim() || t('required')
           if (name === 'startDate' || name === 'endDate')
             return (
               validateDates(values.startDate, values.endDate) ||
@@ -514,6 +541,7 @@ export function ProcessEditor({
             field.onChange(next)
             if (
               name !== 'progress' ||
+              !syncProgress ||
               base?.aggregated ||
               fieldDisabled('status')
             )
@@ -581,7 +609,12 @@ export function ProcessEditor({
           noValidate
         >
           {field('name', { required: true })}
-          {field('code')}
+          {field('code', { required: requireCode })}
+          {duplicate && (
+            <p role="status">
+              {t('duplicateWarning', { name: duplicate.name })}
+            </p>
+          )}
           <Controller
             name="typeCode"
             control={control}
@@ -658,6 +691,7 @@ export function ProcessEditor({
               control={control}
               rules={{
                 validate: (value, form) =>
+                  requireEnd &&
                   definition.id === 'actualEndDate' &&
                   form.status === 'completed' &&
                   !base?.aggregated &&
@@ -679,7 +713,8 @@ export function ProcessEditor({
                   onInvalidChange={trackInvalid(definition.id)}
                   required={
                     definition.required ||
-                    (definition.id === 'actualEndDate' &&
+                    (requireEnd &&
+                      definition.id === 'actualEndDate' &&
                       values.status === 'completed' &&
                       !base?.aggregated)
                   }
@@ -694,7 +729,16 @@ export function ProcessEditor({
           {[values.actualStartDate, values.actualEndDate].some(
             (date) => date > toDateOnly(new Date(), display.timeZone),
           ) && <p role="status">{t('futureActual')}</p>}
+          {!requireEnd &&
+            !base?.aggregated &&
+            values.status === 'completed' &&
+            !values.actualEndDate && (
+              <p role="status">{t('completionDateWarning')}</p>
+            )}
           {field('progress', { type: 'number' })}
+          {policy?.progressSync === 'warn-status' && progressMismatch && (
+            <p role="status">{t('progressWarning')}</p>
+          )}
           {base?.aggregated && (
             <p className={styles.aggregatedHint}>
               {t(
@@ -712,7 +756,7 @@ export function ProcessEditor({
                 value={field.value}
                 onChange={(status) => {
                   field.onChange(status)
-                  if (fieldDisabled('progress')) return
+                  if (!syncProgress || fieldDisabled('progress')) return
                   if (status === 'completed')
                     setValue('progress', '100', {
                       shouldDirty: true,
@@ -914,7 +958,9 @@ export function ProcessEditor({
         error={
           metadata.error ??
           (mutation.error instanceof ApiError &&
-          mutation.error.problem.code === 'duplicate-process-code'
+          ['duplicate-process-code', 'process-code-required'].includes(
+            mutation.error.problem.code,
+          )
             ? undefined
             : mutation.error) ??
           project.error ??

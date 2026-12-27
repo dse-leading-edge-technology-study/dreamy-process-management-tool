@@ -110,6 +110,21 @@ const select = (
   options: string[],
   value = options[0],
 ) => field(id, ja, en, 'select', value, options)
+// The first option is also the safe default for settings saved before
+// the option was introduced. Existing choices are never overwritten.
+function policyChoice(
+  id: string,
+  ja: string,
+  en: string,
+  options: [string, string, string][],
+): FieldDefinition {
+  return {
+    ...field(id, ja, en, 'select', options[0][0]),
+    required: true,
+    includeInSavedSchema: true,
+    options: options.map(([code, ja, en]) => ({ code, names: { ja, en } })),
+  }
+}
 const dates = () => [
   field('validFrom', '有効開始', 'Valid from', 'date'),
   field('validTo', '有効終了', 'Valid to', 'date'),
@@ -293,6 +308,48 @@ export function masterDefinitions(
       number('rounding', '丸め単位', 'Rounding'),
       select('wbsProgress', 'WBS進捗', 'WBS progress', ['same', 'separate']),
       select('numbering', '番号', 'Numbering', ['preserve', 'renumber']),
+      policyChoice(
+        'duplicateCode',
+        '工程番号の重複',
+        'Duplicate process codes',
+        [
+          [
+            'same-project',
+            '同じ' + terms.ja.project + '内で禁止',
+            'Prevent within each ' + lowerFirst(terms.en.project),
+          ],
+          [
+            'all-projects',
+            'すべての' + terms.ja.project + 'で禁止',
+            'Prevent across all ' + lowerFirst(terms.en.projects),
+          ],
+          ['warn-duplicate', '注意を表示', 'Show a warning'],
+        ],
+      ),
+      policyChoice('blankCode', '工程番号が空欄のとき', 'Empty process code', [
+        ['auto-code', '自動で採番', 'Assign automatically'],
+        ['require-code', '入力を必須にする', 'Require a code'],
+        ['allow-blank', '空欄を許可', 'Allow an empty code'],
+      ]),
+      policyChoice(
+        'progressSync',
+        '状態と進捗が一致しないとき',
+        'Status and progress mismatch',
+        [
+          ['sync-status', '自動でそろえる', 'Keep in sync'],
+          ['warn-status', '注意を表示', 'Show a warning'],
+          ['keep-status', '入力のまま保存', 'Keep as entered'],
+        ],
+      ),
+      policyChoice(
+        'completionDate',
+        '完了時の実績完了日',
+        'Actual end date on completion',
+        [
+          ['require-end', '入力を必須にする', 'Require a date'],
+          ['recommend-end', '未入力時に注意を表示', 'Warn when missing'],
+        ],
+      ),
     ]),
     definition('alert-rule', '警告ルール', 'Alert rules', [
       select('event', '種別', 'Event', [

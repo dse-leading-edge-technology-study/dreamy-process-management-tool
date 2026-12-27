@@ -457,6 +457,8 @@ export interface FieldDefinition {
   required: boolean
   editable: boolean
   searchable: boolean
+  // New built-in policy controls may extend a previously saved master schema.
+  includeInSavedSchema?: boolean
   precision?: number
   unit?: string
   options?: { code: string; names: LocalizedName }[]
@@ -488,7 +490,14 @@ export interface ProcessIconCatalog {
   settings: ProcessIconSettings
   processTypes: ProcessMetadata['processTypes']
 }
+export interface ProcessEntryPolicy {
+  duplicateCode: 'same-project' | 'all-projects' | 'warn-duplicate'
+  blankCode: 'auto-code' | 'require-code' | 'allow-blank'
+  progressSync: 'sync-status' | 'warn-status' | 'keep-status'
+  completionDate: 'require-end' | 'recommend-end'
+}
 export interface ProcessMetadata {
+  entryPolicy?: ProcessEntryPolicy
   attributes: FieldDefinition[]
   editableFields: string[]
   canEdit: boolean

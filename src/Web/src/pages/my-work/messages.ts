@@ -41,6 +41,8 @@ export const ja = {
   progressReadOnly: '進捗を更新する権限がありません',
   save: '保存',
   saveProgressOnly: '進捗のみ保存',
+  progressStartsWorkOptional:
+    '進捗のみを保存すると、状態は「進行中」になります。',
   progressStartsWork:
     '進捗のみを保存すると、状態は「進行中」になります。完了には実績完了日が必要です。',
   stillOpen:
@@ -93,6 +95,8 @@ export const en = {
   progressReadOnly: 'You cannot update progress',
   save: 'Save',
   saveProgressOnly: 'Save progress only',
+  progressStartsWorkOptional:
+    'Saving progress alone changes the status to In progress.',
   progressStartsWork:
     'Saving progress alone changes the status to In progress. Completion requires an actual end date.',
   stillOpen:
