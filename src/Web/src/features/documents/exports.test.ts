@@ -356,6 +356,21 @@ describe('actual document files', () => {
       sheet.getRow(row).getCell(fields.indexOf('progress')).value
     expect([progress(3), progress(4)]).toEqual([null, 0])
   })
+  it('labels manual progress in the summary workbook and preserves a zero value', async () => {
+    const file = await exportSummary(
+      { ...project, progressDisplay: { value: 0, source: 'manual' } },
+      { processes: [process], progress: 0 },
+      { locale: 'ja', format: 'xlsx' },
+    )
+    const workbook = new ExcelJS.Workbook()
+    await workbook.xlsx.load(await file.blob.arrayBuffer())
+    const entry = workbook
+      .getWorksheet('summary')!
+      .getRows(3, 10)!
+      .find((row) => row.getCell(1).value === 'progress')!
+    expect(entry.getCell(2).value).toBe('進捗（手入力）')
+    expect(entry.getCell(3).value).toBe(0)
+  })
   it('notes leaf processes excluded from the effort totals', async () => {
     const options = { locale: 'ja' as const, calculatedAt: '2026-12-01' }
     const data = {

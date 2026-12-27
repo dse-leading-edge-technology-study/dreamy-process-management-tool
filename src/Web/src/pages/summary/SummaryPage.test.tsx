@@ -38,6 +38,7 @@ beforeEach(async () => {
   await i18n.changeLanguage('ja')
 })
 afterEach(async () => {
+  vi.useRealTimers()
   vi.clearAllMocks()
   for (const api of clients.splice(0)) await api.dispose()
 })
@@ -870,7 +871,48 @@ describe('summary preferences and export', () => {
       vi.useRealTimers()
     }
   })
+  it('removes completed delays and shows overdue processes absent from the saved alerts', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-11-17T15:01:00Z')) // Nov 18 in Tokyo
+    const api = createStubApi({ databaseName: crypto.randomUUID() })
+    clients.push(api)
+    const row = await api.get('processes', 'process-1-3')
+    await api.update('processes', row.id, {
+      version: row.version,
+      progress: 100,
+      status: 'completed',
+      actualEndDate: '2026-11-17',
+    })
+    const summary = await api.getProjectSummary(row.projectId)
+    expect(
+      summary.metrics
+        .filter((metric) => ['alerts', 'delayed'].includes(metric.id))
+        .map((metric) => metric.value),
+    ).toEqual([2, 2])
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ApiProvider api={api}>
+          <MemoryRouter initialEntries={['/projects/project-1']}>
+            <Routes>
+              <Route path="/projects/:id" element={<SummaryPage />} />
+            </Routes>
+          </MemoryRouter>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    const warnings = within(
+      await screen.findByRole('table', { name: '要確認' }),
+    )
+    expect(warnings.queryByRole('link', { name: /組立/ })).toBeNull()
+    const late = warnings.getByRole('link', { name: /試験/ })
+    expect(late.closest('tr')).toHaveTextContent('1 日')
+    expect(warnings.getAllByRole('link')).toHaveLength(2)
+    expect(warnings.queryByRole('link', { name: /引渡し/ })).toBeNull()
+  })
   it('renders empty warnings, milestones and issues as single lines without tables', async () => {
+    // An empty alert history alone is insufficient when open processes are overdue.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-10-01T03:00:00Z'))
     const api = createStubApi({ databaseName: crypto.randomUUID() })
     clients.push(api)
     const original = api.list.bind(api)

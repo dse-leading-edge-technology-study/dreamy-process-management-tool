@@ -71,6 +71,8 @@ import {
   validateProcessCollections,
 } from './integrity'
 import { evaluateArithmetic } from './expression'
+import { toDateOnly } from '../lib/dateOnly'
+import { currentSummaryAlerts } from '../lib/summaryAlerts'
 import { validateEntityShape } from './validation'
 import {
   allocateEffort,
@@ -129,6 +131,12 @@ const entityBase = (id: string = crypto.randomUUID()): Entity => ({
   deletedAt: null,
 })
 function field(entity: object, key: string): unknown {
+  if (
+    key === 'progress' &&
+    'progressDisplay' in entity &&
+    entity.progressDisplay
+  )
+    return (entity as Project).progressDisplay!.value
   if (key.startsWith('attributes.'))
     return (entity as { attributes?: Record<string, AttributeValue> })
       .attributes?.[key.slice(11)]
@@ -498,11 +506,77 @@ class PersistentWorkspaceApi implements StubApi {
     }
     return {
       aggregation,
+      projectProgress:
+        values?.projectProgress === 'manual'
+          ? ('manual' as const)
+          : ('processes' as const),
       missingEffort:
         values?.missingEffort === 'zero'
           ? ('zero' as const)
           : ('exclude' as const),
     }
+  }
+  private projectProgress(
+    project: Project,
+    rows: Process[],
+    rollup: Map<string, ProcessRollup>,
+    settings: {
+      aggregation: NonNullable<ResourceMap['wbs']['progressAggregation']>
+      projectProgress: 'processes' | 'manual'
+    },
+  ): NonNullable<Project['progressDisplay']> {
+    if (settings.projectProgress === 'manual')
+      return { source: 'manual', value: project.progress }
+    // Each visible root contributes its rolled-up progress and leaf effort once.
+    const visible = new Set(rows.map((row) => row.id))
+    const roots = rows
+      .filter((row) => !row.parentId || !visible.has(row.parentId))
+      .map((row) => rollup.get(row.id) ?? row)
+    const value = aggregateProgress(
+      roots,
+      settings.aggregation,
+      project.progress,
+    )
+    return {
+      source: 'processes',
+      value,
+      ...(value === null
+        ? {
+            reason: rows.length
+              ? ('not-calculable' as const)
+              : ('no-processes' as const),
+          }
+        : {}),
+    }
+  }
+  private async presentProjects(projects: Project[]) {
+    const settings = await this.progressSettings()
+    const ids = new Set(projects.map((project) => project.id))
+    const byProject = new Map<string, Process[]>()
+    const rows =
+      settings.projectProgress === 'manual'
+        ? []
+        : (await this.db.all('processes')).filter(
+            (row) =>
+              ids.has(row.projectId) &&
+              !row.deletedAt &&
+              this.visible('processes', row),
+          )
+    for (const row of rows) {
+      const group = byProject.get(row.projectId)
+      if (group) group.push(row)
+      else byProject.set(row.projectId, [row])
+    }
+    const rollup = await this.processRollup(rows, settings.aggregation)
+    return projects.map((project) => ({
+      ...project,
+      progressDisplay: this.projectProgress(
+        project,
+        byProject.get(project.id) ?? [],
+        rollup,
+        settings,
+      ),
+    }))
   }
   private async processRollup(
     rows: Process[],
@@ -691,6 +765,7 @@ class PersistentWorkspaceApi implements StubApi {
       { code: 'completed', names: { ja: '完了', en: 'Completed' } },
     ]
     const terms = await this.terminology()
+    const { projectProgress } = await this.progressSettings()
     const attributes = publishedAttributes(
       await this.db.all('masters'),
       'project',
@@ -735,6 +810,7 @@ class PersistentWorkspaceApi implements StubApi {
       ['productionNumbers', '生産番号', 'Production numbers', 'text', false],
     ]
     return {
+      projectProgress,
       canCreate: canEdit,
       canEdit,
       calendars,
@@ -762,7 +838,10 @@ class PersistentWorkspaceApi implements StubApi {
         names: { ja, en },
         type,
         required,
-        editable: canEdit && id !== 'id',
+        editable:
+          canEdit &&
+          id !== 'id' &&
+          (id !== 'progress' || projectProgress === 'manual'),
         searchable: true,
         defaultValue:
           id === 'progress'
@@ -1055,6 +1134,11 @@ class PersistentWorkspaceApi implements StubApi {
         this.applyRollup(row, rollup.get(row.id)),
       ) as ResourceMap[K][]
     }
+    if (resource === 'projects' && items.length) {
+      items = (await this.presentProjects(
+        items as Project[],
+      )) as ResourceMap[K][]
+    }
     const liveProjectIds = new Set(
       (await this.db.all('projects'))
         .filter((row) => !row.deletedAt && this.visible('projects', row))
@@ -1291,6 +1375,10 @@ class PersistentWorkspaceApi implements StubApi {
       return this.masterForRead(
         await this.require('masters', id),
       ) as ResourceMap[K]
+    if (resource === 'projects') {
+      const project = await this.require('projects', id)
+      return (await this.presentProjects([project]))[0] as ResourceMap[K]
+    }
     return this.require(resource, id)
   }
   private async validate<K extends ResourceName>(
@@ -1298,6 +1386,7 @@ class PersistentWorkspaceApi implements StubApi {
     entity: ResourceMap[K],
     proposedProcesses?: Process[],
   ) {
+    if (resource === 'projects') delete (entity as Project).progressDisplay
     validateEntityShape(resource, entity)
     const processLookup = async (id: string): Promise<Process> => {
       if (!proposedProcesses) return this.require('processes', id)
@@ -5104,27 +5193,32 @@ class PersistentWorkspaceApi implements StubApi {
     const wbs = (await this.db.all('wbs')).filter(
       (row) => row.projectId === projectId && !row.deletedAt,
     )
-    const alerts = (await this.db.all('alerts')).filter(
-      (row) => row.projectId === projectId && row.status !== 'resolved',
+    const prefs = (await this.db.metadata.get('preferences'))!
+      .value as Preferences
+    const alerts = currentSummaryAlerts(
+      (await this.db.all('alerts')).filter(
+        (row) => row.projectId === projectId && this.visible('alerts', row),
+      ),
+      processes,
+      toDateOnly(new Date(), prefs.timeZone),
     )
-    // Treat the project as the parent of the visible roots. Each group
-    // contributes its rolled-up progress and leaf effort, never its own hours.
-    const visibleIds = new Set(rows.map((row) => row.id))
-    const progress = aggregateProgress(
-      rows
-        .filter((row) => !row.parentId || !visibleIds.has(row.parentId))
-        .map((row) => rollup.get(row.id) ?? row),
-      settings.aggregation,
-      project.progress,
+    const progressDisplay = this.projectProgress(
+      project,
+      rows,
+      rollup,
+      settings,
     )
     return {
-      project,
+      project: { ...project, progressDisplay },
       calculatedAt: now(),
       metrics: [
         {
           id: 'progress',
-          names: { ja: '進捗', en: 'Progress' },
-          value: progress,
+          names:
+            progressDisplay.source === 'manual'
+              ? { ja: '進捗（手入力）', en: 'Progress (manual)' }
+              : { ja: '進捗', en: 'Progress' },
+          value: progressDisplay.value,
           unit: '%',
         },
         {
@@ -5184,7 +5278,7 @@ class PersistentWorkspaceApi implements StubApi {
           names: { ja: '遅延工程', en: 'Delayed processes' },
           value: new Set(
             alerts
-              .filter((row) => row.type === 'delay')
+              .filter((row) => row.type === 'delay' && row.processId)
               .map((row) => row.processId),
           ).size,
           unit: null,

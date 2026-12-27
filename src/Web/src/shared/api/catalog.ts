@@ -291,6 +291,21 @@ export function masterDefinitions(
         'exclude',
       ]),
       number('rounding', '丸め単位', 'Rounding'),
+      {
+        ...select(
+          'projectProgress',
+          terms.ja.project + 'の進捗',
+          terms.en.project + ' progress',
+          ['processes', 'manual'],
+        ),
+        options: [
+          {
+            code: 'processes',
+            names: { ja: '工程から集計', en: 'Calculate from processes' },
+          },
+          { code: 'manual', names: { ja: '手入力', en: 'Manual entry' } },
+        ],
+      },
       select('wbsProgress', 'WBS進捗', 'WBS progress', ['same', 'separate']),
       select('numbering', '番号', 'Numbering', ['preserve', 'renumber']),
     ]),

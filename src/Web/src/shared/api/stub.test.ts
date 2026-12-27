@@ -877,6 +877,51 @@ describe('hierarchical process rollup', () => {
     await publishValues(api, 'master-progress-policy', { zeroWeight: 'manual' })
     expect(await progress()).toBe(42)
   })
+  it('uses the same progress in the list, editor and summary under the published policy', async () => {
+    const api = client()
+    const read = async (id: string) => {
+      const row = (await api.list('projects')).items.find(
+        (item) => item.id === id,
+      )!
+      const summary = await api.getProjectSummary(id)
+      expect(row.progressDisplay).toEqual(summary.project.progressDisplay)
+      expect((await api.get('projects', id)).progressDisplay).toEqual(
+        row.progressDisplay,
+      )
+      expect(summary.metrics.find((m) => m.id === 'progress')?.value).toBe(
+        row.progressDisplay!.value,
+      )
+      return row.progressDisplay
+    }
+    expect(await read('project-1')).toMatchObject({
+      value: null,
+      source: 'processes',
+    })
+    expect(await read('project-4')).toMatchObject({
+      value: expect.any(Number),
+      source: 'processes',
+    })
+    const editor = async () =>
+      (await api.getProjectMetadata('project-1')).fields.find(
+        (f) => f.id === 'progress',
+      )?.editable
+    expect(await editor()).toBe(false)
+    await publishValues(api, 'master-progress-policy', {
+      projectProgress: 'manual',
+    })
+    expect(await read('project-1')).toEqual({ value: 42, source: 'manual' })
+    expect(await editor()).toBe(true)
+    const row = await api.get('projects', 'project-1')
+    await api.update('projects', row.id, { version: row.version, progress: 0 })
+    expect(await read('project-1')).toEqual({ value: 0, source: 'manual' })
+    await publishValues(api, 'master-progress-policy', {
+      projectProgress: 'processes',
+    })
+    expect(await read('project-1')).toMatchObject({
+      value: null,
+      source: 'processes',
+    })
+  })
   it('sums only leaf effort over three levels and counts unset leaves', async () => {
     const api = await hierarchy()
     const metric = async () =>
@@ -2541,10 +2586,20 @@ describe('persistent workspace adapter', () => {
     expect(new Set(warned.map((row) => row.id))).toEqual(
       new Set(overdue.map((row) => row.id)),
     )
-    const summary = await api.getProjectSummary('project-4')
-    expect(summary.metrics.find((m) => m.id === 'delayed')?.value).toBe(
-      overdue.length,
-    )
+    // The saved history above describes the seed date. The summary uses today's
+    // schedule, including visible parent processes with incomplete children.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-10T06:00:00Z'))
+    try {
+      const summary = await api.getProjectSummary('project-4')
+      expect(summary.metrics.find((m) => m.id === 'delayed')?.value).toBe(
+        rows.filter(
+          (row) => row.status !== 'completed' && row.endDate < '2026-12-10',
+        ).length,
+      )
+    } finally {
+      vi.useRealTimers()
+    }
     const p3 = await api.get('projects', 'project-3')
     const p3rows = (await api.list('processes', { projectId: 'project-3' }))
       .items

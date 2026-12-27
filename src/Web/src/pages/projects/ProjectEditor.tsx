@@ -8,7 +8,8 @@ import {
   type Project,
   type ProjectMetadata,
 } from '../../shared/api'
-import { useInvalidDates } from '../../shared/hooks'
+import { useDisplayPreferences, useInvalidDates } from '../../shared/hooks'
+import { formatProgressNumber } from '../../features/processes/progressText'
 import { useTranslation } from '../../shared/i18n'
 import { AttributeField } from '../../features/processes/AttributeField'
 import { validateDefinition } from '../../features/processes/validateDefinition'
@@ -38,6 +39,9 @@ function ProjectForm({
   const { t, i18n } = useTranslation(namespace)
   const { t: common } = useTranslation('common')
   const locale = i18n.resolvedLanguage === 'en' ? 'en' : 'ja'
+  const display = useDisplayPreferences()
+  const calculated = metadata.projectProgress === 'processes'
+  const current = project?.progressDisplay?.value
   const initial: CreateInput<'projects'> = {
     ...metadata.defaults,
     code: project?.code ?? metadata.defaults.code ?? '',
@@ -360,20 +364,37 @@ function ProjectForm({
             required={definition('status')?.required}
             error={errors.status}
           />
-          <Field
-            label={t('progress')}
-            type="number"
-            value={progress}
-            onChange={(value) => {
-              setProgress(value)
-              clearError('progress')
-            }}
-            min={definition('progress')?.minimum}
-            max={definition('progress')?.maximum}
-            step="any"
-            disabled={disabled('progress')}
-            error={errors.progress}
-          />
+          {calculated ? (
+            <Field
+              label={t('calculatedProgress')}
+              value={
+                current == null
+                  ? '—'
+                  : formatProgressNumber(current, display) + '%'
+              }
+              onChange={() => {}}
+              disabled
+            />
+          ) : (
+            <Field
+              label={t(
+                metadata.projectProgress === 'manual'
+                  ? 'manualProgress'
+                  : 'progress',
+              )}
+              type="number"
+              value={progress}
+              onChange={(value) => {
+                setProgress(value)
+                clearError('progress')
+              }}
+              min={definition('progress')?.minimum}
+              max={definition('progress')?.maximum}
+              step="any"
+              disabled={disabled('progress')}
+              error={errors.progress}
+            />
+          )}
         </div>
         <SelectField
           native
