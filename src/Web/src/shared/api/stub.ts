@@ -60,8 +60,10 @@ import {
   publishedProcessTypes,
   validIconSettings,
 } from './processIcons'
+import { scheduleCalendar } from './schedule'
 import { wbsNumberChanges } from './wbsNumbering'
 import { isResourceKind, machine } from './resourceLevels'
+import * as allocationDates from './allocationDates'
 import { readHierarchy, saveHierarchy } from './resourceSettings'
 import { syntheticUser } from './seed'
 import { defaultTerminology, terminologyLimit } from '../i18n/terminology'
@@ -2833,23 +2835,26 @@ class PersistentWorkspaceApi implements StubApi {
       const diffs: ChangeDiff[] = [],
         exclusions: Change['exclusions'] = []
       const candidates = new Map<string, Process>()
-      const calendars = await this.db.all('masters')
-      const adjust = (calendarId: string, date: string) => {
-        if (!input.skipHolidays) return date
-        const calendar = calendars.find((row) => row.id === calendarId)
-        if (!calendar?.workingWeekdays.length)
-          throw problem(422, 'calendar-no-working-days')
-        while (
-          !calendar.workingWeekdays.includes(
-            new Date(`${date}T00:00:00Z`).getUTCDay(),
-          ) ||
-          calendar.holidays.includes(date)
-        )
-          date = shift(date, 1)
-        return date
-      }
-      const apply = async (id: string, startDate: string, endDate: string) => {
-        const before = await this.require('processes', id)
+      const masters = await this.db.all('masters')
+      const keepDates = allocationDates.keepsAllocationDates(masters)
+      const calendars = new Map(
+        masters
+          .filter(
+            (row) =>
+              row.kind === 'calendar' &&
+              row.status === 'published' &&
+              !row.deletedAt,
+          )
+          .map((row) => [row.id, row]),
+      )
+      const apply = async (
+        id: string,
+        startDate: string,
+        endDate: string,
+        source?: Process,
+        workingDays?: number,
+      ) => {
+        const before = source ?? (await this.require('processes', id))
         if (before.projectId !== input.projectId)
           throw problem(404, 'not-found')
         validateDates(startDate, endDate)
@@ -2861,14 +2866,51 @@ class PersistentWorkspaceApi implements StubApi {
           exclusions.push({ entityId: id, reason: 'fixed' })
           return
         }
+        let period = { startDate, endDate }
+        if (input.skipHolidays) {
+          const entry = calendars.get(before.calendarId)
+          const calendar = scheduleCalendar(entry)
+          if (
+            daysBetween(before.startDate, startDate) ===
+            daysBetween(before.endDate, endDate)
+          ) {
+            const target =
+              workingDays === undefined ||
+              entry?.values.shiftUnit === 'calendar'
+                ? startDate
+                : calendar.move(before.startDate, workingDays)
+            period =
+              entry?.values.shiftDuration === 'adjust'
+                ? {
+                    startDate: calendar.adjust(target),
+                    endDate: calendar.adjust(
+                      shift(
+                        before.endDate,
+                        daysBetween(before.startDate, target),
+                      ),
+                    ),
+                  }
+                : calendar.relocate(before, target)
+          } else {
+            period = {
+              startDate: calendar.adjust(startDate),
+              endDate: calendar.adjust(endDate),
+            }
+          }
+        }
         candidates.set(id, {
           ...(candidates.get(id) ?? before),
-          startDate: adjust(before.calendarId, startDate),
-          endDate: adjust(before.calendarId, endDate),
+          ...period,
         })
       }
       for (const edit of input.edits)
-        await apply(edit.processId, edit.startDate, edit.endDate)
+        await apply(
+          edit.processId,
+          edit.startDate,
+          edit.endDate,
+          undefined,
+          input.workingDays,
+        )
       for (const patch of input.patches ?? []) {
         const before = await this.require('processes', patch.processId)
         if (before.projectId !== input.projectId)
@@ -2907,6 +2949,8 @@ class PersistentWorkspaceApi implements StubApi {
                   child.id,
                   shift(child.startDate, displacement),
                   shift(child.endDate, displacement),
+                  child,
+                  input.workingDays,
                 )
             }
           }
@@ -2931,12 +2975,13 @@ class PersistentWorkspaceApi implements StubApi {
           continue
         }
         if (!Number.isInteger(dependency.lag)) throw problem(422, 'invalid-lag')
-        const links = (before.dependencyLinks ?? []).filter(
+        const planned = candidates.get(before.id) ?? before
+        const links = (planned.dependencyLinks ?? []).filter(
           (link) => link.processId !== predecessor.id,
         )
         candidates.set(before.id, {
-          ...(candidates.get(before.id) ?? before),
-          dependencies: [...new Set([...before.dependencies, predecessor.id])],
+          ...planned,
+          dependencies: [...new Set([...planned.dependencies, predecessor.id])],
           dependencyLinks: [
             ...links,
             {
@@ -2947,15 +2992,75 @@ class PersistentWorkspaceApi implements StubApi {
           ],
         })
       }
-      if (input.cascade) {
-        for (let iteration = 0; iteration < all.length; iteration++) {
-          let changed = false
+      const byId = new Map(all.map((row) => [row.id, row]))
+      const childrenByParent = new Map<string, Process[]>()
+      for (const row of all) {
+        if (!row.parentId) continue
+        const children = childrenByParent.get(row.parentId) ?? []
+        children.push(row)
+        childrenByParent.set(row.parentId, children)
+      }
+      const completed = new Set<string>(),
+        visiting = new Set<string>()
+      const validateGraph = (id: string) => {
+        if (visiting.has(id)) throw problem(422, 'dependency-cycle')
+        if (completed.has(id)) return
+        visiting.add(id)
+        for (const next of (candidates.get(id) ?? byId.get(id))?.dependencies ??
+          [])
+          validateGraph(next)
+        visiting.delete(id)
+        completed.add(id)
+      }
+      for (const process of all) validateGraph(process.id)
+
+      // A parent can itself be a predecessor. Alternate both rules until
+      // stable, rejecting circular parent/dependency constraints.
+      for (let pass = 0; pass <= all.length; pass++) {
+        let changed = false
+        if (input.aggregateParent !== false) {
+          for (const [id, group] of childrenByParent) {
+            const parent = byId.get(id)
+            if (!parent) continue
+            const children = group.map((row) => candidates.get(row.id) ?? row)
+            if (
+              !children.some((row) => candidates.has(row.id)) ||
+              !children.length ||
+              parent.fixed ||
+              parent.actualStartDate ||
+              parent.actualEndDate
+            )
+              continue
+            const startDate = children.map((row) => row.startDate).sort()[0],
+              endDate = children
+                .map((row) => row.endDate)
+                .sort()
+                .at(-1)!
+            const previous = candidates.get(parent.id) ?? parent
+            if (
+              previous.startDate !== startDate ||
+              previous.endDate !== endDate
+            ) {
+              candidates.set(parent.id, { ...previous, startDate, endDate })
+              changed = true
+            }
+          }
+        }
+        if (input.cascade) {
           for (const successor of all) {
             if (exclusions.some((e) => e.entityId === successor.id)) continue
             const planned = candidates.get(successor.id) ?? successor
             let offset = 0
             for (const predecessorId of planned.dependencies) {
-              const predecessor = candidates.get(predecessorId)
+              const predecessor =
+                candidates.get(predecessorId) ??
+                (input.dependencies?.some(
+                  (link) =>
+                    link.processId === planned.id &&
+                    link.predecessorId === predecessorId,
+                )
+                  ? byId.get(predecessorId)
+                  : undefined)
               if (!predecessor) continue
               const link = planned.dependencyLinks?.find(
                 (row) => row.processId === predecessorId,
@@ -2983,64 +3088,28 @@ class PersistentWorkspaceApi implements StubApi {
                 successor.id,
                 shift(planned.startDate, offset),
                 shift(planned.endDate, offset),
+                planned,
               )
               if (candidates.has(successor.id)) changed = true
             }
           }
-          if (!changed) break
-        }
-      }
-      const completed = new Set<string>(),
-        visiting = new Set<string>()
-      const validateGraph = (id: string) => {
-        if (visiting.has(id)) throw problem(422, 'dependency-cycle')
-        if (completed.has(id)) return
-        visiting.add(id)
-        for (const next of (
-          candidates.get(id) ?? all.find((row) => row.id === id)
-        )?.dependencies ?? [])
-          validateGraph(next)
-        visiting.delete(id)
-        completed.add(id)
-      }
-      for (const process of all) validateGraph(process.id)
-      // Aggregate parents only when they are not themselves protected.
-      for (
-        let level = 0;
-        input.aggregateParent !== false && level < 10;
-        level++
-      ) {
-        let changed = false
-        for (const parent of all) {
-          const children = all
-            .filter((row) => row.parentId === parent.id)
-            .map((row) => candidates.get(row.id) ?? row)
-          if (
-            !children.some((row) => candidates.has(row.id)) ||
-            !children.length ||
-            parent.fixed ||
-            parent.actualStartDate ||
-            parent.actualEndDate
-          )
-            continue
-          const startDate = children.map((row) => row.startDate).sort()[0],
-            endDate = children
-              .map((row) => row.endDate)
-              .sort()
-              .at(-1)!
-          const previous = candidates.get(parent.id) ?? parent
-          if (
-            previous.startDate !== startDate ||
-            previous.endDate !== endDate
-          ) {
-            candidates.set(parent.id, { ...parent, startDate, endDate })
-            changed = true
-          }
         }
         if (!changed) break
+        if (pass === all.length) throw problem(422, 'dependency-cycle')
       }
-      for (const [id, after] of candidates) {
+      for (const [id, candidate] of candidates) {
         const before = await this.require('processes', id)
+        const after = { ...before, ...candidate }
+        if (
+          before.resourceAllocations?.length &&
+          (before.startDate !== after.startDate ||
+            before.endDate !== after.endDate)
+        )
+          after.resourceAllocations = allocationDates.movedAllocations(
+            before,
+            after,
+            keepDates,
+          )
         if (JSON.stringify(before) !== JSON.stringify(after))
           diffs.push({ resource: 'processes', entityId: id, before, after })
       }
@@ -5006,6 +5075,7 @@ class PersistentWorkspaceApi implements StubApi {
         })),
       },
       allocations: {
+        keepDates: allocationDates.keepsAllocationDates(masters),
         canEdit,
         roles: allocationRoles,
         fields: [
@@ -5261,6 +5331,9 @@ class PersistentWorkspaceApi implements StubApi {
       )
       if (input.baseDate && !dateValid(input.baseDate))
         throw problem(422, 'invalid-date')
+      const keepDates = allocationDates.keepsAllocationDates(
+        await this.db.all('masters'),
+      )
       const displacement = input.baseDate
         ? daysBetween(original.startDate, input.baseDate)
         : 0
@@ -5289,6 +5362,7 @@ class PersistentWorkspaceApi implements StubApi {
             (target.id === original.projectId ? row.parentId : null),
           startDate: shift(row.startDate, displacement),
           endDate: shift(row.endDate, displacement),
+          dueDate: row.dueDate ? shift(row.dueDate, displacement) : row.dueDate,
           actualStartDate: null,
           actualEndDate: null,
           fixed: false,
@@ -5340,6 +5414,13 @@ class PersistentWorkspaceApi implements StubApi {
           source: 'manual',
           generationKey: null,
         }
+        copy.resourceAllocations = (
+          allocationDates.movedAllocations(row, copy, keepDates) ?? []
+        )
+          .filter((allocation) =>
+            copy.resourceIds.includes(allocation.resourceId),
+          )
+          .map((allocation) => ({ ...allocation, id: crypto.randomUUID() }))
         await this.db.put('processes', copy)
         await this.linkProcess(null, copy)
         if (input.copyDocuments) {

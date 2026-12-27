@@ -111,6 +111,7 @@ export function ChangeDialog({
     assigneeIds: 'assignees',
     responsibleId: 'owner',
     resourceIds: 'resources',
+    resourceAllocations: 'resourceAllocations',
     parentId: 'parent',
     attributes: 'attributes',
     barColor: 'barColor',
@@ -194,6 +195,19 @@ export function ChangeDialog({
       return t(value ? 'booleanTrue' : 'booleanFalse', { ns: 'processes' })
     if (Array.isArray(value))
       return value.map((item) => displayValue(field, item)).join(', ') || '—'
+    if (
+      field === 'resourceAllocations' &&
+      typeof value === 'object' &&
+      'resourceId' in value &&
+      'effectiveStartDate' in value &&
+      'effectiveEndDate' in value
+    )
+      return [
+        displayValue('resourceIds', value.resourceId),
+        displayValue('startDate', value.effectiveStartDate),
+        '–',
+        displayValue('endDate', value.effectiveEndDate),
+      ].join(' ')
     if (typeof value === 'object')
       return (
         Object.entries(value)
@@ -321,6 +335,8 @@ export function ChangeDialog({
         patches,
         includeChildren: form.includeChildren,
         skipHolidays: form.skipHolidays,
+        workingDays:
+          form.method === 'days' && form.skipHolidays ? days : undefined,
         excludeFixed: form.excludeFixed,
         aggregateParent: form.aggregateParent,
         dependencies: form.dependencies,
@@ -838,6 +854,35 @@ export function ChangeDialog({
               },
             ]}
           />
+          {preview.diffs.map(({ entityId, before, after }) => {
+            if (!after || !('resourceAllocations' in after)) return null
+            const kept =
+              before &&
+              'resourceAllocations' in before &&
+              before.startDate !== after.startDate &&
+              after.resourceAllocations?.some(
+                (a) => a.effectiveStartDate || a.effectiveEndDate,
+              ) &&
+              JSON.stringify(before.resourceAllocations) ===
+                JSON.stringify(after.resourceAllocations)
+            const outside = after.resourceAllocations?.some(
+              (a) =>
+                (a.effectiveStartDate &&
+                  (a.effectiveStartDate < after.startDate ||
+                    a.effectiveStartDate > after.endDate)) ||
+                (a.effectiveEndDate &&
+                  (a.effectiveEndDate > after.endDate ||
+                    a.effectiveEndDate < after.startDate)),
+            )
+            if (!kept && !outside) return null
+            return (
+              <p key={entityId}>
+                <StatusBadge status="warning" label={t('warning')} />{' '}
+                {kept && t('allocationDatesKept', { name: after.name })}{' '}
+                {outside && t('allocationOutsidePeriod', { name: after.name })}
+              </p>
+            )
+          })}
           <h3>{t('exclusions')}</h3>
           {preview.exclusions.length === 0 && <p>{t('none')}</p>}
           <ul>

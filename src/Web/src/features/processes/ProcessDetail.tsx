@@ -1,7 +1,7 @@
 import { ProcessIcon } from './ProcessIcon'
 import { processProgressText } from './progressText'
 import { useContext, useEffect, useRef, useState } from 'react'
-import { Controller, useForm } from 'react-hook-form'
+import { Controller, useForm, useWatch } from 'react-hook-form'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   useApi,
@@ -529,6 +529,7 @@ export function ProcessDetail({
       )}
       {duplicating && (
         <DuplicateDialog
+          keepDates={metadata.data?.allocations?.keepDates === true}
           process={process}
           onClose={() => setDuplicating(false)}
           onSaved={(saved) => {
@@ -549,9 +550,11 @@ export function ProcessDetail({
 }
 function DuplicateDialog({
   process,
+  keepDates,
   onClose,
   onSaved,
 }: {
+  keepDates: boolean
   process: Process
   onClose: () => void
   onSaved: (process: Process) => void
@@ -582,6 +585,10 @@ function DuplicateDialog({
       orderNumber: '',
       productionNumber: '',
     },
+  })
+  const [copyResources, baseDate] = useWatch({
+    control,
+    name: ['copyResources', 'baseDate'],
   })
   const mutation = useMutation({
     mutationFn: (input: DuplicateProcessInput) => api.duplicateProcess(input),
@@ -689,6 +696,12 @@ function DuplicateDialog({
             />
           )}
         />
+        {keepDates &&
+          copyResources &&
+          baseDate &&
+          baseDate !== process.startDate && (
+            <p role="status">{t('allocationCopyKept')}</p>
+          )}
         {(
           [
             ['includeChildren', 'descendants'],
