@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { useApi, useCollectionPages } from '../../shared/api'
 import type { Job, ListFilters } from '../../shared/api'
@@ -13,7 +13,16 @@ import {
   SelectField,
   Toolbar,
 } from '../../shared/ui'
-import { exportProcesses, processFields } from '../documents/exports'
+import {
+  displayRows,
+  editableViewFilters,
+  ViewChangedError,
+} from './processView'
+import {
+  exportDisplayTable,
+  exportProcesses,
+  processFields,
+} from '../documents/exports'
 import { errorMessage } from './errors'
 import { describeOutputConditions } from './describeOutputConditions'
 import { useDisplayPreferences } from '../../shared/hooks'
@@ -26,10 +35,11 @@ export function ExportDialog({
   projectId: initialProject,
   onClose,
   onCreated,
-  initialConditions,
+  initialConditions: source,
   initialName = '',
   initialScope,
   initialColumns,
+  initialView,
   initialFormat = 'xlsx',
 }: {
   projectId: string
@@ -39,11 +49,14 @@ export function ExportDialog({
   initialName?: string
   initialScope?: Job['exportScope']
   initialColumns?: Job['exportColumns']
+  initialView?: Job['exportView']
   initialFormat?: 'xlsx' | 'pdf'
 }) {
   const { t, i18n } = useTranslation('jobs'),
     api = useApi(),
     display = useDisplayPreferences()
+  const initialConditions =
+    initialView && source ? editableViewFilters(source) : source
   const projects = useCollectionPages('projects', { limit: 1000 })
   const [projectId, setProjectId] = useState(initialProject)
   const [name, setName] = useState(initialName),
@@ -53,7 +66,13 @@ export function ExportDialog({
       initialConditions?.startDate ?? '',
     ),
     [endDate, setEndDate] = useState(initialConditions?.endDate ?? '')
-  const [mode, setMode] = useState(initialScope ?? 'template'),
+  const defaultMode = initialView
+    ? 'view'
+    : initialScope === 'columns'
+      ? 'columns'
+      : 'template'
+  const [mode, setMode] =
+      useState<NonNullable<Job['exportScope']>>(defaultMode),
     [columns, setColumns] = useState<readonly (typeof processFields)[number][]>(
       initialColumns
         ? processFields.filter((field) => initialColumns.includes(field))
@@ -64,44 +83,97 @@ export function ExportDialog({
   const [confirming, setConfirming] = useState(false)
   const [operationId, setOperationId] = useState('')
   const locale = i18n.resolvedLanguage === 'en' ? 'en' : 'ja'
+  const view =
+    projectId === initialProject && mode === 'view' ? initialView : undefined
+  const filters: ListFilters = {
+    ...(projectId === initialProject ? initialConditions : undefined),
+    projectId,
+    search,
+    status: status || undefined,
+    startDate: startDate || undefined,
+    endDate: endDate || undefined,
+    cursor: undefined,
+    limit: 1000,
+  }
+  const dirty =
+    projectId !== initialProject ||
+    name !== initialName ||
+    search !== (initialConditions?.search ?? '') ||
+    status !== (initialConditions?.status ?? '') ||
+    startDate !== (initialConditions?.startDate ?? '') ||
+    endDate !== (initialConditions?.endDate ?? '') ||
+    format !== initialFormat ||
+    mode !== defaultMode ||
+    (mode === 'columns' &&
+      columns.join() !== (initialColumns ?? processFields).join())
+  const viewDetails =
+    initialView && projectId === initialProject
+      ? describeOutputConditions(filters, {
+          projectNames: [],
+          format,
+          scope: mode,
+          view,
+          t,
+          formatDate: display.formatDate,
+        }).filter(
+          ({ key }) =>
+            (view && (key === 'columns' || key === 'sorting')) ||
+            key.startsWith('condition-'),
+        )
+      : []
   const submit = useMutation({
     mutationFn: async () => {
-      const filters: ListFilters = {
-        ...initialConditions,
-        projectId,
-        search,
-        status: status || undefined,
-        startDate: startDate || undefined,
-        endDate: endDate || undefined,
-        sort: 'order',
-        direction: 'asc',
-        limit: 1000,
-      }
-      const [{ items: rows, calculatedAt }, project] = await Promise.all([
-        collectAll(api, 'processes', filters),
-        api.get('projects', projectId),
-      ])
-      const exportColumns =
-        mode === 'columns'
+      const [{ items: rows, total, calculatedAt }, project] = await Promise.all(
+        [collectAll(api, 'processes', filters), api.get('projects', projectId)],
+      )
+      if (
+        view &&
+        (rows.length !== total ||
+          new Set(rows.map((row) => row.id)).size !== total)
+      )
+        throw new ViewChangedError()
+      const exportColumns = view
+        ? view.columns.map(({ key }) => key)
+        : mode === 'columns'
           ? [...new Set(['id', 'version', 'action', ...columns])]
           : [...processFields]
       const conditionText = describeOutputConditions(filters, {
         projectNames: [project.names[locale] || project.name],
         format,
         scope: mode,
+        view,
         columns: exportColumns,
         t,
         formatDate: display.formatDate,
       })
         .map((entry) => `${entry.label}: ${entry.value}`)
         .join('; ')
-      const file = await exportProcesses(rows, {
+      const options = {
         locale,
         format,
         calculatedAt,
         conditions: conditionText,
-        ...(mode === 'columns' ? { columns } : {}),
-      })
+        baseline: filters.baselineId,
+      } as const
+      const data =
+        view &&
+        (await displayRows(api, projectId, rows, view, {
+          locale,
+          display,
+          t: i18n.getFixedT(locale, 'processes'),
+        }))
+      const file =
+        view && data
+          ? await exportDisplayTable(
+              'process-view',
+              view.columns,
+              data,
+              options,
+            )
+          : await exportProcesses(rows, {
+              ...options,
+              ...(mode === 'columns' ? { columns } : {}),
+            })
       const key = operationId || crypto.randomUUID()
       setOperationId(key)
       return api.createExport({
@@ -113,11 +185,12 @@ export function ExportDialog({
         mediaType: file.mediaType,
         contentEncoding: 'base64',
         idempotencyKey: key,
-        rowCount: rows.length,
+        rowCount: data?.length ?? rows.length,
         conditions: filters,
         locale,
         calculatedAt,
         exportScope: mode,
+        exportView: view,
         exportColumns,
       })
     },
@@ -143,13 +216,13 @@ export function ExportDialog({
       onClose={() => {
         if (!submit.isPending) onClose()
       }}
-      dirty={!!name || !!search || !!status || !!startDate || !!endDate}
+      dirty={dirty}
+      pending={submit.isPending}
       footer={
         <>
           <Button
             onClick={() => {
-              if (name || search || status || startDate || endDate)
-                setConfirming(true)
+              if (dirty) setConfirming(true)
               else onClose()
             }}
             disabled={submit.isPending}
@@ -193,6 +266,29 @@ export function ExportDialog({
             disabled={submit.isPending}
             onChange={(value) => {
               setProjectId(value)
+              if (initialView) {
+                setMode(value === initialProject ? 'view' : 'template')
+                setSearch(
+                  value === initialProject
+                    ? (initialConditions?.search ?? '')
+                    : '',
+                )
+                setStatus(
+                  value === initialProject
+                    ? (initialConditions?.status ?? '')
+                    : '',
+                )
+                setStartDate(
+                  value === initialProject
+                    ? (initialConditions?.startDate ?? '')
+                    : '',
+                )
+                setEndDate(
+                  value === initialProject
+                    ? (initialConditions?.endDate ?? '')
+                    : '',
+                )
+              }
               setOperationId('')
             }}
             options={
@@ -258,15 +354,39 @@ export function ExportDialog({
               label={t('exportMode')}
               value={mode}
               onChange={(value) =>
-                setMode(value === 'columns' ? 'columns' : 'template')
+                setMode(
+                  value === 'view' &&
+                    initialView &&
+                    projectId === initialProject
+                    ? 'view'
+                    : value === 'columns'
+                      ? 'columns'
+                      : 'template',
+                )
               }
               disabled={submit.isPending}
               options={[
+                ...(initialView && projectId === initialProject
+                  ? [{ value: 'view', label: t('currentColumns') }]
+                  : []),
                 { value: 'template', label: t('processTemplate') },
                 { value: 'columns', label: t('selectedColumns') },
               ]}
             />
           </div>
+          {!!viewDetails.length && (
+            <>
+              <dl className={styles.meta}>
+                {viewDetails.map(({ key, label, value }) => (
+                  <Fragment key={key}>
+                    <dt>{label}</dt>
+                    <dd>{value}</dd>
+                  </Fragment>
+                ))}
+              </dl>
+              {view && <p>{t('displayReport')}</p>}
+            </>
+          )}
           {mode === 'columns' && (
             <fieldset>
               <legend>{t('columns')}</legend>
@@ -296,7 +416,14 @@ export function ExportDialog({
         {[projects.error, submit.error, receipt.error]
           .filter(Boolean)
           .map((failure, index) => (
-            <ErrorState key={index} description={errorMessage(failure, t)} />
+            <ErrorState
+              key={index}
+              description={
+                failure instanceof ViewChangedError
+                  ? t('viewUnavailable')
+                  : errorMessage(failure, t)
+              }
+            />
           ))}
         {submit.isError && operationId && (
           <Toolbar>

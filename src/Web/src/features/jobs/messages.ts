@@ -73,6 +73,21 @@ export const ja = {
   format: '形式',
   exportMode: '列の指定方式',
   selectedColumns: '列を指定',
+  currentColumns: '現在の表示列',
+  toExcel: 'Excel に出力',
+  displayReport:
+    '工程一覧と同じ順序と表示形式で出力します。再取込には工程テンプレートを選択してください。',
+  sorting: '並び順',
+  ascending: '昇順',
+  descending: '降順',
+  hierarchy: '階層順（展開中の行のみ）',
+  viewUnavailable:
+    '一覧の列や対象が変更されました。工程一覧を更新して、もう一度出力してください。',
+  preparing: 'ファイルを作成しています',
+  downloadReady: '出力が完了しました（{{count}} 件）',
+  downloadFailure:
+    '出力結果を取得できません。取込・出力で処理を確認してください。',
+  noMatches: '条件に合う工程はありません。列見出しのみ出力しました。',
   start: '開始日',
   end: '終了日',
   details: '処理詳細',
@@ -246,6 +261,22 @@ export const en = {
   format: 'Format',
   exportMode: 'Column selection',
   selectedColumns: 'Choose columns',
+  currentColumns: 'Current visible columns',
+  toExcel: 'Export to Excel',
+  displayReport:
+    'Uses the order and values shown in the list. For re-import, select the process template.',
+  sorting: 'Sort order',
+  ascending: 'Ascending',
+  descending: 'Descending',
+  hierarchy: 'Hierarchy order (expanded rows only)',
+  viewUnavailable:
+    'The list columns or results have changed. Refresh the process list and export again.',
+  preparing: 'Preparing the file',
+  downloadReady: 'Export complete ({{count}} rows)',
+  downloadFailure:
+    'Unable to retrieve the export. Check the job in Import & export.',
+  noMatches:
+    'No processes match these conditions. The report includes headers only.',
   start: 'Start date',
   end: 'End date',
   details: 'Job details',

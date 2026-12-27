@@ -4269,6 +4269,7 @@ class PersistentWorkspaceApi implements StubApi {
             conditions: input.conditions,
             exportColumns: input.exportColumns,
             exportScope: input.exportScope,
+            exportView: input.exportView,
             locale: input.locale,
             calculatedAt: input.calculatedAt,
           }

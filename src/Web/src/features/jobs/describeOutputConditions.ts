@@ -1,10 +1,11 @@
 import type { TFunction } from 'i18next'
-import type { ListFilters } from '../../shared/api'
+import type { Job, ListFilters } from '../../shared/api'
 
 export interface OutputConditionContext {
   projectNames: readonly string[]
   format: string
-  scope?: 'template' | 'columns'
+  scope?: Job['exportScope']
+  view?: Job['exportView']
   columns?: readonly string[]
   t: TFunction
   formatDate: (value: string) => string
@@ -31,7 +32,13 @@ export function describeOutputConditions(
   if (context.scope)
     add(
       'exportMode',
-      t(context.scope === 'columns' ? 'selectedColumns' : 'templateColumns'),
+      t(
+        context.scope === 'view'
+          ? 'currentColumns'
+          : context.scope === 'columns'
+            ? 'selectedColumns'
+            : 'templateColumns',
+      ),
     )
   if (context.scope === 'columns' && context.columns?.length)
     add(
@@ -40,6 +47,28 @@ export function describeOutputConditions(
         .map((field) => t(`fields.${field}`, { defaultValue: field }))
         .join(', '),
     )
+  if (context.scope === 'view' && context.view) {
+    add('columns', context.view.columns.map(({ label }) => label).join(', '))
+    const sorts = filters?.sorts?.length
+      ? filters.sorts
+      : filters?.sort
+        ? [{ field: filters.sort, direction: filters.direction }]
+        : []
+    add(
+      'sorting',
+      context.view.expandedIds.length
+        ? t('hierarchy')
+        : sorts
+            .map(({ field, direction }) => {
+              const label =
+                context.view?.columns.find((column) => column.key === field)
+                  ?.label ??
+                t(`fields.${field}`, { defaultValue: t('unrecorded') })
+              return `${label} (${t(direction === 'desc' ? 'descending' : 'ascending')})`
+            })
+            .join(', '),
+    )
+  }
   add('search', filters?.search)
   if (filters?.status)
     add(
@@ -62,14 +91,21 @@ export function describeOutputConditions(
     )
       continue
     const value =
-      condition.value === null
-        ? t('unset')
-        : typeof condition.value === 'boolean'
-          ? t(condition.value ? 'yes' : 'no')
-          : String(condition.value)
+      condition.field === 'status' && typeof condition.value === 'string'
+        ? t(`processStates.${condition.value}`, {
+            defaultValue: condition.value,
+          })
+        : condition.value === null
+          ? t('unset')
+          : typeof condition.value === 'boolean'
+            ? t(condition.value ? 'yes' : 'no')
+            : String(condition.value)
     entries.push({
       key: `condition-${index}`,
-      label: t(`fields.${condition.field}`, { defaultValue: condition.field }),
+      label:
+        context.view?.columns.find((column) => column.key === condition.field)
+          ?.label ??
+        t(`fields.${condition.field}`, { defaultValue: condition.field }),
       value: `${t(`operators.${condition.operator}`)}${condition.operator === 'empty' || condition.operator === 'notEmpty' ? '' : ` ${value}`}`,
     })
   }

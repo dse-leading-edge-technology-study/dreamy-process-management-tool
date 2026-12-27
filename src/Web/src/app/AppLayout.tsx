@@ -25,6 +25,7 @@ import {
   Network,
   ChartColumn,
 } from 'lucide-react'
+import type { ProcessViewRef } from '../features/jobs/processView'
 import { revealInline } from '../shared/ui/revealInline'
 import { i18n, useTranslation } from '../shared/i18n'
 import { useSession, usePreferences, useEntity } from '../shared/api'
@@ -254,6 +255,17 @@ export function AppLayout({
     (location.pathname === '/jobs'
       ? new URLSearchParams(location.search).get('projectId')
       : null)
+  const processView: ProcessViewRef = useRef(null)
+  useLayoutEffect(() => {
+    const previous = processView.current
+    if (
+      previous &&
+      previous.source !== location.key &&
+      (location.pathname !== '/jobs' ||
+        previous.filters.projectId !== projectId)
+    )
+      processView.current = null
+  }, [location.key, location.pathname, projectId])
   const [collapsed, setCollapsed] = useState(false)
   // Below 1280px the menu stays an icon rail and opens over the content.
   const tablet = useMediaQuery('(max-width: 1279px)')
@@ -400,7 +412,10 @@ export function AppLayout({
             <ProjectHeaderActionsContext.Provider
               value={compactProjectHeader ? projectActions : null}
             >
-              <Outlet key={params.id ?? params.projectId ?? 'workspace'} />
+              <Outlet
+                context={processView}
+                key={params.id ?? params.projectId ?? 'workspace'}
+              />
             </ProjectHeaderActionsContext.Provider>
           </AppHeaderTitleContext.Provider>
         </main>

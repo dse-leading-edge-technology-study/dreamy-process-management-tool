@@ -1,5 +1,10 @@
 import { ProcessIcon } from '../../features/processes/ProcessIcon'
 import { PendingGeneration } from './PendingGeneration'
+import { ProcessViewExport } from '../../features/jobs/ProcessViewExport'
+import {
+  groupProcessRows,
+  processColumnText,
+} from '../../features/processes/tableValues'
 import { processProgressText } from '../../features/processes/progressText'
 import {
   useCallback,
@@ -179,17 +184,6 @@ function todayDate() {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
 }
 const modes: WorkspaceMode[] = ['horizontal', 'vertical', 'list', 'gantt']
-function groupProcesses(
-  rows: Process[],
-  key: (row: Process) => string,
-): Map<string, Process[]> {
-  const groups = new Map<string, Process[]>()
-  rows.forEach((row) => {
-    const group = key(row)
-    groups.set(group, [...(groups.get(group) ?? []), row])
-  })
-  return groups
-}
 export default function ProcessesPage() {
   const { id } = useParams<{ id: string }>()
   const location = useLocation(),
@@ -798,6 +792,14 @@ export default function ProcessesPage() {
       attribute.type,
     ]),
   )
+  const tableDisplay = {
+    display,
+    t,
+    locale,
+    metadata: metadata.data,
+    resources: resources.data?.items,
+    pendingIds,
+  } as const
   const columns: Column<Process>[] = [
     {
       key: 'code',
@@ -909,11 +911,7 @@ export default function ProcessesPage() {
                 <>
                   <StatusBadge
                     status={pendingIds.has(row.id) ? 'pending' : row.status}
-                    label={t(
-                      pendingIds.has(row.id)
-                        ? 'pending'
-                        : `statuses.${row.status}`,
-                    )}
+                    label={processColumnText(row, key, tableDisplay)}
                   />
                   {row.aggregated && !pendingIds.has(row.id) && (
                     <AggregatedMark label={t('aggregated')} />
@@ -923,89 +921,12 @@ export default function ProcessesPage() {
             case 'progress':
               return (
                 <>
-                  {processProgressText(row, display)}
+                  {processColumnText(row, key, tableDisplay)}
                   {row.aggregated && <AggregatedMark label={t('aggregated')} />}
                 </>
               )
-            case 'effort':
-              return row.effort == null
-                ? '—'
-                : `${display.formatNumber(row.effort)} ${row.unit}`
-            case 'startDate':
-            case 'endDate':
-            case 'dueDate':
-            case 'actualStartDate':
-            case 'actualEndDate':
-              return row[key] ? display.formatDate(row[key]) : '—'
-            case 'assignees':
-              return (
-                row.assigneeIds
-                  .map(
-                    (id) =>
-                      metadata.data?.assignees?.find(
-                        (person) => person.id === id,
-                      )?.names[locale] ?? id,
-                  )
-                  .join(', ') || '—'
-              )
-            case 'resource':
-              return (
-                row.resourceIds
-                  .map(
-                    (id) =>
-                      resources.data?.items.find(
-                        (resource) => resource.id === id,
-                      )?.names[locale] ?? id,
-                  )
-                  .join(', ') || '—'
-              )
-            case 'type':
-              return (
-                metadata.data?.processTypes.find(
-                  (type) => type.id === row.typeCode,
-                )?.names[locale] ?? '—'
-              )
-            case 'barColor':
-              return row.barColor ?? String(row.attributes.barColor ?? '—')
-            case 'plannedApportionedEffort':
-              return row.plannedApportionedEffort == null
-                ? '—'
-                : `${display.formatNumber(row.plannedApportionedEffort)} ${row.unit}`
-            case 'keyPlans':
-              return (
-                row.keyPlans
-                  ?.map(
-                    (plan) =>
-                      `${t(plan.source === 'generated' ? 'generatedKeyPlan' : 'manualKeyPlan')}: ${plan.names[locale] || plan.names.ja} (${display.formatDate(plan.startDate)} – ${display.formatDate(plan.endDate)})`,
-                  )
-                  .join(' · ') || '—'
-              )
-            default: {
-              const id = key.replace('attributes.', '')
-              const value = row.attributes[id]
-              const definition = metadata.data?.attributes.find(
-                (attribute) => attribute.id === id,
-              )
-              if (typeof value === 'boolean')
-                return t(value ? 'booleanTrue' : 'booleanFalse')
-              if (definition?.type === 'select' && typeof value === 'string') {
-                const option = definition.options?.find(
-                  (option) => option.code === value,
-                )
-                return (
-                  option?.names[locale] ||
-                  option?.names.ja ||
-                  t('unavailableTarget', { ns: 'processDetail' })
-                )
-              }
-              return value == null
-                ? '—'
-                : typeof value === 'number'
-                  ? display.formatNumber(value)
-                  : definition?.type === 'date' && typeof value === 'string'
-                    ? display.formatDate(value)
-                    : String(value)
-            }
+            default:
+              return processColumnText(row, key, tableDisplay)
           }
         },
       })),
@@ -1123,16 +1044,11 @@ export default function ProcessesPage() {
         ),
       ])
     : processTimelineRows
-  const groupedRows =
-    settings.groupBy && !state.expandedIds.length
-      ? groupProcesses(visible, (row) =>
-          settings.groupBy === 'status'
-            ? row.status
-            : settings.groupBy === 'typeCode'
-              ? (row.typeCode ?? '')
-              : row.assigneeIds.join(', '),
-        )
-      : undefined
+  const groupedRows = groupProcessRows(
+    visible,
+    settings.groupBy,
+    state.expandedIds,
+  )
   const groupAggregate = (groupRows: Process[]) => {
     if (settings.aggregate === 'count')
       return ` · ${display.formatNumber(groupRows.length)}`
@@ -1370,6 +1286,24 @@ export default function ProcessesPage() {
                     onSelect: () => setColumnPicker(true),
                   },
                 ]}
+              />
+            )}
+            {!cross && state.mode !== 'gantt' && (
+              <ProcessViewExport
+                filters={filters}
+                enabled={
+                  !!session.data?.user &&
+                  !session.data.user.roles.includes('guest')
+                }
+                layout={{
+                  columns: columns.flatMap(({ key, label }) =>
+                    key !== 'actions' && typeof label === 'string'
+                      ? [{ key, label }]
+                      : [],
+                  ),
+                  expandedIds: state.expandedIds,
+                  groupBy: settings.groupBy,
+                }}
               />
             )}
             <details

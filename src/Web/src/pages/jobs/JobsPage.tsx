@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import type { ProcessViewRef } from '../../features/jobs/processView'
+import { useOutletContext, useSearchParams } from 'react-router-dom'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   useApi,
@@ -184,6 +185,7 @@ function JobDetails({ id, onClose }: { id: string; onClose: () => void }) {
           initialConditions={job.data.conditions}
           initialName={job.data.name}
           initialScope={job.data.exportScope}
+          initialView={job.data.exportView}
           initialColumns={job.data.exportColumns}
           initialFormat={job.data.format === 'pdf' ? 'pdf' : 'xlsx'}
           onClose={() => setExportOpen(false)}
@@ -205,6 +207,8 @@ export default function JobsPage() {
     client = useQueryClient()
   const [params, setParams] = useSearchParams()
   const projectId = params.get('projectId') ?? ''
+  const shared = useOutletContext<ProcessViewRef | null>()
+  const [view, setView] = useState<ProcessViewRef['current']>(null)
   const [previousProjectId, setPreviousProjectId] = useState(projectId)
   const [draft, setDraft] = useState(() =>
     Object.fromEntries([...params].filter(([key]) => key !== 'jobId')),
@@ -353,6 +357,11 @@ export default function JobsPage() {
             disabledReason={t('common:disabledReasons.permission')}
             onClick={() => {
               setDialogToken((token) => token + 1)
+              setView(
+                shared?.current?.filters.projectId === projectId
+                  ? shared.current
+                  : null,
+              )
               setExportOpen(true)
             }}
           >
@@ -622,6 +631,8 @@ export default function JobsPage() {
       {exportOpen && (
         <ExportDialog
           projectId={params.get('projectId') ?? ''}
+          initialConditions={view?.filters}
+          initialView={view?.layout}
           onClose={() => setExportOpen(false)}
           onCreated={(job) => onCreated(job, dialogToken)}
         />

@@ -416,7 +416,8 @@ export interface Job extends Entity {
   rowCount?: number
   conditions?: ListFilters
   exportColumns?: string[]
-  exportScope?: 'template' | 'columns'
+  exportScope?: 'template' | 'columns' | 'view'
+  exportView?: ProcessExportLayout
   locale?: Locale
   calculatedAt?: string
   provenance?: { sourceId: string; mappingVersion: number; trial: boolean }
@@ -885,6 +886,11 @@ export interface ImportInput {
   rows: Record<string, AttributeValue>[]
   idempotencyKey: string
 }
+export interface ProcessExportLayout {
+  columns: { key: string; label: string }[]
+  expandedIds: string[]
+  groupBy: string
+}
 export interface ExportInput {
   projectId: string
   name: string
@@ -897,7 +903,8 @@ export interface ExportInput {
   rowCount?: number
   conditions?: ListFilters
   exportColumns?: string[]
-  exportScope?: 'template' | 'columns'
+  exportScope?: 'template' | 'columns' | 'view'
+  exportView?: ProcessExportLayout
   locale?: Locale
   calculatedAt?: string
 }
