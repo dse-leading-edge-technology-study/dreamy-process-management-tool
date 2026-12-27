@@ -6,10 +6,12 @@ import {
   useApi,
   useProcessIcons,
   useCollection,
+  useCollectionPages,
+  useSavePreferences,
   useSession,
   invalidateFresh,
 } from '../../shared/api'
-import type { Alert } from '../../shared/api'
+import type { Alert, Preferences } from '../../shared/api'
 import { registerNamespace, useTranslation } from '../../shared/i18n'
 import {
   useDebouncedCallback,
@@ -20,7 +22,6 @@ import {
   Button,
   ComboBoxField,
   DataTable,
-  Dialog,
   ErrorState,
   Field,
   FilterBar,
@@ -35,15 +36,10 @@ import { errorMessage } from '../../features/jobs/errors'
 import { collectAll } from '../../features/jobs/collectAll'
 import { alertFilters } from './filters'
 import { namespace, ja, en } from './messages'
+import { alertStatuses as statuses } from '../../shared/api/alertStatuses'
+import { AlertResponseDialog } from './AlertResponseDialog'
 import styles from './alerts.module.css'
 
-const statuses: Alert['status'][] = [
-  'open',
-  'acknowledged',
-  'on-hold',
-  'in-progress',
-  'resolved',
-]
 registerNamespace(namespace, { ja, en })
 export default function AlertsPage() {
   const { t, i18n } = useTranslation('alerts')
@@ -57,16 +53,37 @@ export default function AlertsPage() {
       (key) => !['q', 'status', 'projectId', 'selected'].includes(key),
     ),
   )
-  const [selected, setSelected] = useState<Alert | null>(null)
-  const [status, setStatus] = useState<Alert['status']>('acknowledged')
+  const [selected, setSelected] = useState<{
+    rows: Alert[]
+    batch: boolean
+  } | null>(null)
+  const [selection, setSelection] = useState<{ scope: string; rows: Alert[] }>({
+    scope: '',
+    rows: [],
+  })
+  const preferences = useSavePreferences()
   const icons = useProcessIcons()
   const api = useApi(),
     queryClient = useQueryClient()
   const display = useDisplayPreferences()
-  const alerts = useCollection(
-    'alerts',
-    alertFilters(params, cursors.at(-1), display.timeZone),
-  )
+  const initial = display.preferences?.alertStart ?? 'unresolved'
+  const status =
+    params.get('status') || (params.has('selected') ? 'all' : initial)
+  const scope = JSON.stringify([params.toString(), status, cursors.at(-1)])
+  const filters = alertFilters(params, cursors.at(-1), display.timeZone)
+  const alerts = useCollection('alerts', {
+    ...filters,
+    status: status === 'all' ? undefined : status,
+  })
+  const checked =
+    selection.scope === scope
+      ? selection.rows.filter((item) =>
+          alerts.data?.items.some((row) => row.id === item.id),
+        )
+      : []
+  const resources = useCollectionPages('resources')
+  const people =
+    resources.data?.filter((row) => row.kind === 'user' && !row.deletedAt) ?? []
   const definitions = useQuery({
     queryKey: ['workspace', 'master-definitions'],
     queryFn: () => api.getMasterDefinitions(),
@@ -106,37 +123,36 @@ export default function AlertsPage() {
       .flatMap((definition) => definition.users ?? [])
       .map((user) => [user.id, user.name]),
   )
+  const counts = new Map<string, number>()
+  for (const person of people) {
+    const name = person.names[locale] || person.name
+    counts.set(name, (counts.get(name) ?? 0) + 1)
+  }
+  for (const person of people) {
+    const name = person.names[locale] || person.name
+    userNames.set(
+      person.id,
+      (counts.get(name) ?? 0) > 1 ? name + ' (' + person.code + ')' : name,
+    )
+  }
+  const roles = session.data?.user?.roles ?? []
+  const editable =
+    !roles.includes('guest') &&
+    (roles.includes('employee') || roles.includes('admin'))
   if (session.data?.user)
     userNames.set(session.data.user.id, session.data.user.name)
   const refresh = () =>
     invalidateFresh(queryClient, { queryKey: ['workspace'] })
-  const transition = useMutation({
-    mutationFn: () =>
-      api.transitionAlert(selected!.id, selected!.version, status),
-    onSuccess: async () => {
-      await refresh()
-      setSelected(null)
-    },
-    retry: false,
-  })
   const resend = useMutation({
     mutationFn: (alert: Alert) =>
       api.resendNotification(alert.id, alert.version),
     onSuccess: refresh,
     retry: false,
   })
-  const reloadSelected = useMutation({
-    mutationFn: () => api.get('alerts', selected!.id),
-    onSuccess: (alert) => {
-      setSelected(alert)
-      setStatus(alert.status)
-      transition.reset()
-    },
-    retry: false,
-  })
   const changeDraft = (key: string, value: string) =>
     setDraft((current) => ({ ...current, [key]: value }))
   const applyParams = (patch: Record<string, string>) => {
+    setSelection({ scope: '', rows: [] })
     setCursors([])
     setParams(
       Object.fromEntries(
@@ -200,6 +216,11 @@ export default function AlertsPage() {
     { value: '', label: t('all') },
     ...values.map((value) => ({ value, label: t(`${prefix}.${value}`) })),
   ]
+  const scopes = [
+    { value: 'unresolved', label: t('unresolved') },
+    { value: 'all', label: t('all') },
+    { value: 'assigned-to-me', label: t('assignedToMe') },
+  ]
   const today = toDateOnly(new Date(), display.timeZone)
   const time = (value: string | undefined) =>
     value ? display.formatDateTime(value) : '—'
@@ -215,11 +236,26 @@ export default function AlertsPage() {
           void refresh()
         }}
         actions={
-          session.data?.user?.roles.includes('admin') && (
-            <Link className={styles.link} to="/admin?kind=alert-rule">
-              {t('rule')}
-            </Link>
-          )
+          <>
+            {checked.length > 0 && (
+              <>
+                <Button
+                  variant="primary"
+                  onClick={() => setSelected({ rows: checked, batch: true })}
+                >
+                  {t('editSelected', { count: checked.length })}
+                </Button>
+                <Button onClick={() => setSelection({ scope: '', rows: [] })}>
+                  {t('clearSelection')}
+                </Button>
+              </>
+            )}
+            {session.data?.user?.roles.includes('admin') && (
+              <Link className={styles.link} to="/admin?kind=alert-rule">
+                {t('rule')}
+              </Link>
+            )}
+          </>
         }
         filters={
           <FilterBar
@@ -232,6 +268,7 @@ export default function AlertsPage() {
             onClear={() => {
               const linked = params.get('selected')
               cancelKeyword()
+              setSelection({ scope: '', rows: [] })
               setDraft({})
               setParams(linked ? { selected: linked } : {})
               setCursors([])
@@ -250,12 +287,18 @@ export default function AlertsPage() {
             <SelectField
               label={t('status')}
               placeholder={t('all')}
-              value={draft.status ?? ''}
+              value={status}
               onChange={(value) => {
                 changeDraft('status', value)
                 applyParams({ status: value })
               }}
-              options={options('states', statuses)}
+              options={[
+                ...scopes,
+                ...statuses.map((value) => ({
+                  value,
+                  label: t('states.' + value),
+                })),
+              ]}
             />
             <SelectField
               label={t('project')}
@@ -294,6 +337,21 @@ export default function AlertsPage() {
       >
         {advanced && (
           <div className={styles.filters}>
+            <SelectField
+              label={t('initial')}
+              value={initial}
+              disabled={preferences.isPending}
+              onChange={(value) => {
+                setSelection({ scope: '', rows: [] })
+                setCursors([])
+                preferences.mutate((current) => ({
+                  ...current,
+                  alertStart: value as Preferences['alertStart'],
+                }))
+              }}
+              options={scopes}
+            />
+            {preferences.error && <p role="alert">{t('saveFailed')}</p>}
             <SelectField
               label={t('type')}
               placeholder={t('all')}
@@ -382,8 +440,44 @@ export default function AlertsPage() {
           fill
           rows={alerts.data.items}
           rowKey={(alert) => alert.id}
+          rowLabel={(alert) =>
+            [
+              alert.subject || alert.names[locale] || alert.message,
+              projectLabel(alert.projectId),
+              alert.processId && processById.get(alert.processId)?.code,
+            ]
+              .filter(Boolean)
+              .join(' ')
+          }
+          selectedIds={checked.map((row) => row.id)}
+          onSelectionChange={
+            editable
+              ? (ids) => {
+                  const chosen = new Set(ids)
+                  const previous = new Map(checked.map((row) => [row.id, row]))
+                  setSelection({
+                    scope,
+                    rows: alerts.data.items
+                      .filter((item) => chosen.has(item.id))
+                      .map((item) => previous.get(item.id) ?? item),
+                  })
+                }
+              : undefined
+          }
           caption={t('title')}
           columns={[
+            {
+              key: 'status',
+              label: t('status'),
+              width: locale === 'en' ? 160 : 112,
+              kind: 'status',
+              render: (alert) => (
+                <StatusBadge
+                  status={alert.status}
+                  label={t(`states.${alert.status}`)}
+                />
+              ),
+            },
             {
               key: 'type',
               label: t('type'),
@@ -401,17 +495,22 @@ export default function AlertsPage() {
               ),
             },
             {
-              key: 'condition',
-              label: t('condition'),
-              kind: 'code',
-              render: (alert) => (
-                <>
-                  {alert.condition ?? '—'}
-                  {(alert.resolvedAt || alert.status === 'resolved') && (
-                    <p className={styles.notice}>{t('resolvedCondition')}</p>
-                  )}
-                </>
-              ),
+              key: 'assigneeId',
+              label: t('assignee'),
+              kind: 'name',
+              render: (alert) =>
+                alert.assigneeId
+                  ? (userNames.get(alert.assigneeId) ?? t('unavailable'))
+                  : '—',
+            },
+            {
+              key: 'dueDate',
+              label: t('due'),
+              width: 120,
+              kind: 'date',
+              render: (alert) =>
+                alert.dueDate ? display.formatDate(alert.dueDate) : '—',
+              sortable: true,
             },
             {
               key: 'project',
@@ -481,14 +580,16 @@ export default function AlertsPage() {
                   : '—',
             },
             {
-              key: 'status',
-              label: t('status'),
-              kind: 'status',
+              key: 'condition',
+              label: t('condition'),
+              kind: 'code',
               render: (alert) => (
-                <StatusBadge
-                  status={alert.status}
-                  label={t(`states.${alert.status}`)}
-                />
+                <>
+                  {alert.condition ?? '—'}
+                  {(alert.resolvedAt || alert.status === 'resolved') && (
+                    <p className={styles.notice}>{t('resolvedCondition')}</p>
+                  )}
+                </>
               ),
             },
             {
@@ -528,15 +629,9 @@ export default function AlertsPage() {
                 <div className={styles.actions}>
                   <Button
                     size="compact"
-                    disabled={session.data?.user?.roles.includes('guest')}
+                    disabled={!editable}
                     disabledReason={t('common:disabledReasons.permission')}
-                    onClick={() => {
-                      transition.reset()
-                      setSelected(alert)
-                      setStatus(
-                        alert.status === 'open' ? 'acknowledged' : alert.status,
-                      )
-                    }}
+                    onClick={() => setSelected({ rows: [alert], batch: false })}
                   >
                     {t('change')}
                   </Button>
@@ -580,54 +675,20 @@ export default function AlertsPage() {
           {t('next')}
         </Button>
       </Toolbar>
-      <Dialog
-        open={!!selected}
-        title={t('change')}
-        onClose={() => {
-          if (!transition.isPending) setSelected(null)
-        }}
-        footer={
-          <>
-            <Button
-              disabled={transition.isPending}
-              disabledReason={t('common:disabledReasons.pending')}
-              onClick={() => setSelected(null)}
-            >
-              {t('cancel')}
-            </Button>
-            <Button
-              variant="primary"
-              pending={transition.isPending}
-              onClick={() => transition.mutate()}
-            >
-              {t('save')}
-            </Button>
-          </>
-        }
-      >
-        <p>{selected?.names[locale] || selected?.message}</p>
-        <SelectField
-          label={t('status')}
-          value={status}
-          onChange={(value) => setStatus(value as Alert['status'])}
-          options={statuses.map((value) => ({
-            value,
-            label: t(`states.${value}`),
-          }))}
+      {selected && (
+        <AlertResponseDialog
+          alerts={selected.rows}
+          batch={selected.batch}
+          users={userNames}
+          people={people}
+          onClose={() => setSelected(null)}
+          onSaved={async () => {
+            setSelection({ scope: '', rows: [] })
+            await refresh()
+            setSelected(null)
+          }}
         />
-        {transition.error && (
-          <ErrorState
-            description={errorMessage(transition.error, t)}
-            onRetry={() => reloadSelected.mutate()}
-          />
-        )}
-        {reloadSelected.error && (
-          <ErrorState
-            description={errorMessage(reloadSelected.error, t)}
-            onRetry={() => reloadSelected.mutate()}
-          />
-        )}
-      </Dialog>
+      )}
     </>
   )
 }

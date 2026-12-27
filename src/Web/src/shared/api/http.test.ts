@@ -183,6 +183,15 @@ describe('HTTP API boundary', () => {
         'POST',
       ],
       [
+        () =>
+          api.updateAlertResponses({
+            targets: [{ id: 'alert', version: 1 }],
+            changes: { note: 'Checked' },
+          }),
+        '/alerts/responses',
+        'POST',
+      ],
+      [
         () => api.transitionAlert('alert', 1, 'resolved'),
         '/alerts/alert/transitions',
         'POST',

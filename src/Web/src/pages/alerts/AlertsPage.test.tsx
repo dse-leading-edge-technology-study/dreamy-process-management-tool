@@ -281,6 +281,10 @@ describe('alerts controls', () => {
         </ApiProvider>
       </QueryClientProvider>,
     )
+    await screen.findAllByText('日程の確認')
+    expect(screen.queryByText('条件解消済み')).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: /対応状態/ }))
+    await userEvent.click(screen.getByRole('option', { name: 'すべて' }))
     expect(await screen.findByText('条件解消済み')).toBeVisible()
     expect(screen.getAllByText('送信失敗').length).toBeGreaterThan(0)
     const buttons = screen.getAllByRole('button', { name: '通知を再送' })
