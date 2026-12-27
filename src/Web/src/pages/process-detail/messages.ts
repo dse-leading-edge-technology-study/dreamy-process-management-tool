@@ -126,6 +126,7 @@ export const processDetail = {
     orderNumber: '受注番号',
     productionNumber: '生産番号',
     duplicated: '複製しました',
+    allocationOutsidePeriod: '{{name}} の資源割当が工程の期間外にあります。',
     warning: '警告',
     schedule: '変更プレビュー・申請',
     reason: '変更理由',
@@ -301,6 +302,8 @@ export const processDetail = {
     orderNumber: 'Order number',
     productionNumber: 'Production number',
     duplicated: 'Duplicated',
+    allocationOutsidePeriod:
+      'An allocation for {{name}} falls outside the process period.',
     warning: 'Warning',
     schedule: 'Change preview & request',
     reason: 'Reason for change',

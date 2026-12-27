@@ -822,6 +822,8 @@ export interface SchedulePreviewInput {
   cascade?: boolean
   includeChildren?: boolean
   skipHolidays?: boolean
+  /** Signed working-day displacement for relative moves only. */
+  workingDays?: number
   dependencies?: {
     processId: string
     predecessorId: string
