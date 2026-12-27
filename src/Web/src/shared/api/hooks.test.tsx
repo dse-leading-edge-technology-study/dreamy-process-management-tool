@@ -445,6 +445,7 @@ describe('shared query contracts', () => {
         input: {
           ...input,
           name: 'Created through hook',
+          code: 'HOOK-NEW',
           parentId: null,
           wbsId: null,
         },
