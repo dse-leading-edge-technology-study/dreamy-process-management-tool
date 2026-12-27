@@ -35,6 +35,7 @@ import {
   SelectField,
   StatusBadge,
 } from '../../shared/ui'
+import { PlanInspectionButton } from '../../features/plan-inspection/PlanInspection'
 import { namespace } from './messages'
 import styles from './summary.module.css'
 
@@ -404,6 +405,7 @@ export default function SummaryPage() {
         subtitle={`${project.names[locale] || project.names.ja} · ${project.code}`}
         actions={
           <>
+            <PlanInspectionButton projectId={project.id} />
             <Button
               onClick={() => {
                 savePreferences.reset()

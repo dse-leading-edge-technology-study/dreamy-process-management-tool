@@ -1,0 +1,14 @@
+.inspection {
+  flex: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  overflow-wrap: anywhere;
+}
+.inspection p {
+  margin: 0;
+}
+
+.inspection > div:has(> table) {
+  max-height: clamp(10rem, calc(100dvh - 23rem), 55dvh);
+}

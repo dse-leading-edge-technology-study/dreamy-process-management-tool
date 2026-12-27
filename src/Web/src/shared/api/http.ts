@@ -203,6 +203,13 @@ export function createHttpApi(options: HttpOptions = {}): WorkspaceApi {
         undefined,
         version,
       ),
+    inspectPlan: (projectId, sourceVersionId, signal) =>
+      request(
+        `/projects/${id(projectId)}/plan-inspections${sourceVersionId ? '?sourceVersionId=' + id(sourceVersionId) : ''}`,
+        'GET',
+        undefined,
+        signal,
+      ),
     finalizeVersion: (input) =>
       request(
         `/projects/${id(input.projectId)}/versions/${id(input.sourceVersionId)}/finalizations`,

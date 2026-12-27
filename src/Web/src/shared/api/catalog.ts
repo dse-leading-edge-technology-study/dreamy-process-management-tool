@@ -1,6 +1,7 @@
 import { defaultProcessTypeColor, processIconNames } from './processIcons'
 import { approvalTargets } from './approvalPolicy'
 import { defaultHierarchy, machine } from './resourceLevels'
+import { inspectionRules } from './planInspection'
 import type {
   AttributeValue,
   FieldDefinition,
@@ -693,6 +694,26 @@ export function masterDefinitions(
       ),
     ],
     'version-policy': [
+      ...inspectionRules.map(([id, ja, en, initial]) => ({
+        ...field(
+          id,
+          '計画の検査・' + ja,
+          'Plan check — ' + en,
+          'select',
+          initial,
+        ),
+        options: [
+          { code: 'error', names: { ja: 'エラー', en: 'Error' } },
+          { code: 'warning', names: { ja: '注意', en: 'Warning' } },
+          { code: 'off', names: { ja: '検査しない', en: 'Off' } },
+        ],
+      })),
+      bool(
+        'allowFinalizeWithErrors',
+        'エラーがあっても確認後に版の確定を許可',
+        'Allow finalization after confirming errors',
+        true,
+      ),
       field(
         'allowDraftSharing',
         'ドラフト共有許可',
