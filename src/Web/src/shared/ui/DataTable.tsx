@@ -2,6 +2,8 @@ import {
   type MouseEvent,
   useEffect,
   useId,
+  useImperativeHandle,
+  type Ref,
   useLayoutEffect,
   useRef,
   useState,
@@ -42,7 +44,14 @@ export interface Column<T> {
   // pinned when space permits; later pinned columns must follow it without gaps.
   pinned?: boolean
 }
+export interface TableView<T> {
+  columns: readonly Column<T>[]
+  rows: readonly T[]
+  order: (items: readonly T[]) => readonly T[]
+}
 export interface DataTableProps<T> {
+  /** Expose the current order and columns to the owner without reading the DOM. */
+  viewRef?: Ref<TableView<T>>
   columns: readonly Column<T>[]
   rows: readonly T[]
   rowKey: (item: T) => RowId
@@ -155,6 +164,7 @@ function tooltipPlacement(target: HTMLElement): CSSProperties {
 }
 
 export function DataTable<T>({
+  viewRef,
   columns,
   rows,
   rowKey,
@@ -476,9 +486,9 @@ export function DataTable<T>({
     direction: 'ascending' | 'descending'
   } | null>(null)
   const column = columns.find((item) => item.key === sort?.key)
-  const sorted =
+  const orderRows = (items: readonly T[]) =>
     sort && column
-      ? [...rows].sort((a, b) => {
+      ? [...items].sort((a, b) => {
           const av = column.sortValue
             ? column.sortValue(a)
             : (a as Record<string, unknown>)[column.key]
@@ -493,7 +503,13 @@ export function DataTable<T>({
                 })
           return sort.direction === 'ascending' ? order : -order
         })
-      : rows
+      : items
+  const sorted = orderRows(rows)
+  useImperativeHandle(viewRef, () => ({
+    columns,
+    rows: sorted,
+    order: orderRows,
+  }))
   const selected = new Set(selectedIds)
   const allSelected =
     rows.length > 0 && rows.every((item) => selected.has(rowKey(item)))

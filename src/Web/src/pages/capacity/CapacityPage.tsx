@@ -1,3 +1,6 @@
+import { ReportButton } from '../../features/documents/ReportButton'
+import { tableReport } from '../../features/documents/viewReport'
+import type { TableView } from '../../shared/ui'
 import { ProcessIcon } from '../../features/processes/ProcessIcon'
 import {
   useCallback,
@@ -19,6 +22,7 @@ import {
   useSession,
   invalidateFresh,
   type Resource,
+  type Process,
 } from '../../shared/api'
 import { useTranslation } from '../../shared/i18n'
 import { useDisplayPreferences } from '../../shared/hooks'
@@ -54,6 +58,7 @@ import {
   resourceScope,
   rollupResourceCapacity,
 } from '../../features/capacity/capacity'
+import { capacityReport } from '../../features/capacity/capacityReport'
 import { CapacityChart } from './CapacityChart'
 import styles from './capacity.module.css'
 
@@ -95,6 +100,7 @@ const statusMarks: Partial<Record<(typeof capacityStates)[number], string>> = {
 export default function CapacityPage() {
   const api = useApi()
   const queryClient = useQueryClient()
+  const contributionView = useRef<TableView<Process>>(null)
   const navigate = useNavigate()
   const { t, i18n } = useTranslation('capacity')
   const [scale, setScale] = useState<'day' | 'week' | 'month'>('day')
@@ -515,6 +521,40 @@ export default function CapacityPage() {
             >
               <RefreshCw size={16} aria-hidden="true" />
             </IconButton>
+            <ReportButton
+              compact
+              name="capacity"
+              scope={JSON.stringify([
+                projectId,
+                resourceId,
+                scale,
+                period,
+                expanded,
+                query.dataUpdatedAt,
+                resources.dataUpdatedAt,
+              ])}
+              empty={!canLoad || !query.isSuccess || !timelineRows.length}
+              unavailable={
+                projects.isError ||
+                resources.isError ||
+                query.isError ||
+                !!display.error
+              }
+              busy={query.isFetching || refreshing}
+              read={() =>
+                capacityReport({
+                  timelineRows,
+                  cellsByResource,
+                  period,
+                  scale,
+                  projectIds: selectedProjectIds,
+                  calculatedAt: query.data?.calculatedAt,
+                  periodLabel,
+                  statusOf,
+                  t,
+                })
+              }
+            />
             {canManageResources && (
               <Button onClick={() => navigate('/resources')}>
                 {t('settings')}
@@ -818,6 +858,37 @@ export default function CapacityPage() {
             {t(canManageResources ? 'capacityUnsetAdmin' : 'capacityUnset')}
           </p>
         )}
+        {!!selected?.processIds.length && processes.isSuccess && (
+          <ReportButton
+            name="capacity-processes"
+            scope={JSON.stringify([
+              selected.resourceId,
+              selected.date,
+              selected.unit,
+              processes.dataUpdatedAt,
+            ])}
+            empty={!processes.data?.length}
+            busy={processes.isFetching}
+            read={() => ({
+              ...tableReport(
+                contributionView.current,
+                (process) => process.projectId,
+                {
+                  status: (process) => t(`processStatuses.${process.status}`),
+                  projectId: (process) => {
+                    const project = projects.data?.find(
+                      (item) => item.id === process.projectId,
+                    )
+                    return project
+                      ? localeName(project)
+                      : t('unavailableProject')
+                  },
+                },
+              ),
+              calculatedAt: query.data?.calculatedAt,
+            })}
+          />
+        )}
         {selected?.processIds.length ? (
           processes.isError ? (
             <ErrorState onRetry={() => void processes.refetch()} />
@@ -825,6 +896,7 @@ export default function CapacityPage() {
             <p role="status">{t('loading')}</p>
           ) : (
             <DataTable
+              viewRef={contributionView}
               tableId="capacity"
               rows={(processes.data ?? []).filter((process) =>
                 selected.processIds.includes(process.id),

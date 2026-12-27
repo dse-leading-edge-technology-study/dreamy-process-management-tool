@@ -200,6 +200,7 @@ async function workbookFile(
   fields: readonly string[],
   rows: readonly Record<string, FileValue>[],
   options: ExportOptions,
+  headers?: readonly string[],
 ): Promise<ExportFile> {
   const { default: ExcelJS } = await import('exceljs')
   const workbook = new ExcelJS.Workbook()
@@ -217,7 +218,16 @@ async function workbookFile(
     views: [{ state: 'frozen', ySplit: 2 }],
   })
   sheet.addRow([...fields])
-  sheet.addRow(fields.map((field) => label(field, options.locale)))
+  sheet.addRow(
+    headers
+      ? [...headers]
+      : fields.map((field) => label(field, options.locale)),
+  )
+  if (headers) {
+    // Keep stable field IDs for file consumers without showing machine keys in a display report.
+    sheet.getRow(1).hidden = true
+    metadata.state = 'hidden'
+  }
   rows.forEach((values) => {
     const row = sheet.addRow(fields.map((field) => values[field] ?? null))
     fields.forEach((field, index) => {
@@ -237,6 +247,32 @@ async function workbookFile(
     options.fileName ?? `${sheetName}.xlsx`,
   )
 }
+// A display report contains localized values and is never an update template.
+export function exportDisplayTable(
+  name: string,
+  columns: readonly { key: string; label: string }[],
+  rows: readonly Record<string, FileValue>[],
+  options: ExportOptions,
+) {
+  if (options.format === 'pdf')
+    return pdfFile(
+      name,
+      rows.map((row) =>
+        columns
+          .map(({ key, label }) => `${label}: ${row[key] ?? '—'}`)
+          .join(' | '),
+      ),
+      options,
+    )
+  return workbookFile(
+    name,
+    columns.map(({ key }) => key),
+    rows,
+    options,
+    columns.map(({ label }) => label),
+  )
+}
+
 let fontBytes: Promise<ArrayBuffer> | undefined
 async function pdfFile(
   title: string,

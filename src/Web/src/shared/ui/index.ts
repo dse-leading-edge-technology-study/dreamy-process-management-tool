@@ -24,7 +24,13 @@ export {
   minColumnWidth,
 } from './columnWidthsContext'
 export type { ColumnWidths, ColumnWidthStore } from './columnWidthsContext'
-export type { DataTableProps, Column, ColumnKind, RowId } from './DataTable'
+export type {
+  DataTableProps,
+  TableView,
+  Column,
+  ColumnKind,
+  RowId,
+} from './DataTable'
 export {
   Toolbar,
   PageHeader,

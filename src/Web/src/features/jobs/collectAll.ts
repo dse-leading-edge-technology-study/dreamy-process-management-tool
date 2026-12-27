@@ -13,6 +13,7 @@ export async function collectAll<K extends ResourceName>(
   signal?: AbortSignal,
 ): Promise<Collection<ResourceMap[K]>> {
   const items: ResourceMap[K][] = []
+  const seen = new Set<string>()
   let cursor: string | null = null
   let calculatedAt = ''
   let total: number
@@ -31,6 +32,8 @@ export async function collectAll<K extends ResourceName>(
     total = page.total
     items.push(...page.items)
     cursor = page.nextCursor
+    if (cursor && seen.has(cursor)) throw new Error('Repeated page cursor')
+    if (cursor) seen.add(cursor)
   } while (cursor)
   return { items, total, nextCursor: null, calculatedAt }
 }
