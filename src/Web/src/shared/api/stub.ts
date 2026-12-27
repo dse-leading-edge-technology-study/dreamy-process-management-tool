@@ -60,10 +60,10 @@ import {
   publishedProcessTypes,
   validIconSettings,
 } from './processIcons'
-import { keepsAllocationDates, movedAllocations } from './allocationDates'
 import { scheduleCalendar } from './schedule'
 import { wbsNumberChanges } from './wbsNumbering'
 import { isResourceKind, machine } from './resourceLevels'
+import * as allocationDates from './allocationDates'
 import { readHierarchy, saveHierarchy } from './resourceSettings'
 import { syntheticUser } from './seed'
 import { defaultTerminology, terminologyLimit } from '../i18n/terminology'
@@ -2836,7 +2836,7 @@ class PersistentWorkspaceApi implements StubApi {
         exclusions: Change['exclusions'] = []
       const candidates = new Map<string, Process>()
       const masters = await this.db.all('masters')
-      const keepDates = keepsAllocationDates(masters)
+      const keepDates = allocationDates.keepsAllocationDates(masters)
       const calendars = new Map(
         masters
           .filter(
@@ -3105,7 +3105,11 @@ class PersistentWorkspaceApi implements StubApi {
           (before.startDate !== after.startDate ||
             before.endDate !== after.endDate)
         )
-          after.resourceAllocations = movedAllocations(before, after, keepDates)
+          after.resourceAllocations = allocationDates.movedAllocations(
+            before,
+            after,
+            keepDates,
+          )
         if (JSON.stringify(before) !== JSON.stringify(after))
           diffs.push({ resource: 'processes', entityId: id, before, after })
       }
@@ -5071,7 +5075,7 @@ class PersistentWorkspaceApi implements StubApi {
         })),
       },
       allocations: {
-        keepDates: keepsAllocationDates(masters),
+        keepDates: allocationDates.keepsAllocationDates(masters),
         canEdit,
         roles: allocationRoles,
         fields: [
@@ -5327,7 +5331,9 @@ class PersistentWorkspaceApi implements StubApi {
       )
       if (input.baseDate && !dateValid(input.baseDate))
         throw problem(422, 'invalid-date')
-      const keepDates = keepsAllocationDates(await this.db.all('masters'))
+      const keepDates = allocationDates.keepsAllocationDates(
+        await this.db.all('masters'),
+      )
       const displacement = input.baseDate
         ? daysBetween(original.startDate, input.baseDate)
         : 0
@@ -5409,7 +5415,7 @@ class PersistentWorkspaceApi implements StubApi {
           generationKey: null,
         }
         copy.resourceAllocations = (
-          movedAllocations(row, copy, keepDates) ?? []
+          allocationDates.movedAllocations(row, copy, keepDates) ?? []
         )
           .filter((allocation) =>
             copy.resourceIds.includes(allocation.resourceId),
