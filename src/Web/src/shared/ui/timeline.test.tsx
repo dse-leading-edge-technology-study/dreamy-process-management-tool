@@ -956,6 +956,27 @@ describe('Timeline', () => {
     )
     expect(screen.getByTitle('2026-11-08')).not.toHaveStyle({ fontSize: '0px' })
   })
+  it('recomputes compressed dates when the calendar opens Saturday and closes Friday', () => {
+    const props = {
+      start: '2026-11-06',
+      end: '2026-11-08',
+      rows: [],
+      dateFormat: 'yyyy-MM-dd' as const,
+      compressHolidays: true,
+    }
+    const { rerender } = render(<Timeline {...props} />)
+    expect(screen.getByTitle('2026-11-07')).toHaveStyle({ width: '6px' })
+    rerender(
+      <Timeline {...props} isWorkingDay={(date) => date === '2026-11-07'} />,
+    )
+    expect(screen.getByTitle('2026-11-06')).toHaveStyle({ width: '6px' })
+    expect(screen.getByTitle('2026-11-07')).toHaveStyle({ width: '36px' })
+    expect(screen.getByTitle('2026-11-07')).toHaveAttribute(
+      'data-holiday',
+      'false',
+    )
+    expect(screen.getByTitle('2026-11-08')).toHaveStyle({ width: '6px' })
+  })
   it('clamps keyboard endpoint proposals and handles empty ranges', () => {
     const onResize = vi.fn(),
       onMove = vi.fn()

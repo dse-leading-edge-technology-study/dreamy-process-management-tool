@@ -50,7 +50,7 @@ export function useMasterReferences(kind: MasterKind) {
   const resources = useQuery({
     queryKey: ['workspace', 'admin-references', 'resources'],
     queryFn: ({ signal }) => collect('resources', undefined, signal),
-    enabled: kind === 'resource',
+    enabled: kind === 'resource' || kind === 'calendar',
   })
   const projects = useQuery({
     queryKey: ['workspace', 'admin-references', 'projects'],

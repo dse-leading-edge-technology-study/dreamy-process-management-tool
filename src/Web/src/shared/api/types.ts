@@ -611,6 +611,14 @@ export interface MasterResourceRelation {
   targetResourceId: string
   userId: string | null
 }
+export interface CalendarDetails {
+  importHolidays: boolean
+  holidayNames: Record<DateOnly, LocalizedName>
+  workingDates: DateOnly[]
+  /** Additional hours on explicit working dates, for resources measured in hours. */
+  overtime: Record<DateOnly, number>
+  leave: { date: DateOnly; resourceId: string; name: string }[]
+}
 export type MasterKind =
   | 'calendar'
   | 'attribute'
@@ -642,6 +650,7 @@ export interface Master extends NamedEntity {
   values: Record<string, AttributeValue>
   holidays: DateOnly[]
   workingWeekdays: number[]
+  calendarDetails?: CalendarDetails
   unit: string | null
   schema?: FieldDefinition[]
   definitions?: FieldDefinition[]
@@ -658,6 +667,7 @@ export interface Master extends NamedEntity {
       | 'definitions'
       | 'holidays'
       | 'workingWeekdays'
+      | 'calendarDetails'
       | 'inputDefinitions'
       | 'code'
       | 'unit'

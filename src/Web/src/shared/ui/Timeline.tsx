@@ -100,6 +100,7 @@ export interface TimelineProps {
   onMove?: (id: string, start: DateOnly, end: DateOnly) => void
   onResize?: (id: string, start: DateOnly, end: DateOnly) => void
   holidays?: readonly DateOnly[]
+  isWorkingDay?: (date: DateOnly) => boolean
   compressHolidays?: boolean
   rowHeight?: number
   density?: 'compact' | 'standard'
@@ -188,6 +189,7 @@ export function Timeline({
   onMove,
   onResize,
   holidays = [],
+  isWorkingDay,
   compressHolidays = false,
   rowHeight: requestedRowHeight = 40,
   density = 'standard',
@@ -441,13 +443,14 @@ export function Timeline({
   const headerHeight = timelineHeaderHeight(scale, axisTierHeight)
   const dayWidth = scale === 'day' ? 36 : scale === 'week' ? 18 : 8
   const holidaySet = new Set(holidays)
-  const holidayKey = holidays.join(',')
   const days = Array.from({ length: Math.max(0, length) }, (_, index) => {
     const date = addDays(start, index)
-    const weekday = toUTCDate(date).getUTCDay()
+    const working = isWorkingDay
+      ? isWorkingDay(date)
+      : ![0, 6].includes(toUTCDate(date).getUTCDay())
     return {
       date,
-      holiday: holidaySet.has(date) || weekday === 0 || weekday === 6,
+      holiday: holidaySet.has(date) || !working,
     }
   })
   const dates = days.map((day) => day.date)
@@ -462,6 +465,7 @@ export function Timeline({
   const baseWidths: number[] = days.map((day) =>
     day.holiday && compressHolidays ? 6 : dayWidth,
   )
+  const widthKey = compressHolidays ? baseWidths.join(',') : ''
   const widths = [...baseWidths]
   if (scale === 'month') {
     for (const month of months) {
@@ -526,7 +530,7 @@ export function Timeline({
     paneWidth,
     start,
     end,
-    holidayKey,
+    widthKey,
   ])
   useEffect(() => {
     if (rows.length) onVisibleRangeChange?.(visibleStart, visibleEnd)

@@ -9,6 +9,25 @@ const named = z.object({
   description: z.string(),
 })
 const ids = z.array(z.string())
+const calendar = z.object({
+  holidays: z.array(z.iso.date()),
+  workingWeekdays: z.array(z.number().int().min(0).max(6)),
+  calendarDetails: z
+    .object({
+      importHolidays: z.boolean(),
+      holidayNames: z.record(z.iso.date(), named.shape.names),
+      workingDates: z.array(z.iso.date()),
+      overtime: z.record(z.iso.date(), z.number().positive().max(24)),
+      leave: z.array(
+        z.object({
+          resourceId: z.string().min(1),
+          date: z.iso.date(),
+          name: z.string(),
+        }),
+      ),
+    })
+    .optional(),
+})
 const schemas = {
   projects: named.extend({
     code: z.string(),
@@ -72,8 +91,8 @@ const schemas = {
   }),
   masters: named.extend({
     values: z.record(z.string(), scalar),
-    holidays: ids,
-    workingWeekdays: z.array(z.number().int().min(0).max(6)),
+    ...calendar.shape,
+    draft: calendar.partial().optional(),
   }),
   integrations: named.extend({
     mapping: z.record(z.string(), z.string()),

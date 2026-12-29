@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto'
 import { afterEach, expect, it } from 'vitest'
 import { WorkspaceDatabase } from './database'
 import { createStubApi } from './stub'
-import { scheduleCalendar } from './schedule'
+import { scheduleCalendar, workingDayPredicate } from './schedule'
 import type { Process, Change } from './types'
 
 let api: ReturnType<typeof createStubApi>
@@ -85,6 +85,35 @@ it('counts working days in both directions and respects holidays', () => {
   expect(() =>
     scheduleCalendar({ workingWeekdays: [], holidays: [] }),
   ).toThrow()
+})
+
+it('counts explicit workdays when moving and preserving duration across a holiday', () => {
+  const overrides = {
+    workingWeekdays: [1, 2, 3, 4, 5],
+    holidays: ['2027-01-25'],
+    calendarDetails: {
+      workingDates: ['2027-01-23'],
+      importHolidays: true,
+      holidayNames: {},
+      overtime: {},
+      leave: [],
+    },
+  }
+  const calendar = scheduleCalendar(overrides)
+  expect(calendar.move('2027-01-22', 1)).toBe('2027-01-23')
+  expect(calendar.move('2027-01-26', -1)).toBe('2027-01-23')
+  expect(calendar.relocate(period, '2027-01-23')).toEqual({
+    startDate: '2027-01-23',
+    endDate: '2027-01-29',
+  })
+
+  const exceptionsOnly = { ...overrides, workingWeekdays: [] }
+  const working = workingDayPredicate(exceptionsOnly)
+  expect(working('2027-01-22')).toBe(false)
+  expect(working('2027-01-23')).toBe(true)
+  expect(() => scheduleCalendar(exceptionsOnly)).toThrow()
+  expect(workingDayPredicate(undefined)('2027-01-22')).toBe(true)
+  expect(workingDayPredicate(undefined)('2027-01-23')).toBe(false)
 })
 
 it('recalculates successors of aggregated parents and retains other parent edits', async () => {

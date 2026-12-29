@@ -129,6 +129,8 @@ export function useApprovalValue(
   })
   function value(row: ApprovalRow, key: string, entry: unknown): string {
     if (entry == null || entry === '') return t('unset')
+    if (row.field === 'calendarDetails.importHolidays')
+      return t(entry ? 'admin:days.include' : 'admin:days.skip')
     if (typeof entry === 'boolean') return t(entry ? 'yes' : 'no')
     if (Array.isArray(entry))
       return (

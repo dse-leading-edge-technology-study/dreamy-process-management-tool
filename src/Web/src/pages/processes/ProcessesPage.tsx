@@ -34,11 +34,13 @@ import {
   useApi,
   useProcessIcons,
   useCollection,
+  useCollectionPages,
   useEntity,
   usePreferences,
   usePreferenceSaveQueue,
   useSession,
 } from '../../shared/api'
+import { workingDayPredicate } from '../../shared/api/schedule'
 import type {
   Process,
   Change,
@@ -508,7 +510,9 @@ export default function ProcessesPage() {
     'alerts',
     cross ? { projectIds } : { projectId: primaryProject },
   )
-  const masters = useCollection('masters')
+  const calendars = useCollectionPages('masters', {
+    conditions: [{ field: 'kind', operator: 'eq', value: 'calendar' }],
+  })
   const detail = useProcessDetail(primaryProject, detailId)
   useEffect(() => {
     if (directDetail && !detailAction)
@@ -1143,13 +1147,13 @@ export default function ProcessesPage() {
         !!row.actualEndDate,
     }
   })
-  const calendars =
-    masters.data?.items.filter((master) => master.kind === 'calendar') ?? []
-  const holidays =
-    calendars.find((calendar) => calendar.id === project.data?.calendarId)
-      ?.holidays ??
-    calendars[0]?.holidays ??
-    []
+  const publishedCalendars = calendars.data?.filter(
+    (calendar) => calendar.status === 'published',
+  )
+  const displayCalendar =
+    publishedCalendars?.find(
+      (calendar) => calendar.id === project.data?.calendarId,
+    ) ?? publishedCalendars?.[0]
   const permittedProjects =
     projects.data?.items.filter((project) => projectIds.includes(project.id)) ??
     []
@@ -1973,7 +1977,7 @@ export default function ProcessesPage() {
                   start={state.startDate}
                   end={state.endDate}
                   scale={scale}
-                  holidays={holidays}
+                  isWorkingDay={workingDayPredicate(displayCalendar)}
                   compressHolidays={compress}
                   selectedIds={state.selectedIds}
                   onSelectionChange={(ids) => dispatch({ type: 'select', ids })}

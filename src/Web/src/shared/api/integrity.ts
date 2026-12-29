@@ -274,6 +274,50 @@ export function validateProcessCollections(
   }
 }
 
+function validateCalendar(
+  master: Master,
+  masters: Master[],
+  resources: Resource[],
+) {
+  const details = master.calendarDetails
+  const holidays = new Set(master.holidays)
+  const working = new Set(details?.workingDates)
+  if (
+    holidays.size !== master.holidays.length ||
+    (details &&
+      (master.kind !== 'calendar' ||
+        working.size !== details.workingDates.length ||
+        details.workingDates.some((date) => holidays.has(date)) ||
+        Object.keys(details.holidayNames).some((date) => !holidays.has(date)) ||
+        Object.keys(details.overtime).some((date) => !working.has(date))))
+  )
+    throw problem(422, 'validation-failed', {
+      calendarDetails: ['invalid-value'],
+    })
+  if (!details?.leave.length) return
+
+  const people = new Set(
+    resources
+      .filter((row) => row.kind === 'user' && row.calendarId === master.id)
+      .map((row) => row.id),
+  )
+  // An existing person may have moved to another calendar or out of scope.
+  // Preserve old leave, but only allow new entries for eligible people.
+  const prior = masters.find((row) => row.id === master.id)
+  const retained = new Map(
+    (prior?.draft?.calendarDetails ?? prior?.calendarDetails)?.leave.map(
+      ({ resourceId, date, name }) => [date + ':' + resourceId, name],
+    ),
+  )
+  const seen = new Set<string>()
+  for (const { date, resourceId, name } of details.leave) {
+    const key = date + ':' + resourceId
+    unique(key, seen, 'validation-failed')
+    if (!people.has(resourceId) && retained.get(key) !== name)
+      throw problem(422, 'calendar-resource')
+  }
+}
+
 export function validateMasterCollections(
   master: Master,
   masters: Master[],
@@ -281,6 +325,8 @@ export function validateMasterCollections(
   userIds: string[],
   projectIds: string[],
 ) {
+  if (master.kind === 'calendar' || master.calendarDetails)
+    validateCalendar(master, masters, resources)
   if (
     master.kind === 'attribute' &&
     (master.definitions ?? master.schema ?? []).some(collidesWithStandardField)

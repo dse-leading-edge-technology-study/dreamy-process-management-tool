@@ -1,0 +1,124 @@
+.calendar > header {
+  align-items: center;
+  flex-wrap: wrap;
+  margin-bottom: var(--space-1);
+}
+.navigation {
+  justify-content: center;
+}
+.navigation strong {
+  min-width: 9em;
+  text-align: center;
+  font-size: var(--font-lg);
+}
+.month {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: var(--space-1);
+  font-variant-numeric: tabular-nums;
+}
+.weekday {
+  text-align: center;
+  color: var(--color-text-muted);
+  font-size: var(--font-sm);
+}
+.day {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  min-width: 0;
+  padding: var(--space-1);
+  background: var(--color-surface);
+  color: var(--color-text);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+}
+.day > span,
+.day small {
+  font-size: var(--font-sm);
+  overflow-wrap: anywhere;
+  line-height: 1.3;
+}
+.day > span {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.day[data-off='true'] {
+  background: var(--color-row-alt);
+  color: var(--color-text-muted);
+}
+.day[data-special='true'] {
+  color: var(--color-success-text);
+  background: var(--color-success-bg);
+}
+.day[aria-current='date'] b {
+  color: var(--color-primary);
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+.day:hover,
+.day:focus-visible {
+  border-color: var(--color-primary);
+  background: var(--color-selected);
+  color: var(--color-text);
+}
+.day:focus-visible {
+  outline-offset: 0;
+}
+.day small {
+  background: var(--color-warning-bg);
+  color: var(--color-warning-text);
+  font-weight: bold;
+  border-radius: var(--radius-sm);
+}
+.policy {
+  display: flex;
+  align-items: end;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  margin-top: var(--space-3);
+}
+.policy > div {
+  flex: 1 1 12rem;
+}
+.calendar .weekdays {
+  min-width: 0;
+  padding-block: var(--space-1);
+}
+.weekdays > div {
+  padding: 0;
+}
+.fields {
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: var(--space-3);
+}
+.note {
+  color: var(--color-text-muted);
+  font-size: var(--font-sm);
+}
+.summary {
+  display: grid;
+  gap: var(--space-1);
+  overflow-wrap: anywhere;
+}
+.preview {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.preview li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--control-compact);
+  border-top: 1px solid var(--color-border);
+  font-variant-numeric: tabular-nums;
+}
