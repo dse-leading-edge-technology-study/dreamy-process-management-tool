@@ -172,9 +172,8 @@ export function CalendarSettings({
                 const offset = offsets[event.key]
                 if (!offset) return
                 event.preventDefault()
-                monthGrid.current
-                  ?.querySelectorAll('button')
-                  [index + offset]?.focus()
+                const buttons = monthGrid.current?.querySelectorAll('button')
+                buttons?.[index + offset]?.focus()
               }}
               onClick={() => setEditing({ date, label: status })}
             >
