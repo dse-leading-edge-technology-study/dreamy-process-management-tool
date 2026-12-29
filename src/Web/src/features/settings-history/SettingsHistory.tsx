@@ -12,6 +12,7 @@ import {
   type SettingTarget,
   type SettingField,
 } from '../../shared/api/settingsHistory'
+import { calendarFieldLabel } from '../admin/calendarFieldLabel'
 import { useDisplayPreferences } from '../../shared/hooks'
 import { useTranslation } from '../../shared/i18n'
 import { toDateOnly } from '../../shared/lib/dateOnly'
@@ -114,6 +115,8 @@ function HistoryDialog({
   const fieldName = (change: SettingField) => {
     if (change.label) return localized(change.label)
     const [group, index, ...rest] = change.field.split('.')
+    if (group === 'calendarDetails')
+      return calendarFieldLabel(change.field, t, display.formatDate)
     if (group === 'names')
       return t('approvals:fields.' + change.field, {
         defaultValue: t('approvals:fields.name'),
@@ -135,12 +138,24 @@ function HistoryDialog({
   const format = (field: SettingField, side: 'before' | 'after') => {
     const value = field[side]
     if (value === null || value === '') return t('unset')
+    if (field.field === 'calendarDetails.importHolidays')
+      return t(value ? 'admin:days.include' : 'admin:days.skip')
+    if (field.field.startsWith('workingWeekdays.'))
+      return t('admin:weekdaysNames.' + value)
     if (typeof value === 'boolean') return t(value ? 'yes' : 'no')
     if (typeof value === 'number') return display.formatNumber(value)
     const label = localized(
       side === 'before' ? field.beforeName : field.afterName,
     )
     if (label) return label
+    if (/^calendarDetails\.leave\.\d+\.resourceId$/.test(field.field))
+      return t('admin:days.unavailable')
+    if (
+      field.field.startsWith('holidays.') ||
+      field.field.startsWith('calendarDetails.workingDates.') ||
+      /^calendarDetails\.leave\.\d+\.date$/.test(field.field)
+    )
+      return display.formatDate(value)
     if (
       ['status', 'tree', 'move', 'removal', 'colorMode'].includes(field.field)
     )

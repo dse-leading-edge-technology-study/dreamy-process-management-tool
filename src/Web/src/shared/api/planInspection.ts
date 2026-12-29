@@ -142,7 +142,10 @@ function onlyHolidays(row: Process, calendar: Master) {
     while (day <= row.endDate && holidays.has(day)) day = addDays(day, 7)
     if (day <= row.endDate) return false
   }
-  return true
+  return !calendar.calendarDetails?.workingDates.some(
+    (date) =>
+      row.startDate <= date && date <= row.endDate && !holidays.has(date),
+  )
 }
 
 export function inspectPlan(

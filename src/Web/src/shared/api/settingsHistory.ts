@@ -138,9 +138,20 @@ export async function recordSetting(
     code?: string
     scopes?: string[]
     definitions?: FieldDefinition[]
+    resources?: ReadonlyMap<string, Resource>
   } = {},
 ) {
   const fields = changedSettings(before, after, options.definitions)
+  if (target.kind === 'calendar' && options.resources) {
+    for (const field of fields) {
+      if (!/^calendarDetails\.leave\.\d+\.resourceId$/.test(field.field))
+        continue
+      if (typeof field.before === 'string')
+        field.beforeName = options.resources.get(field.before)?.names
+      if (typeof field.after === 'string')
+        field.afterName = options.resources.get(field.after)?.names
+    }
+  }
   const action = options.action ?? 'edit'
   if (!fields.length && (action === 'edit' || action === 'draft')) return
   const event: RecordedEvent = {
@@ -170,6 +181,7 @@ function masterState(master: Master, draft: boolean) {
     unit: state.unit,
     holidays: state.holidays,
     workingWeekdays: state.workingWeekdays,
+    calendarDetails: state.calendarDetails,
     definitions: state.definitions,
     inputDefinitions: state.inputDefinitions,
     children: state.children,
@@ -205,6 +217,7 @@ export async function recordEntitySetting(
   resource: 'projects' | 'masters' | 'resources',
   current: Project | Master | Resource,
   resourceScope: (master: Master) => string | null | undefined,
+  resources: ReadonlyMap<string, Resource>,
 ) {
   const id = current.id
   const previous = await db.read(resource, id)
@@ -276,6 +289,12 @@ export async function recordEntitySetting(
   const definition = masterDefinitions().find((row) => row.kind === master.kind)
   const state = masterState(master, draft)
   const before = prior && masterState(prior, draft)
+  for (const row of [before, state]) {
+    for (const { resourceId } of row?.calendarDetails?.leave ?? []) {
+      const scope = resources.get(resourceId)?.projectId
+      if (scope) scopes.add(scope)
+    }
+  }
   if (before) {
     before.values = { ...definition?.defaults, ...before.values }
     state.values = { ...definition?.defaults, ...state.values }
@@ -285,6 +304,7 @@ export async function recordEntitySetting(
     names: state.names,
     code: state.code,
     scopes: [...scopes],
+    resources,
     definitions: master.draft?.schema ?? master.schema ?? definition?.fields,
   })
 }

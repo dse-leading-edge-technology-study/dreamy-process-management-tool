@@ -2,6 +2,7 @@ import { deletionImpact, setProjectProcessesDeleted } from './deletionImpact'
 import type {
   AttachmentInput,
   AttributeValue,
+  CalendarDetails,
   CapacityResult,
   Change,
   ChangeDiff,
@@ -75,7 +76,7 @@ import {
   publishedProcessTypes,
   validIconSettings,
 } from './processIcons'
-import { scheduleCalendar } from './schedule'
+import { scheduleCalendar, workingDayPredicate } from './schedule'
 import { wbsNumberChanges } from './wbsNumbering'
 import { isResourceKind, machine } from './resourceLevels'
 import * as allocationDates from './allocationDates'
@@ -258,8 +259,14 @@ class PersistentWorkspaceApi implements StubApi {
     this.ready = this.db.initialize().then(() => {
       // Seed and schema upgrades are not changes made by the signed-in user.
       this.db.recordSettingChange = (resource, entity) =>
-        recordEntitySetting(this.db, this.user(), resource, entity, (master) =>
-          this.resourceMasterProjectId(master.id, new Set(), master),
+        recordEntitySetting(
+          this.db,
+          this.user(),
+          resource,
+          entity,
+          (master) =>
+            this.resourceMasterProjectId(master.id, new Set(), master),
+          this.runtimeResources,
         )
     })
     // Initialization remains rejected for every caller, without an unhandled rejection before the first query.
@@ -388,7 +395,11 @@ class PersistentWorkspaceApi implements StubApi {
         (diff) =>
           (diff.resource !== 'resources' && diff.resource !== 'masters') ||
           [diff.before, diff.after].every(
-            (row) => !row || this.visible(diff.resource, row),
+            (row) =>
+              !row ||
+              (this.visible(diff.resource, row) &&
+                (diff.resource !== 'masters' ||
+                  this.canReadAllLeave(row as Master))),
           ),
       )
     }
@@ -407,7 +418,41 @@ class PersistentWorkspaceApi implements StubApi {
     }
     return !projectId || user.projectIds.includes(String(projectId))
   }
+  private canReadLeave(resourceId: string) {
+    // As with settings history, past leave remains reviewable by members
+    // after a project is archived. New entries require an active resource.
+    const projectId = this.resourceMasterProjectId(resourceId)
+    return (
+      projectId === null ||
+      (projectId !== undefined && this.user().projectIds.includes(projectId))
+    )
+  }
+  private canReadAllLeave(master: Master) {
+    return [master.calendarDetails, master.draft?.calendarDetails].every(
+      (details) =>
+        !details ||
+        details.leave.every(({ resourceId }) => this.canReadLeave(resourceId)),
+    )
+  }
+  private calendarForRead(master: Master): Master {
+    const filter = (details: CalendarDetails) => ({
+      ...details,
+      leave: details.leave.filter(({ resourceId }) =>
+        this.canReadLeave(resourceId),
+      ),
+    })
+    const result = { ...master }
+    if (master.calendarDetails)
+      result.calendarDetails = filter(master.calendarDetails)
+    if (master.draft?.calendarDetails)
+      result.draft = {
+        ...master.draft,
+        calendarDetails: filter(master.draft.calendarDetails),
+      }
+    return result
+  }
   private masterForRead(master: Master): Master {
+    if (master.kind === 'calendar') return this.calendarForRead(master)
     if (master.kind === 'version-policy') {
       const definition = masterDefinitions().find(
         (entry) => entry.kind === 'version-policy',
@@ -2760,6 +2805,7 @@ class PersistentWorkspaceApi implements StubApi {
           'definitions',
           'holidays',
           'workingWeekdays',
+          'calendarDetails',
           'inputDefinitions',
           'code',
           'unit',
@@ -2843,6 +2889,29 @@ class PersistentWorkspaceApi implements StubApi {
       }
       await this.validate(resource, entity)
       if (!this.visible(resource, entity)) throw problem(404, 'not-found')
+      if (resource === 'masters' && 'calendarDetails' in input) {
+        const master = entity as Master
+        const prior = previous as Master
+        const details = master.draft ?? master
+        // A shared calendar may also contain leave for projects the editor
+        // cannot see. A replacement from the filtered form must retain it.
+        const hidden = (
+          prior.draft?.calendarDetails ?? prior.calendarDetails
+        )?.leave.filter(({ resourceId }) => !this.canReadLeave(resourceId))
+        if (hidden?.length) {
+          if (
+            !details.calendarDetails ||
+            details.calendarDetails.leave.some(
+              ({ resourceId }) => !this.canReadLeave(resourceId),
+            )
+          )
+            throw problem(422, 'calendar-resource')
+          details.calendarDetails = {
+            ...details.calendarDetails,
+            leave: [...details.calendarDetails.leave, ...hidden],
+          }
+        }
+      }
       await this.db.put(resource, entity)
       if (resource === 'processes')
         await this.linkProcess(previous as Process, entity as Process)
@@ -2862,6 +2931,8 @@ class PersistentWorkspaceApi implements StubApi {
       }
       if (!['versions', 'activities', 'alerts'].includes(resource))
         await this.record(resource, entity, previous, input.reason)
+      if (resource === 'masters' && (entity as Master).kind === 'calendar')
+        return this.calendarForRead(entity as Master) as ResourceMap[K]
       return resource === 'processes'
         ? (this.presentProcess(id) as Promise<ResourceMap[K]>)
         : resource === 'projects' || resource === 'wbs'
@@ -3139,6 +3210,8 @@ class PersistentWorkspaceApi implements StubApi {
         return this.require(resource, id, true)
       }
       if (resource !== 'projects') await this.record(resource, entity, previous)
+      if (resource === 'masters' && (entity as Master).kind === 'calendar')
+        return this.calendarForRead(entity as Master) as ResourceMap[K]
       return entity
     })
   }
@@ -5450,19 +5523,35 @@ class PersistentWorkspaceApi implements StubApi {
         else assignments.set(id, [process])
       }
     }
+    // Leave affects a person's available hours, not the effort assigned to them.
     const calendars = new Map(
       masters
-        .filter((row) => row.kind === 'calendar')
-        .map((row) => [row.id, row]),
+        .filter(
+          (row) =>
+            row.kind === 'calendar' &&
+            row.status === 'published' &&
+            !row.deletedAt,
+        )
+        .map((row) => {
+          const leave = new Map<string, Set<string>>()
+          for (const { resourceId, date } of row.calendarDetails?.leave ?? []) {
+            const dates = leave.get(resourceId) ?? new Set<string>()
+            dates.add(date)
+            leave.set(resourceId, dates)
+          }
+          return [
+            row.id,
+            {
+              working: workingDayPredicate(row),
+              overtime: row.calendarDetails?.overtime,
+              leave,
+            },
+          ] as const
+        }),
     )
-    const working = (calendarId: string, date: string) => {
-      const calendar = calendars.get(calendarId)
-      return (
-        (calendar?.workingWeekdays ?? [1, 2, 3, 4, 5]).includes(
-          new Date(`${date}T00:00:00Z`).getUTCDay(),
-        ) && !calendar?.holidays.includes(date)
-      )
-    }
+    const defaultWorking = workingDayPredicate(undefined)
+    const working = (calendarId: string, date: string) =>
+      (calendars.get(calendarId)?.working ?? defaultWorking)(date)
     const countDays = (process: Process) => {
       let count = 0
       for (
@@ -5501,6 +5590,9 @@ class PersistentWorkspaceApi implements StubApi {
     )
     const items: CapacityResult['items'] = []
     for (const resource of resources) {
+      const calendar = calendars.get(resource.calendarId)
+      const leave = resource.kind === 'user' && calendar?.leave.get(resource.id)
+      const overtime = resource.unit === 'h' ? calendar?.overtime : undefined
       const assigned = (assignments.get(resource.id) ?? []).filter(
         (process) =>
           !resource.projectId || resource.projectId === process.projectId,
@@ -5570,9 +5662,9 @@ class PersistentWorkspaceApi implements StubApi {
         const capacity =
           resource.capacity === null
             ? null
-            : working(resource.calendarId, date)
-              ? resource.capacity
-              : 0
+            : !working(resource.calendarId, date) || (leave && leave.has(date))
+              ? 0
+              : resource.capacity + (overtime?.[date] ?? 0)
         items.push({
           resourceId: resource.id,
           date,
@@ -6484,6 +6576,8 @@ class PersistentWorkspaceApi implements StubApi {
             await this.require('masters', input.masterId),
           )
           this.checkMaster(master.kind, 'canPublish')
+          if (!this.canReadAllLeave(master))
+            throw problem(403, 'master-permission-denied')
           requireVersion(master, input.version)
           const trial = (
             await this.db.metadata.get(`master-trial:${input.trialId}`)

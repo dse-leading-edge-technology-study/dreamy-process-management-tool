@@ -195,3 +195,39 @@ it('resolves resource calendars and shows a safe fallback for unknown references
   expect(table).toHaveTextContent('名称未確認')
   expect(table).not.toHaveTextContent(/calendar-standard|inaccessible-calendar/)
 })
+
+it('identifies personal leave and the exact holiday and overtime dates in a calendar request', async () => {
+  const calendar = await api.get('masters', 'calendar-standard')
+  const draft = await api.update('masters', calendar.id, {
+    version: calendar.version,
+    holidays: [...calendar.holidays, '2027-01-01'],
+    calendarDetails: {
+      importHolidays: true,
+      holidayNames: { '2027-01-01': { ja: '元日', en: "New Year's Day" } },
+      leave: [
+        { date: '2027-01-21', resourceId: 'resource-person-1', name: '有休' },
+      ],
+      workingDates: ['2027-01-23'],
+      overtime: { '2027-01-23': 2 },
+    },
+  })
+  const trial = await api.trialMaster(calendar.id, draft.version, {})
+  show(
+    await api.requestMasterPublication({
+      masterId: calendar.id,
+      version: draft.version,
+      trialId: trial.id,
+      reason: '勤務日を変更',
+      idempotencyKey: crypto.randomUUID(),
+    }),
+  )
+  const table = screen.getByRole('table')
+  expect(await within(table).findByText(/佐藤 一郎/)).toBeVisible()
+  expect(table).toHaveTextContent('2027-01-01 · 休日 · 日本語名称')
+  expect(table).toHaveTextContent('2027-01-23 · 残業時間')
+  expect(table).toHaveTextContent('個人休暇')
+  expect(table).toHaveTextContent('取り込んで休日にする')
+  expect(table).not.toHaveTextContent(
+    /resource-person|calendarDetails|resourceId/,
+  )
+})

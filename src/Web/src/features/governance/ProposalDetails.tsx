@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom'
 import type { Change } from '../../shared/api'
 import { useSession } from '../../shared/api'
+import { calendarFieldLabel } from '../admin/calendarFieldLabel'
 import { useDisplayPreferences } from '../../shared/hooks'
 import { useTranslation } from '../../shared/i18n'
 import { Card, DataTable, StatusBadge } from '../../shared/ui'
@@ -24,6 +25,8 @@ export function ProposalDetails({ proposal }: { proposal: Change }) {
         fieldLabel(field)
       )
     }
+    if (field.startsWith('calendarDetails.'))
+      return calendarFieldLabel(field, t, display.formatDate)
     return fieldLabel(field)
   }
   const locale = display.language === 'en' ? 'en' : 'ja'

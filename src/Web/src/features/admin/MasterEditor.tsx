@@ -30,6 +30,7 @@ import { AttributeDefinitions } from './AttributeDefinitions'
 import { collidesWithStandardField } from '../../shared/api/attributes'
 import { movesPublishedTarget } from './attributeTargets'
 import { CalendarSettings } from './CalendarSettings'
+import { calendarDays } from './calendarDays'
 import {
   TemplateChildrenEditor,
   ResourceRelationsEditor,
@@ -86,8 +87,10 @@ export function MasterEditor({
   const [inputDefinitions, setInputDefinitions] = useState(
     initial?.inputDefinitions ?? [],
   )
-  const [holidays, setHolidays] = useState(initial?.holidays ?? [])
-  const [weekdays, setWeekdays] = useState(initial?.workingWeekdays ?? [])
+  const [calendar, setCalendar] = useState(() => calendarDays(initial))
+  const { holidays, workingWeekdays } = calendar
+  const isCalendar = definition.kind === 'calendar'
+  const calendarFields = isCalendar ? calendar : { holidays, workingWeekdays }
   const [children, setChildren] = useState(initial?.children ?? [])
   const [resourceRelations, setResourceRelations] = useState(
     initial?.resourceRelations ?? [],
@@ -260,7 +263,29 @@ export function MasterEditor({
           : definition.kind === 'approval'
             ? ['exceptions']
             : []
-  const visibleFields = fields.filter((field) => !hidden.includes(field.id))
+  // Single-date resource notes predate the monthly calendar. Keep them editable
+  // separately so users can distinguish them from rules that affect capacity.
+  const recordFields = isCalendar
+    ? fields.filter((field) =>
+        [
+          'date',
+          'resourceId',
+          'working',
+          'startTime',
+          'endTime',
+          'breakMinutes',
+          'capacity',
+          'overtime',
+          'downtime',
+          'reason',
+          'leave',
+          'notes',
+        ].includes(field.id),
+      )
+    : []
+  const visibleFields = fields.filter(
+    (field) => !hidden.includes(field.id) && !recordFields.includes(field),
+  )
   const values = {
     ...definition.defaults,
     ...initial?.values,
@@ -299,9 +324,11 @@ export function MasterEditor({
     },
   })
   const invalidate = () => invalidateFresh(client, { queryKey: ['workspace'] })
-  // Attributes and resources have no effort formula to simulate.
+  // These master settings have no effort formula to simulate.
   const validationOnly =
-    definition.kind === 'attribute' || definition.kind === 'resource'
+    definition.kind === 'attribute' ||
+    definition.kind === 'resource' ||
+    isCalendar
   const runTrial = useMutation({
     mutationFn: async () => {
       if (!editable) throw new Error(t('unauthorized'))
@@ -481,8 +508,7 @@ export function MasterEditor({
         }),
         definitions: normalize(definitions),
         inputDefinitions: normalize(inputDefinitions),
-        holidays,
-        workingWeekdays: weekdays,
+        ...calendarFields,
         unit: base?.unit ?? null,
         children,
         resourceRelations,
@@ -597,8 +623,7 @@ export function MasterEditor({
     names,
     description,
     values: fieldInputs(fields, form.getValues('values')),
-    holidays,
-    workingWeekdays: weekdays,
+    ...calendarFields,
     definitions,
     children,
     resourceRelations,
@@ -713,6 +738,23 @@ export function MasterEditor({
             </Button>
           </Card>
         )}
+        {isCalendar && (
+          <CalendarSettings
+            calendar={calendar}
+            people={references.resources.filter(
+              (row) =>
+                row.kind === 'user' &&
+                row.calendarId === base?.id &&
+                !row.deletedAt,
+            )}
+            disabled={locked}
+            disabledReason={lockedReason}
+            onChange={(value) => {
+              setCalendar(value)
+              changed()
+            }}
+          />
+        )}
         <fieldset
           disabled={locked}
           className={styles.editorFields}
@@ -793,6 +835,19 @@ export function MasterEditor({
               />
             </div>
           </Card>
+          {recordFields.length > 0 && (
+            <details>
+              <summary>{t('days.records')}</summary>
+              <p className={styles.hint}>{t('days.recordsHint')}</p>
+              <div className={styles.grid}>
+                <SchemaFields
+                  fields={recordFields}
+                  control={form.control}
+                  disabled={locked}
+                />
+              </div>
+            </details>
+          )}
           {(definition.kind === 'process-type' ||
             definition.kind === 'attribute') && (
             <AttributeDefinitions
@@ -804,22 +859,6 @@ export function MasterEditor({
               disabledReason={lockedReason}
               onChange={(value) => {
                 setDefinitions(value)
-                changed()
-              }}
-            />
-          )}
-          {definition.kind === 'calendar' && (
-            <CalendarSettings
-              weekdays={weekdays}
-              holidays={holidays}
-              disabled={locked}
-              disabledReason={lockedReason}
-              onWeekdays={(value) => {
-                setWeekdays(value)
-                changed()
-              }}
-              onHolidays={(value) => {
-                setHolidays(value)
                 changed()
               }}
             />
@@ -948,7 +987,15 @@ export function MasterEditor({
         }
       >
         {validationOnly && (
-          <p>{t(hierarchy ? 'hierarchy.trial' : 'trialValidationOnly')}</p>
+          <p>
+            {t(
+              hierarchy
+                ? 'hierarchy.trial'
+                : isCalendar
+                  ? 'days.trial'
+                  : 'trialValidationOnly',
+            )}
+          </p>
         )}
         {!validationOnly && inputDefinitions.length > 0 && (
           <div className={styles.grid}>

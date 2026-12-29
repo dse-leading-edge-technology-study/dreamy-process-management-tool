@@ -101,6 +101,28 @@ it('reports all eight checks and all offending fields on active processes only',
   expect(report.findings.some((row) => row.processId === 'deleted')).toBe(false)
 })
 
+it('does not warn about a weekend-only plan that includes an explicit workday', () => {
+  const rows = [
+    process('weekend', { startDate: '2026-11-21', endDate: '2026-11-22' }),
+    process('sunday', { startDate: '2026-11-22', endDate: '2026-11-22' }),
+  ]
+  const report = inspectPlan(rows, [
+    {
+      ...calendar,
+      calendarDetails: {
+        workingDates: ['2026-11-21'],
+        importHolidays: true,
+        holidayNames: {},
+        overtime: {},
+        leave: [],
+      },
+    },
+  ])
+  expect(
+    report.findings.filter((row) => row.rule === 'checkHolidays'),
+  ).toMatchObject([{ processId: 'sunday' }])
+})
+
 it('respects FS, SS, FF and SF links, lag, calendar overrides and a known zero effort', () => {
   const prior = process('prior')
   const successor = (

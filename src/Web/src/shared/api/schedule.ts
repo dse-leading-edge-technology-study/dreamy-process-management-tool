@@ -3,19 +3,26 @@ import { problem } from './errors'
 import type { Master, Process } from './types'
 
 type Period = Pick<Process, 'startDate' | 'endDate'>
+type Calendar = Pick<Master, 'workingWeekdays' | 'holidays' | 'calendarDetails'>
 
-export function scheduleCalendar(
-  calendar: Pick<Master, 'workingWeekdays' | 'holidays'> | undefined,
-) {
-  const weekdays = new Set(
-    calendar?.workingWeekdays.filter(
-      (day) => Number.isInteger(day) && day >= 0 && day < 7,
-    ),
-  )
-  if (!weekdays.size) throw problem(422, 'calendar-no-working-days')
+export function workingDayPredicate(calendar: Calendar | undefined) {
+  const weekdays = new Set(calendar?.workingWeekdays ?? [1, 2, 3, 4, 5])
   const holidays = new Set(calendar?.holidays)
-  const working = (date: string) =>
-    weekdays.has(toUTCDate(date).getUTCDay()) && !holidays.has(date)
+  const workingDates = new Set(calendar?.calendarDetails?.workingDates)
+  return (date: string) =>
+    !holidays.has(date) &&
+    (workingDates.has(date) || weekdays.has(toUTCDate(date).getUTCDay()))
+}
+
+export function scheduleCalendar(calendar: Calendar | undefined) {
+  // Finite exceptions alone cannot guarantee a next (or previous) workday.
+  if (
+    !calendar?.workingWeekdays.some(
+      (day) => Number.isInteger(day) && day >= 0 && day < 7,
+    )
+  )
+    throw problem(422, 'calendar-no-working-days')
+  const working = workingDayPredicate(calendar)
   function step(date: string, direction: number) {
     const next = addDays(date, direction)
     if (!/^\d{4}-/.test(next)) throw problem(422, 'invalid-date')

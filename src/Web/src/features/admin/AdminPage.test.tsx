@@ -356,18 +356,31 @@ describe('Admin publication and version handling', () => {
     await i18n.changeLanguage('en')
     const api = setup(false, 'multiplier', 'calendar')
     fireEvent.click(await screen.findByRole('button', { name: 'Formula' }))
-    fireEvent.click(screen.getByLabelText('Monday'))
-    fireEvent.click(screen.getByRole('button', { name: 'Add holiday' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Save draft' }))
-    expect(await screen.findByText('Enter a valid date')).toBeVisible()
-    expect(api.update).not.toHaveBeenCalled()
-    fireEvent.change(screen.getByLabelText(/Holiday/), {
+    const monday = await screen.findByLabelText('Monday')
+    await waitFor(() => expect(monday).toBeEnabled())
+    fireEvent.click(monday)
+    fireEvent.click(screen.getByRole('button', { name: 'Set date range' }))
+    const change = await screen.findByRole('dialog', {
+      name: 'Working days, holidays and leave',
+    })
+    fireEvent.change(within(change).getByLabelText(/Start date/), {
       target: { value: '2026-11-27' },
+    })
+    fireEvent.change(within(change).getByLabelText('Holiday name'), {
+      target: { value: 'Closure' },
+    })
+    fireEvent.click(within(change).getByRole('button', { name: 'Apply (1)' }))
+    fireEvent.change(screen.getByLabelText('Japanese public holidays'), {
+      target: { value: 'skip' },
     })
     fireEvent.click(screen.getByRole('button', { name: 'Save draft' }))
     await waitFor(() => expect(api.update).toHaveBeenCalled())
     expect(api.update.mock.calls[0][2]).toMatchObject({
       holidays: ['2026-11-27'],
+      calendarDetails: {
+        importHolidays: false,
+        holidayNames: { '2026-11-27': { ja: 'Closure', en: 'Closure' } },
+      },
       workingWeekdays: [1],
       status: 'draft',
     })
