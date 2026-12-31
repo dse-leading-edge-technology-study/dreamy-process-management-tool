@@ -50,6 +50,13 @@ export default function MyWorkPage() {
   const locale = i18n.resolvedLanguage === 'en' ? 'en' : 'ja'
   const user = session.data?.user
   const authorized = projects.data?.items ?? []
+  const projectName = (project: Project) =>
+    project.names[locale] || project.names.ja
+  const projectNames = new Map(
+    authorized.map((project) => [project.id, projectName(project)]),
+  )
+  const activityProject = (activity: Activity) =>
+    projectNames.get(activity.projectId)
   const assigned = authorized.filter(
     (project) =>
       user &&
@@ -209,9 +216,16 @@ export default function MyWorkPage() {
                 key: 'name',
                 label: t('projectName'),
                 kind: 'name',
-                render: (project) => project.names[locale] || project.names.ja,
+                sortable: true,
+                sortValue: projectName,
+                render: projectName,
               },
-              { key: 'code', label: t('projectCode'), kind: 'code' },
+              {
+                key: 'code',
+                label: t('projectCode'),
+                kind: 'code',
+                sortable: true,
+              },
             ]}
             rows={assigned}
             rowKey={(project) => project.id}
@@ -225,22 +239,20 @@ export default function MyWorkPage() {
             viewRef={activityView}
             fill
             columns={[
-              { key: 'title', label: t('name'), kind: 'name' },
+              { key: 'title', label: t('name'), kind: 'name', sortable: true },
               {
                 key: 'projectId',
                 label: t('project'),
-                kind: 'code',
-                render: (activity) => {
-                  const project = authorized.find(
-                    (item) => item.id === activity.projectId,
-                  )
-                  return project?.names[locale] || project?.names.ja
-                },
+                kind: 'name',
+                sortable: true,
+                sortValue: activityProject,
+                render: activityProject,
               },
               {
                 key: 'updatedAt',
                 label: t('updated'),
                 kind: 'date',
+                sortable: true,
                 render: (activity) =>
                   display.formatDateTime(activity.updatedAt),
               },

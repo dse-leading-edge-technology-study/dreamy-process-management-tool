@@ -22,6 +22,8 @@ import {
   ListPageHeader,
   SelectField,
   Timeline,
+  sortTableRows,
+  type TableSort,
   type Column,
 } from '../../shared/ui'
 import { filterCrossProcesses } from './model'
@@ -99,6 +101,13 @@ export default function CrossProcessesPage() {
   const api = useApi()
   const navigate = useNavigate()
   const display = useDisplayPreferences()
+  const [sortOverride, setSort] = useState<TableSort>()
+  const defaultSort = display.preferences?.processSort
+  const sort: TableSort | undefined =
+    sortOverride ??
+    (defaultSort && defaultSort !== 'hierarchy'
+      ? { key: defaultSort, direction: 'ascending' }
+      : undefined)
   const [type, setType] = useState('')
   const [status, setStatus] = useState('')
   const [from, setFrom] = useState('')
@@ -149,7 +158,7 @@ export default function CrossProcessesPage() {
       person.names[locale] || person.names.ja,
     ]),
   )
-  const rows = invalid
+  const filtered = invalid
     ? []
     : filterCrossProcesses(
         processes.data?.items ?? [],
@@ -163,78 +172,98 @@ export default function CrossProcessesPage() {
     value ? display.formatDate(value) : '—'
   const detailPath = (row: Process) =>
     `/projects/${encodeURIComponent(row.projectId)}/processes/${encodeURIComponent(row.id)}`
+  const projectName = (row: Process) =>
+    projectMap.get(row.projectId)?.names[locale] ||
+    projectMap.get(row.projectId)?.names.ja
+  const projectCode = (row: Process) => projectMap.get(row.projectId)?.code
+  const assignees = (row: Process) =>
+    row.assigneeIds
+      .map((id) => assigneeMap.get(id) ?? resourceMap.get(id) ?? id)
+      .join(', ') || '—'
+  const resourceNames = (row: Process) =>
+    row.resourceIds.map((id) => resourceMap.get(id) ?? id).join(', ') || '—'
   const columns: Column<Process>[] = [
     {
+      sortable: true,
       key: 'project',
       label: t('project'),
       kind: 'name',
-      render: (row) =>
-        projectMap.get(row.projectId)?.names[locale] ||
-        projectMap.get(row.projectId)?.names.ja,
+      sortValue: projectName,
+      render: projectName,
     },
     {
+      sortable: true,
       key: 'projectCode',
       label: t('code'),
       kind: 'code',
-      render: (row) => projectMap.get(row.projectId)?.code,
+      sortValue: projectCode,
+      render: projectCode,
     },
     {
+      sortable: true,
       key: 'name',
       label: t('name'),
       kind: 'name',
+      sortValue: (row) => row.names[locale] || row.names.ja,
       prefix: (row) => <ProcessIcon process={row} catalog={icons.data} />,
       render: (row) => (
         <Link to={detailPath(row)}>{row.names[locale] || row.names.ja}</Link>
       ),
     },
     {
+      sortable: true,
       key: 'startDate',
       label: t('start'),
       kind: 'date',
       render: (row) => date(row.startDate),
     },
     {
+      sortable: true,
       key: 'endDate',
       label: t('end'),
       kind: 'date',
       render: (row) => date(row.endDate),
     },
     {
+      sortable: true,
       key: 'actualStartDate',
       label: t('actualStart'),
       kind: 'date',
       render: (row) => date(row.actualStartDate),
     },
     {
+      sortable: true,
       key: 'actualEndDate',
       label: t('actualEnd'),
       kind: 'date',
       render: (row) => date(row.actualEndDate),
     },
     {
+      sortable: true,
       key: 'progress',
       label: t('progress'),
       kind: 'number',
+      sortValue: (row) => (row.progressUnset ? null : row.progress),
       render: (row) => processProgressText(row, display),
     },
     {
+      sortable: true,
       key: 'assignees',
       label: t('assignees'),
       kind: 'name',
-      render: (row) =>
-        row.assigneeIds
-          .map((id) => assigneeMap.get(id) ?? resourceMap.get(id) ?? id)
-          .join(', ') || '—',
+      sortValue: assignees,
+      render: assignees,
     },
     {
+      sortable: true,
       key: 'resources',
       label: t('resources'),
       kind: 'name',
-      render: (row) =>
-        row.resourceIds.map((id) => resourceMap.get(id) ?? id).join(', ') ||
-        '—',
+      sortValue: resourceNames,
+      render: resourceNames,
     },
   ]
+  const rows = sortTableRows(filtered, columns, sort)
   const today = toDateOnly(new Date(), display.timeZone)
   const start =
     from ||
@@ -277,6 +306,7 @@ export default function CrossProcessesPage() {
               type || status || from || to || invalidFrom || invalidTo,
             )}
             onClear={() => {
+              setSort(undefined)
               setType('')
               setStatus('')
               setFrom('')
@@ -349,6 +379,8 @@ export default function CrossProcessesPage() {
               fill
               tableId="cross-processes"
               columns={columns}
+              sort={sort}
+              onSortChange={setSort}
               rows={rows}
               rowKey={(row) => row.id}
             />

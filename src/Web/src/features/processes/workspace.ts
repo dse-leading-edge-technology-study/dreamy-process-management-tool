@@ -1,4 +1,10 @@
-import type { ListFilters, Process, SearchCondition } from '../../shared/api'
+import { walkProcessHierarchy } from '../../shared/lib/processHierarchy'
+import type {
+  ListFilters,
+  Process,
+  ProcessHierarchy,
+  SearchCondition,
+} from '../../shared/api'
 import { addDays, dateOnly } from '../../shared/lib/dateOnly'
 
 export function isBaselineCondition({ field }: SearchCondition) {
@@ -15,6 +21,7 @@ export interface WorkspaceState {
   endDate: string
   drawerOpen: boolean
   expandedIds: string[]
+  hierarchy?: ProcessHierarchy
   scroll: Record<Pane, { left: number; top: number; positioned?: boolean }>
 }
 export type WorkspaceAction =
@@ -23,7 +30,8 @@ export type WorkspaceAction =
   | { type: 'apply'; filters: ListFilters }
   | { type: 'period'; startDate: string; endDate: string }
   | { type: 'drawer'; open: boolean }
-  | { type: 'expand'; ids: string[] }
+  | { type: 'expand'; ids: string[]; hierarchy?: ProcessHierarchy }
+  | { type: 'toggleRow'; id: string; depth: number }
   | { type: 'scroll'; pane: Pane; left: number; top: number }
 
 export function initialWorkspace(
@@ -58,7 +66,31 @@ export function workspaceReducer(
     case 'drawer':
       return { ...state, drawerOpen: action.open }
     case 'expand':
-      return { ...state, expandedIds: action.ids }
+      return { ...state, expandedIds: action.ids, hierarchy: action.hierarchy }
+    case 'toggleRow': {
+      const { id, depth } = action
+      const {
+        levels,
+        expanded: ids,
+        collapsed,
+        isExpanded,
+      } = expansionState(state)
+      if (isExpanded(id, depth)) {
+        ids.delete(id)
+        if (levels === undefined || depth + 1 < levels) collapsed.add(id)
+      } else {
+        collapsed.delete(id)
+        if (levels !== undefined && depth + 1 >= levels) ids.add(id)
+      }
+      return {
+        ...state,
+        expandedIds: [...ids],
+        hierarchy:
+          levels !== undefined || collapsed.size
+            ? { levels, collapsedIds: [...collapsed] }
+            : undefined,
+      }
+    }
     case 'scroll':
       return {
         ...state,
@@ -157,6 +189,30 @@ export function validateDates(start: string, end: string): boolean {
     return false
   }
 }
+type Expansion = {
+  expandedIds: readonly string[]
+  hierarchy?: ProcessHierarchy
+}
+
+export function hasHierarchy(view: Expansion) {
+  return !!view.hierarchy || view.expandedIds.length > 0
+}
+
+// Default to showing all rows. Older saved views only listed open parents.
+export function expansionState(view: Expansion) {
+  const levels = view.hierarchy
+    ? view.hierarchy.levels
+    : view.expandedIds.length
+      ? 1
+      : undefined
+  const expanded = new Set(view.expandedIds)
+  const collapsed = new Set(view.hierarchy?.collapsedIds)
+  const isExpanded = (id: string, depth: number) =>
+    expanded.has(id) ||
+    ((levels === undefined || depth + 1 < levels) && !collapsed.has(id))
+  return { levels, expanded, collapsed, isExpanded }
+}
+
 export function getVisibleTree<
   T extends {
     id: string
@@ -167,29 +223,19 @@ export function getVisibleTree<
 >(
   rows: readonly T[],
   expandedIds: readonly string[],
+  hierarchy?: ProcessHierarchy,
 ): (T & { depth: number })[] {
-  const ids = new Set(rows.map((row) => row.id))
-  const expanded = new Set(expandedIds)
-  const visited = new Set<string>()
+  const { isExpanded } = expansionState({
+    expandedIds,
+    hierarchy: hierarchy ?? { levels: 1, collapsedIds: [] },
+  })
   const result: (T & { depth: number })[] = []
-  const ordered = [...rows].sort(
-    (a, b) =>
-      a.projectId.localeCompare(b.projectId) ||
-      a.order - b.order ||
-      a.id.localeCompare(b.id),
-  )
-  function visit(row: T, depth: number) {
-    if (visited.has(row.id)) return
-    visited.add(row.id)
+  let hiddenBelow = Infinity
+  walkProcessHierarchy(rows, (row, depth) => {
+    if (depth > hiddenBelow) return
     result.push({ ...row, depth })
-    if (expanded.has(row.id))
-      ordered
-        .filter((child) => child.parentId === row.id)
-        .forEach((child) => visit(child, depth + 1))
-  }
-  ordered
-    .filter((row) => !row.parentId || !ids.has(row.parentId))
-    .forEach((row) => visit(row, 0))
+    hiddenBelow = isExpanded(row.id, depth) ? Infinity : depth
+  })
   return result
 }
 

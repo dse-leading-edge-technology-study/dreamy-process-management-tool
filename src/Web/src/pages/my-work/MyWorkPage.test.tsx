@@ -54,6 +54,34 @@ function setup(
   return api
 }
 describe('my work tabs and access', () => {
+  it('combines process name and project filters with sortable project and planned finish columns', async () => {
+    setup(createStubApi({ databaseName: crypto.randomUUID() }))
+    const user = userEvent.setup()
+    const search = await screen.findByRole('searchbox', { name: '工程名' })
+    await user.type(search, '組立')
+    const cells = (column: number) =>
+      screen
+        .getAllByRole('row')
+        .slice(1)
+        .map((row) => within(row).getAllByRole('cell')[column].textContent)
+    expect(cells(0)).toEqual(['組立', '組立', '組立'])
+    await user.click(screen.getByRole('button', { name: '案件名' }))
+    const projects = cells(1)
+    expect(projects).toEqual([...projects].sort((a, b) => a!.localeCompare(b!)))
+    const finish = screen.getByRole('button', { name: '予定完了日' })
+    await user.click(finish)
+    await user.click(finish)
+    expect(cells(2)).toEqual(['2026-12-18', '2026-11-13', '2026-11-13'])
+    await user.click(screen.getByRole('combobox', { name: '案件' }))
+    await user.click(
+      await screen.findByRole('option', { name: /物流ライン構築/ }),
+    )
+    expect(cells(1)).toEqual(['物流ライン構築'])
+    await user.click(screen.getByRole('button', { name: '条件を解除' }))
+    expect(cells(0).length).toBeGreaterThan(3)
+    expect(finish.closest('th')).toHaveAttribute('aria-sort', 'descending')
+  })
+
   it('uses the saved progress display settings for assigned processes', async () => {
     const api = createStubApi({
       databaseName: crypto.randomUUID(),

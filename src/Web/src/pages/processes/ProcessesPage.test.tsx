@@ -65,6 +65,38 @@ function setup(path = '/projects/project-1/processes', actions?: HTMLElement) {
 }
 
 describe('integrated process workspace', () => {
+  it('sorts the entire process query and restores hierarchy order with one action', async () => {
+    await api.savePreferences({
+      ...(await api.getPreferences()),
+      processSort: 'endDate',
+    })
+    setup()
+    const firstCode = () =>
+      within(screen.getAllByRole('row')[1]).getAllByRole('button')[0]
+    const header = () =>
+      screen.getByRole('columnheader', { name: 'Process code' })
+    await waitFor(() =>
+      expect(
+        screen.getByRole('columnheader', { name: 'Planned end' }),
+      ).toHaveAttribute('aria-sort', 'ascending'),
+    )
+    await waitFor(() => expect(firstCode()).toHaveTextContent('PJ-2026-001-2'))
+    await userEvent.click(within(header()).getByRole('button'))
+    await waitFor(() =>
+      expect(header()).toHaveAttribute('aria-sort', 'ascending'),
+    )
+    await waitFor(() => expect(firstCode()).toHaveTextContent('PJ-2026-001-1'))
+    expect(within(header()).getByRole('button')).toHaveFocus()
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(firstCode()).toHaveTextContent('PJ-2026-001-5'))
+    expect(header()).toHaveAttribute('aria-sort', 'descending')
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Restore hierarchy order' }),
+    )
+    await waitFor(() => expect(firstCode()).toHaveTextContent('PJ-2026-001-1'))
+    expect(header()).not.toHaveAttribute('aria-sort')
+  })
+
   it.each(['approve', 'return'] as const)(
     'links the persisted pending generation to its approval until %s',
     async (decision) => {
@@ -255,15 +287,12 @@ describe('integrated process workspace', () => {
     const childCell = await nameCell(child.name)
     expect(parentCell.style.getPropertyValue('--tree-depth')).toBe('0')
     expect(childCell.style.getPropertyValue('--tree-depth')).toBe('1')
-    const parentToggle = parentCell.querySelector('[aria-hidden="true"]')
-      ?.nextElementSibling as HTMLElement
-    const childToggle = childCell.querySelector(
-      '[aria-hidden="true"]',
-    )?.nextElementSibling
+    const parentToggle = parentCell.firstElementChild as HTMLElement
+    const childToggle = childCell.firstElementChild
     // Leaf rows keep an empty toggle slot so names line up with their parents.
     expect(
       within(parentToggle).getByRole('button', {
-        name: `Expand ${parent.name}`,
+        name: `Collapse ${parent.name}`,
       }),
     ).toBeInTheDocument()
     expect(childToggle?.tagName).toBe('SPAN')
@@ -309,9 +338,9 @@ describe('integrated process workspace', () => {
     const nameButton = await list.findByRole('button', { name: deepest.name })
     expect(nameButton).toHaveStyle({ flex: '1 1 52px', minWidth: '52px' })
     const nameCell = nameButton.closest<HTMLElement>('[style*="--tree-depth"]')!
-    const indent = nameCell.querySelector('[aria-hidden="true"]')
+    const indent = nameCell.firstElementChild
     expect(nameCell.style.getPropertyValue('--tree-depth')).toBe('4')
-    expect(indent).toHaveStyle({ flexShrink: '0', flexBasis: '64px' })
+    expect(indent).toHaveStyle({ marginInlineStart: '64px' })
     expect(nameButton).toHaveAttribute('title', deepest.name)
   })
 

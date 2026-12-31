@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, useNavigate } from 'react-router-dom'
@@ -14,6 +14,51 @@ afterEach(async () => {
   for (const api of clients.splice(0)) await api.dispose()
 })
 describe('alerts controls', () => {
+  it('orders delays numerically across pages and keeps keyboard focus on the header', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-19T03:00:00Z'))
+    try {
+      const api = createStubApi({ databaseName: crypto.randomUUID() })
+      clients.push(api)
+      render(
+        <QueryClientProvider client={new QueryClient()}>
+          <ApiProvider api={api}>
+            <MemoryRouter>
+              <AlertsPage />
+            </MemoryRouter>
+          </ApiProvider>
+        </QueryClientProvider>,
+      )
+      const table = within(
+        await screen.findByRole('table', { name: '警告センター' }),
+      )
+      const delay = table.getByRole('button', { name: '遅れ日数' })
+      delay.focus()
+      await userEvent.keyboard('{Enter}{Enter}')
+      await table.findByRole('cell', { name: '1 日' })
+      const values = table
+        .getAllByRole('cell', { name: /^\d+ 日$/ })
+        .map((cell) => parseInt(cell.textContent!))
+      expect(values.length).toBeGreaterThan(2)
+      expect(values).toEqual([...values].sort((a, b) => b - a))
+      expect(delay).toHaveFocus()
+      expect(delay.closest('th')).toHaveAttribute('aria-sort', 'descending')
+      const query = { sort: 'delay', direction: 'desc', limit: 1 } as const
+      const first = await api.list('alerts', query)
+      const second = await api.list('alerts', {
+        ...query,
+        cursor: first.nextCursor!,
+      })
+      const rows = table.getAllByRole('row')
+      for (const [i, page] of [first, second].entries()) {
+        const process = await api.get('processes', page.items[0].processId!)
+        expect(rows[i + 1]).toHaveTextContent(process.code)
+      }
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('offers deleted target processes from subsequent authorized pages', async () => {
     const api = createStubApi({ databaseName: crypto.randomUUID() })
     clients.push(api)
@@ -194,7 +239,9 @@ describe('alerts controls', () => {
     )
     const user = userEvent.setup()
     await user.click(screen.getByRole('button', { name: '詳細条件' }))
-    await user.click(await screen.findByRole('button', { name: /種別$/ }))
+    await user.click(
+      await screen.findByRole('button', { name: /種別$/, expanded: false }),
+    )
     await user.click(
       await screen.findByRole('option', { name: family.names.ja }),
     )
@@ -324,7 +371,9 @@ describe('alerts controls', () => {
     await user.type(screen.getByLabelText('発生日時（終了日）'), '2026-11-30')
     await user.click(screen.getByRole('button', { name: /対応状態/ }))
     await user.click(screen.getByRole('option', { name: '対応中' }))
-    await user.click(screen.getByRole('button', { name: /警告種別/ }))
+    await user.click(
+      screen.getByRole('button', { name: /警告種別/, expanded: false }),
+    )
     await user.click(screen.getByRole('option', { name: '遅延' }))
     await user.click(screen.getByRole('button', { name: /通知状態/ }))
     await user.click(screen.getByRole('option', { name: '送信失敗' }))
@@ -407,7 +456,9 @@ describe('alerts controls', () => {
       expect(row).toHaveTextContent(`${project.code} ${project.names.ja}`)
       expect(row).toHaveTextContent('7 日')
       const user = userEvent.setup()
-      await user.click(screen.getByRole('button', { name: /案件/ }))
+      await user.click(
+        screen.getByRole('button', { name: /案件/, expanded: false }),
+      )
       await user.click(
         screen.getByRole('option', {
           name: `${project.code} ${project.names.ja}`,
@@ -477,7 +528,9 @@ describe('alerts controls', () => {
       }),
     )
     list.mockClear()
-    await user.click(screen.getByRole('button', { name: /案件/ }))
+    await user.click(
+      screen.getByRole('button', { name: /案件/, expanded: false }),
+    )
     await user.click(
       screen.getByRole('option', {
         name: `${project1.code} ${project1.names.ja}`,

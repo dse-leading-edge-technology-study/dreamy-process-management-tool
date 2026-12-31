@@ -895,11 +895,11 @@ describe('workspace display and scheduling interactions', () => {
       if (aggregate !== 'count')
         expect(leaves.length).toBeLessThan(members.length)
       expect(await screen.findByText(`${label} · ${value}`)).toBeVisible()
-      await userEvent.click(screen.getByRole('button', { name: 'Expand all' }))
-      expect(screen.getByText(i18n.t('processes:hierarchySort'))).toBeVisible()
       await userEvent.click(
         screen.getByRole('button', { name: 'Collapse all' }),
       )
+      expect(screen.getByText(i18n.t('processes:hierarchySort'))).toBeVisible()
+      await userEvent.click(screen.getByRole('button', { name: 'Expand all' }))
       expect(screen.getByText(`${label} · ${value}`)).toBeVisible()
       expect(
         (await api.getPreferences()).views.find(

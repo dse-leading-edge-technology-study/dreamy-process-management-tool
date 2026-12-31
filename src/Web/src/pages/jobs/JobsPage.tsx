@@ -21,6 +21,7 @@ import {
 import {
   Button,
   DataTable,
+  type TableSort,
   Dialog,
   ErrorState,
   Field,
@@ -213,6 +214,7 @@ export default function JobsPage() {
   const [draft, setDraft] = useState(() =>
     Object.fromEntries([...params].filter(([key]) => key !== 'jobId')),
   )
+  const [sort, setSort] = useState<TableSort>()
   const [cursors, setCursors] = useState<string[]>([])
   const [advanced, setAdvanced] = useState(() =>
     [...params.keys()].some((key) => key === 'projectId' || key === 'kind'),
@@ -277,8 +279,8 @@ export default function JobsPage() {
     search: params.get('q') || undefined,
     status: params.get('status') || undefined,
     conditions,
-    sort: 'updatedAt',
-    direction: 'desc',
+    sort: sort?.key === 'rows' ? 'rowCount' : (sort?.key ?? 'updatedAt'),
+    direction: sort?.direction === 'ascending' ? 'asc' : 'desc',
     cursor: cursors.at(-1),
     limit: 100,
   })
@@ -343,6 +345,7 @@ export default function JobsPage() {
   return (
     <>
       <ListPageHeader
+        className={styles.jobsHeader}
         title={t('title')}
         onSubmit={(event) => {
           event.preventDefault()
@@ -468,7 +471,6 @@ export default function JobsPage() {
           </>
         )}
       </ListPageHeader>
-      {jobs.isPending && <p role="status">{t('loading')}</p>}
       {[jobs.error, projects.error, download.error]
         .filter(Boolean)
         .map((error, index) => (
@@ -480,16 +482,24 @@ export default function JobsPage() {
             }}
           />
         ))}
-      {jobs.data && (
+      {!sort && jobs.isPending && <p role="status">{t('loading')}</p>}
+      {(jobs.data || (sort && jobs.isPending)) && (
         <DataTable
           tableId="jobs"
           fill
-          rows={jobs.data.items}
+          sort={sort}
+          onSortChange={(next) => {
+            setCursors([])
+            setSort(next)
+          }}
+          loading={jobs.isPending}
+          rows={jobs.data?.items ?? []}
           rowKey={(job) => job.id}
           caption={t('title')}
           columns={[
             {
               key: 'name',
+              sortable: true,
               label: t('name'),
               kind: 'name',
               width: 120,
@@ -502,18 +512,21 @@ export default function JobsPage() {
             },
             {
               key: 'kind',
+              sortable: true,
               label: t('kind'),
               kind: 'status',
               render: (job) => t(`kinds.${job.kind}`),
             },
             {
               key: 'fileName',
+              sortable: true,
               label: t('file'),
               kind: 'code',
               render: (job) => job.fileName ?? '—',
             },
             {
               key: 'status',
+              sortable: true,
               label: t('status'),
               kind: 'status',
               render: (job) => (
@@ -525,6 +538,7 @@ export default function JobsPage() {
             },
             {
               key: 'progress',
+              sortable: true,
               label: t('progress'),
               kind: 'number',
               render: (job) => (
@@ -540,6 +554,7 @@ export default function JobsPage() {
             },
             {
               key: 'rows',
+              sortable: true,
               label: t('rows'),
               kind: 'number',
               render: (job) =>
@@ -547,6 +562,7 @@ export default function JobsPage() {
             },
             {
               key: 'createdAt',
+              sortable: true,
               label: t('created'),
               kind: 'date',
               render: (job) => (
@@ -558,6 +574,7 @@ export default function JobsPage() {
               : [
                   {
                     key: 'updatedAt',
+                    sortable: true,
                     label: t('updated'),
                     kind: 'date' as const,
                     render: (job: Job) => (
@@ -567,6 +584,7 @@ export default function JobsPage() {
                 ]),
             {
               key: 'completedAt',
+              sortable: true,
               label: t('completed'),
               kind: 'date',
               render: (job) => (

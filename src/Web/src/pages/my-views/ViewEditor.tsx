@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { ArrowDown, ArrowUp, X } from 'lucide-react'
 import {
   useSavePreferences,
@@ -32,6 +32,8 @@ export function ViewEditor({
     saved.find((item) => item.id === initial.id),
   )
   const [name, setName] = useState(initial.name)
+  const nameField = useRef<HTMLInputElement>(null)
+  const [attempted, setAttempted] = useState(false)
   const [columns, setColumns] = useState(initial.columns)
   const [panels, setPanels] = useState(initial.panels)
   const mutation = useSavePreferences()
@@ -49,7 +51,12 @@ export function ViewEditor({
     setPanels(next)
   }
   const save = async () => {
-    if (error || !panels.length || mutation.isPending) return
+    setAttempted(true)
+    if (error) {
+      nameField.current?.focus()
+      return
+    }
+    if (!panels.length || mutation.isPending) return
     const id = initial.id || crypto.randomUUID()
     const item = {
       ...initial,
@@ -104,8 +111,8 @@ export function ViewEditor({
             pending={mutation.isPending}
             onClick={() => void save()}
             variant="primary"
-            disabled={!!error || !panels.length}
-            disabledReason={error ?? t('needPanel')}
+            disabled={!panels.length}
+            disabledReason={t('needPanel')}
           >
             {t('save')}
           </Button>
@@ -114,11 +121,12 @@ export function ViewEditor({
     >
       <div className={styles.editor}>
         <Field
+          ref={nameField}
           label={t('name')}
           required
           value={name}
           onChange={setName}
-          error={error}
+          error={attempted ? error : undefined}
           disabled={mutation.isPending}
         />
         <SelectField

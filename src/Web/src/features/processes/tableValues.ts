@@ -8,12 +8,8 @@ import type {
 import type { useDisplayPreferences } from '../../shared/hooks'
 import { processProgressText } from './progressText'
 
-export function groupProcessRows(
-  rows: Process[],
-  groupBy: string,
-  expandedIds: string[],
-) {
-  if (!groupBy || expandedIds.length) return
+export function groupProcessRows(rows: Process[], groupBy: string) {
+  if (!groupBy) return
   const groups = new Map<string, Process[]>()
   for (const row of rows) {
     const group =

@@ -4,22 +4,46 @@ async function expectPanels(page: Page, width: number) {
   await page.setViewportSize({ width, height: 749 })
   const panels = page.locator('main section')
   await expect(panels).toHaveCount(2)
-  const [first, second] = await panels.evaluateAll((nodes) =>
-    nodes.map((node) => node.getBoundingClientRect().toJSON()),
-  )
-  if (width >= 1280) {
-    expect(first.right).toBeLessThan(second.left)
-    expect(first.top).toEqual(second.top)
-  } else {
-    expect(first.bottom).toBeLessThan(second.top)
-    expect(first.left).toEqual(second.left)
-  }
-  expect(second.right).toBeLessThanOrEqual(width)
+  await expect
+    .poll(() =>
+      panels.evaluateAll((nodes, width) => {
+        const [first, second] = nodes.map((node) =>
+          node.getBoundingClientRect(),
+        )
+        return (
+          second.right <= width &&
+          (width >= 1280
+            ? first.right < second.left && first.top === second.top
+            : first.bottom < second.top && first.left === second.left)
+        )
+      }, width),
+    )
+    .toBe(true)
   expect(
     await page.evaluate(() => document.scrollingElement!.scrollHeight),
   ).toBe(749)
   await panels.last().scrollIntoViewIfNeeded()
   await expect(panels.last()).toBeInViewport()
+}
+
+async function expectProcessTables(page: Page, width: number) {
+  await expectPanels(page, width)
+  const tables = page.getByRole('main').getByRole('table')
+  await expect
+    .poll(() =>
+      tables.evaluateAll((nodes) =>
+        nodes.map((table) => {
+          const viewport = table.parentElement!
+          const first = table.querySelector('tbody tr')!
+          return {
+            overflow: viewport.scrollWidth - viewport.clientWidth,
+            links: first.querySelectorAll('a').length,
+            icons: first.querySelectorAll('[role="img"]').length,
+          }
+        }),
+      ),
+    )
+    .toEqual(Array(2).fill({ overflow: 0, links: 2, icons: 1 }))
 }
 
 test('tracks delays, drills into overloads and restores a customized view', async ({
@@ -30,8 +54,14 @@ test('tracks delays, drills into overloads and restores a customized view', asyn
   await expect(page.getByRole('table', { name: '遅れ・要確認' })).toContainText(
     '遅延',
   )
-  await expectPanels(page, 1440)
-  await expectPanels(page, 1024)
+  await expectProcessTables(page, 1440)
+  const processes = page.getByRole('table', { name: '工程一覧' })
+  const names = await processes.getByRole('row').allTextContents()
+  const first = names.findIndex((name) => name.includes('調達・製作 作業 1-1'))
+  expect(first).toBeGreaterThan(0)
+  expect(names[first + 1]).toContain('調達・製作 作業 1-2')
+  await expectProcessTables(page, 1280)
+  await expectProcessTables(page, 1024)
   await page.getByLabel('ビュー', { exact: true }).selectOption('balancing')
   const date = page.getByLabel('日付', { exact: true })
   await expect(date.locator('option:checked')).toContainText('過負荷')
@@ -74,6 +104,13 @@ test('keeps the load and contribution panels reachable in English and dark mode'
   await page.getByLabel('テーマ', { exact: true }).selectOption('dark')
   await page.getByRole('button', { name: '保存', exact: true }).click()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  await page.goto('/my-views')
+  await expect(
+    page.getByRole('table', { name: 'Overdue & blocked' }),
+  ).toBeVisible()
+  await expectProcessTables(page, 1440)
+  await expectProcessTables(page, 1280)
+  await expectProcessTables(page, 1024)
   await page.goto('/my-views?view=balancing')
   await expect(
     page.getByRole('table', { name: 'Contributing processes' }),

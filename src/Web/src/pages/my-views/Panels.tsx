@@ -8,7 +8,7 @@ import {
   type Project,
 } from '../../shared/api'
 import { useTranslation } from '../../shared/i18n'
-import { useDisplayPreferences } from '../../shared/hooks'
+import { useDisplayPreferences, useMediaQuery } from '../../shared/hooks'
 import { resourceOptions } from '../../shared/lib/resourceHierarchy'
 import {
   Button,
@@ -42,6 +42,7 @@ export function Panels({
   const { t } = useTranslation('myViews')
   const display = useDisplayPreferences()
   const { panels, startDate, endDate, resourceId } = view
+  const sideBySide = useMediaQuery('(min-width: 1280px)') && view.columns === 2
   const period = { startDate, endDate }
   const projectIds = [...projects.keys()]
   const loadPanel = panels.find(
@@ -172,6 +173,7 @@ export function Panels({
       <ProcessTable
         key={panel === 'contributors' ? selection : panel}
         panel={panel}
+        compact={sideBySide}
         projects={projects}
         today={today}
         processes={
@@ -219,7 +221,7 @@ export function Panels({
     )
   }
   return (
-    <div className={styles.grid} data-columns={view.columns}>
+    <div className={styles.grid} data-columns={sideBySide ? 2 : 1}>
       {panels.map((panel) => (
         <Card
           key={panel}

@@ -37,6 +37,7 @@ for (const width of [1024, 1440]) {
           }),
         ),
       )
+      expect(boxes[2].right - boxes[2].x).toBe(boxes[3].right - boxes[3].x)
       let right = 0
       for (const box of boxes) {
         expect(box.y).toBe(boxes[0].y)

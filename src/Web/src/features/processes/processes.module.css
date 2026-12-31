@@ -302,10 +302,6 @@
   min-width: 0;
   white-space: nowrap;
 }
-.treeIndent {
-  min-width: 0;
-  margin-inline-end: -4px;
-}
 .treeName button {
   flex-shrink: 0;
 }
@@ -323,11 +319,15 @@
 }
 .treeToggle {
   display: inline-flex;
+  align-items: center;
   justify-content: center;
   flex: none;
   width: 24px;
 }
-.treeName .treeToggle > button {
+.treeToggle button[aria-expanded] {
+  display: grid;
+  place-items: center;
+  height: var(--control-compact);
   width: 100%;
   min-width: 0;
   padding-inline: 0;

@@ -88,6 +88,9 @@ describe('settings persistence', () => {
     )
     const digits = await screen.findByLabelText('進捗の小数桁数')
     const rounding = screen.getByLabelText('進捗の丸め方')
+    const order = screen.getByLabelText('工程の初期の並び順')
+    expect(order).toHaveValue('hierarchy')
+    await userEvent.selectOptions(order, 'endDate')
     expect(digits).toHaveValue('1')
     expect(rounding).toHaveValue('round')
     await userEvent.selectOptions(digits, '0')
@@ -97,6 +100,7 @@ describe('settings persistence', () => {
     const reopened = createStubApi({ databaseName: name })
     clients.push(reopened)
     expect(await reopened.getPreferences()).toMatchObject({
+      processSort: 'endDate',
       progressFractionDigits: 0,
       progressRounding: 'truncate',
     })

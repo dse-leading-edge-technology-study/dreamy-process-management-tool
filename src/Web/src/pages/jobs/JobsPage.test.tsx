@@ -38,6 +38,30 @@ function renderPage(
   )
 }
 describe('job controls', () => {
+  it('sorts by the displayed row count before paginating jobs', async () => {
+    const api = createStubApi({ databaseName: crypto.randomUUID() })
+    clients.push(api)
+    const list = vi.spyOn(api, 'list')
+    renderPage(api)
+    const count = await screen.findByRole('button', { name: '件数' })
+    await userEvent.click(count)
+    await userEvent.click(count)
+    await screen.findByRole('cell', { name: '1' })
+    expect(list).toHaveBeenCalledWith(
+      'jobs',
+      expect.objectContaining({
+        sort: 'rowCount',
+        direction: 'desc',
+        cursor: undefined,
+      }),
+      expect.anything(),
+    )
+    expect(
+      within(screen.getAllByRole('row')[1]).getByRole('cell', { name: '1' }),
+    ).toBeVisible()
+    expect(count.closest('th')).toHaveAttribute('aria-sort', 'descending')
+  })
+
   it('opens an authorized related document from jobId and closes without reopening on filter', async () => {
     const api = createStubApi({
       databaseName: crypto.randomUUID(),
@@ -400,7 +424,9 @@ describe('job controls', () => {
     expect(
       screen.queryByRole('button', { name: '条件を解除' }),
     ).not.toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: /状態$/ }))
+    await user.click(
+      screen.getByRole('button', { name: /状態$/, expanded: false }),
+    )
     await user.click(await screen.findByRole('option', { name: '失敗' }))
     await waitFor(() =>
       expect(screen.getByTestId('location')).toHaveTextContent('status=failed'),
@@ -443,14 +469,14 @@ describe('job controls', () => {
       </QueryClientProvider>,
     )
     const user = userEvent.setup()
-    expect(screen.getByRole('button', { name: /状態$/ })).not.toHaveTextContent(
-      '失敗',
-    )
+    expect(
+      screen.getByRole('button', { name: /状態$/, expanded: false }),
+    ).not.toHaveTextContent('失敗')
     await user.click(screen.getByRole('button', { name: 'history back' }))
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: /状態$/ })).toHaveTextContent(
-        '失敗',
-      ),
+      expect(
+        screen.getByRole('button', { name: /状態$/, expanded: false }),
+      ).toHaveTextContent('失敗'),
     )
   })
   it.each(['新規取込', '出力条件'])(
@@ -718,9 +744,13 @@ describe('job controls', () => {
     await user.click(
       await screen.findByRole('option', { name: '物流ライン構築' }),
     )
-    await user.click(screen.getByRole('button', { name: /処理種別/ }))
+    await user.click(
+      screen.getByRole('button', { name: /処理種別/, expanded: false }),
+    )
     await user.click(screen.getByRole('option', { name: '出力' }))
-    await user.click(screen.getByRole('button', { name: /状態$/ }))
+    await user.click(
+      screen.getByRole('button', { name: /状態$/, expanded: false }),
+    )
     await user.click(screen.getByRole('option', { name: '失敗' }))
     await user.click(screen.getByRole('button', { name: '絞り込む' }))
     expect(list).toHaveBeenCalledWith(
@@ -926,8 +956,8 @@ describe('job controls', () => {
     )
     renderPage(api)
     const user = userEvent.setup()
-    const row = (await screen.findAllByRole('row')).find((element) =>
-      within(element).queryByText('失敗'),
+    const row = (await screen.findByRole('cell', { name: '失敗' })).closest(
+      'tr',
     )!
     await user.click(within(row).getByRole('button', { name: '処理詳細' }))
     expect(

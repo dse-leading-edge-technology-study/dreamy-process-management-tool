@@ -3235,3 +3235,23 @@ describe('project custom attributes', () => {
     expect(imported.attributes.size).toBeUndefined()
   })
 })
+
+it('orders process subtrees before filtering out parents and slicing cursor pages', async () => {
+  const api = client()
+  const filters = {
+    projectId: 'project-4',
+    search: '作業',
+    limit: 4,
+    sorts: [],
+  }
+  const first = await api.list('processes', filters)
+  const next = await api.list('processes', {
+    ...filters,
+    cursor: first.nextCursor!,
+  })
+  expect([...first.items, ...next.items].map((row) => row.id)).toEqual(
+    ['1-1', '1-2', '1-3', '1-4', '1-5', '2-1', '2-2', '2-3'].map(
+      (suffix) => 'process-1x-1-' + suffix,
+    ),
+  )
+})

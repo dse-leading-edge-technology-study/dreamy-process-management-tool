@@ -19,6 +19,7 @@ import { useTranslation } from '../../shared/i18n'
 import { useDisplayPreferences } from '../../shared/hooks'
 import {
   Button,
+  ComboBoxField,
   ConfirmDialog,
   DataTable,
   Dialog,
@@ -26,7 +27,7 @@ import {
   ErrorState,
   Field,
   SegmentedControl,
-  Toolbar,
+  FilterBar,
 } from '../../shared/ui'
 import {
   filterMyProcesses,
@@ -35,6 +36,7 @@ import {
   type ProcessFilter,
 } from './model'
 import { namespace } from './messages'
+import styles from './my-work.module.css'
 
 const filters = ['all', 'today', 'week', 'overdue'] as const
 const filterKeys = {
@@ -62,6 +64,8 @@ export function MyProcesses({ projects, userId, locale }: Props) {
   const navigate = useNavigate()
   const save = useSave('processes')
   const [filter, setFilter] = useState<ProcessFilter>('all')
+  const [search, setSearch] = useState('')
+  const [projectId, setProjectId] = useState('')
   const [snapshot, setSnapshot] = useState<{
     process: Process
     baseline: string
@@ -71,16 +75,36 @@ export function MyProcesses({ projects, userId, locale }: Props) {
   const [progress, setProgress] = useState('')
   const [failed, setFailed] = useState(false)
   const today = toDateOnly(new Date(), display.timeZone)
+  const projectById = new Map(projects.map((item) => [item.id, item]))
+  const projectName = (item?: Project) => item?.names[locale] || item?.names.ja
+  const processName = (item: Process) => item.names[locale] || item.names.ja
+  const processProject = (item: Process) =>
+    projectName(projectById.get(item.projectId))
+  const warningText = (process: Process) => {
+    const warnings = processWarnings(process, today)
+    return warnings.length
+      ? warnings
+          .map((warning) =>
+            t(warning === 'overdue' ? 'warningOverdue' : 'warningBlocked'),
+          )
+          .join(' / ')
+      : t('noWarning')
+  }
+  const keyword = search.trim().normalize('NFKC').toLowerCase()
   const rows = filterMyProcesses(
     processes,
     userId,
-    projects.map((project) => project.id),
+    [...projectById.keys()],
     filter,
     today,
+  ).filter(
+    (item) =>
+      (!projectId || item.projectId === projectId) &&
+      (!keyword ||
+        processName(item).normalize('NFKC').toLowerCase().includes(keyword)),
   )
   const selected = snapshot?.process
-  const project = projects.find((item) => item.id === selected?.projectId)
-  const projectName = (item?: Project) => item?.names[locale] || item?.names.ja
+  const project = selected && projectById.get(selected.projectId)
   const parsed = /^\d{1,3}$/.test(progress.trim()) ? Number(progress) : NaN
   const valid = parsed >= 0 && parsed <= 100
   const metadata = useQuery({
@@ -134,7 +158,31 @@ export function MyProcesses({ projects, userId, locale }: Props) {
   if (mine.isError) return <ErrorState onRetry={() => void mine.refetch()} />
   return (
     <>
-      <Toolbar>
+      <FilterBar
+        className={styles.filters}
+        active={Boolean(search || projectId || filter !== 'all')}
+        onClear={() => {
+          setSearch('')
+          setProjectId('')
+          setFilter('all')
+        }}
+      >
+        <Field
+          label={t('processName')}
+          type="search"
+          value={search}
+          onChange={setSearch}
+        />
+        <ComboBoxField
+          label={t('project')}
+          value={projectId}
+          emptyLabel={t('allProjects')}
+          options={projects.map((item) => ({
+            value: item.id,
+            label: `${projectName(item)} (${item.code})`,
+          }))}
+          onChange={setProjectId}
+        />
         <SegmentedControl
           label={t('filterLabel')}
           value={filter}
@@ -145,13 +193,20 @@ export function MyProcesses({ projects, userId, locale }: Props) {
           onChange={setFilter}
         />
         <ReportButton
+          compact
           name="my-processes"
-          scope={JSON.stringify([filter, today, mine.dataUpdatedAt])}
+          scope={JSON.stringify([
+            filter,
+            search,
+            projectId,
+            today,
+            mine.dataUpdatedAt,
+          ])}
           empty={!rows.length}
           busy={mine.isFetching}
           read={() => tableReport(view.current, (process) => process.projectId)}
         />
-      </Toolbar>
+      </FilterBar>
       <DataTable
         tableId="my-processes"
         viewRef={view}
@@ -164,46 +219,40 @@ export function MyProcesses({ projects, userId, locale }: Props) {
             prefix: (process) => (
               <ProcessIcon process={process} catalog={icons.data} />
             ),
-            render: (process) => process.names[locale] || process.names.ja,
+            sortable: true,
+            sortValue: processName,
+            render: processName,
           },
           {
             key: 'projectId',
             label: t('projectName'),
-            kind: 'code',
-            render: (process) =>
-              projectName(
-                projects.find((item) => item.id === process.projectId),
-              ),
+            kind: 'name',
+            sortable: true,
+            sortValue: processProject,
+            render: processProject,
           },
           {
             key: 'endDate',
             label: t('dueDate'),
             kind: 'date',
+            sortable: true,
             render: (process) => display.formatDate(process.endDate),
           },
           {
             key: 'progress',
             label: t('progress'),
             kind: 'number',
+            sortable: true,
+            sortValue: (process) =>
+              process.progressUnset ? null : process.progress,
             render: (process) => processProgressText(process, display),
           },
           {
             key: 'warnings',
             label: t('warning'),
-            render: (process) => {
-              const warnings = processWarnings(process, today)
-              return warnings.length
-                ? warnings
-                    .map((warning) =>
-                      t(
-                        warning === 'overdue'
-                          ? 'warningOverdue'
-                          : 'warningBlocked',
-                      ),
-                    )
-                    .join(' / ')
-                : t('noWarning')
-            },
+            sortable: true,
+            sortValue: warningText,
+            render: warningText,
           },
         ]}
         rows={rows}

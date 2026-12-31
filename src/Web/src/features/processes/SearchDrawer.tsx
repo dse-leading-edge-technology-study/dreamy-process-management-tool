@@ -16,7 +16,11 @@ import {
   SelectField,
   Toolbar,
 } from '../../shared/ui'
-import { isBaselineCondition, type WorkspaceMode } from './workspace'
+import {
+  hasHierarchy,
+  isBaselineCondition,
+  type WorkspaceMode,
+} from './workspace'
 import { ApiFeedback } from './ApiFeedback'
 import { getOptionalColumns } from './columns'
 import styles from './processes.module.css'
@@ -29,6 +33,7 @@ export interface DisplaySettings {
   aggregate: 'none' | 'effort' | 'progress' | 'count'
   sorts: { field: string; direction: 'asc' | 'desc' }[]
   expandedIds: string[]
+  hierarchy?: SavedView['hierarchy']
 }
 interface SearchForm {
   search: string
@@ -63,6 +68,7 @@ export function SearchDrawer({
   const [columns, setColumns] = useState(settings.columns)
   const [extraSorts, setExtraSorts] = useState(settings.sorts.slice(1))
   const [viewError, setViewError] = useState('')
+  const hierarchyActive = hasHierarchy(settings)
   const baselineSearchable = mode !== 'list' && Boolean(filters.baselineId)
   const initialConditions = filters.conditions ?? []
   const {
@@ -133,6 +139,18 @@ export function SearchDrawer({
         type: attribute.type,
       })),
   ]
+  const sortFields = [
+    ...searchFields,
+    ...[
+      'dueDate',
+      'actualStartDate',
+      'actualEndDate',
+      'plannedApportionedEffort',
+      'barColor',
+    ]
+      .filter((id) => !searchFields.some((field) => field.id === id))
+      .map((id) => ({ id, label: t(id) })),
+  ]
   const normalized = (form: SearchForm): ListFilters => ({
     ...filters,
     search: form.search.trim() || undefined,
@@ -140,11 +158,11 @@ export function SearchDrawer({
     conditions: baselineSearchable
       ? form.conditions
       : [...form.conditions, ...initialConditions.filter(isBaselineCondition)],
-    sort: settings.expandedIds.length ? undefined : form.sortField || undefined,
-    direction: settings.expandedIds.length ? undefined : form.sortDirection,
+    sort: hierarchyActive ? undefined : form.sortField || undefined,
+    direction: hierarchyActive ? undefined : form.sortDirection,
     cursor: undefined,
     sorts:
-      settings.expandedIds.length || !form.sortField
+      hierarchyActive || !form.sortField
         ? []
         : [
             { field: form.sortField, direction: form.sortDirection },
@@ -182,6 +200,7 @@ export function SearchDrawer({
       columnWidths: settings.columnWidths,
       timeline: settings.timeline,
       expandedIds: settings.expandedIds,
+      hierarchy: settings.hierarchy,
       sorts: display(form).sorts,
     }
     try {
@@ -416,10 +435,10 @@ export function SearchDrawer({
               label={t('sort')}
               value={field.value}
               onChange={field.onChange}
-              disabled={settings.expandedIds.length > 0}
+              disabled={hierarchyActive}
               options={[
                 { value: '', label: t('none') },
-                ...searchFields.map((field) => ({
+                ...sortFields.map((field) => ({
                   value: field.id,
                   label: field.label,
                 })),
@@ -435,7 +454,7 @@ export function SearchDrawer({
               label={t('direction')}
               value={field.value}
               onChange={field.onChange}
-              disabled={settings.expandedIds.length > 0}
+              disabled={hierarchyActive}
               options={[
                 { value: 'asc', label: t('ascending') },
                 { value: 'desc', label: t('descending') },
@@ -455,8 +474,8 @@ export function SearchDrawer({
                   ),
                 )
               }
-              disabled={settings.expandedIds.length > 0}
-              options={searchFields.map((field) => ({
+              disabled={hierarchyActive}
+              options={sortFields.map((field) => ({
                 value: field.id,
                 label: field.label,
               }))}
@@ -476,7 +495,7 @@ export function SearchDrawer({
                   ),
                 )
               }
-              disabled={settings.expandedIds.length > 0}
+              disabled={hierarchyActive}
               options={[
                 { value: 'asc', label: t('ascending') },
                 { value: 'desc', label: t('descending') },
@@ -494,7 +513,7 @@ export function SearchDrawer({
           </div>
         ))}
         <Button
-          disabled={settings.expandedIds.length > 0}
+          disabled={hierarchyActive}
           disabledReason={t('common:disabledReasons.hierarchy')}
           onClick={() =>
             setExtraSorts((sorts) => [
@@ -505,9 +524,7 @@ export function SearchDrawer({
         >
           {t('addSort')}
         </Button>
-        {settings.expandedIds.length > 0 && (
-          <p role="status">{t('hierarchySort')}</p>
-        )}
+        {hierarchyActive && <p role="status">{t('hierarchySort')}</p>}
         <fieldset>
           <legend>{t('columns')}</legend>
           {getOptionalColumns(metadata?.attributes ?? []).map((column) => (

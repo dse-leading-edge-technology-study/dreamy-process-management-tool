@@ -77,6 +77,7 @@ import {
   validIconSettings,
 } from './processIcons'
 import { scheduleCalendar, workingDayPredicate } from './schedule'
+import { walkProcessHierarchy } from '../lib/processHierarchy'
 import { wbsNumberChanges } from './wbsNumbering'
 import { isResourceKind, machine } from './resourceLevels'
 import * as allocationDates from './allocationDates'
@@ -1379,6 +1380,8 @@ class PersistentWorkspaceApi implements StubApi {
       items = (items as Master[]).map((master) =>
         this.masterForRead(master),
       ) as ResourceMap[K][]
+    const hierarchyOrder =
+      resource === 'processes' && !filters.sort && !filters.sorts?.length
     if (resource === 'processes') {
       const rollup = await this.processRollup(items as Process[])
       items = (items as Process[]).map((row) =>
@@ -1390,17 +1393,22 @@ class PersistentWorkspaceApi implements StubApi {
         items as Project[],
       )) as ResourceMap[K][]
     }
-    const liveProjectIds = new Set(
+    const liveProjectCodes = new Map(
       (await this.db.all('projects'))
         .filter((row) => !row.deletedAt && this.visible('projects', row))
-        .map((row) => row.id),
+        .map((row) => [row.id, row.code]),
     )
     if (resource !== 'projects')
       items = items.filter(
         (entity) =>
           !field(entity, 'projectId') ||
-          liveProjectIds.has(String(field(entity, 'projectId'))),
+          liveProjectCodes.has(String(field(entity, 'projectId'))),
       )
+    if (hierarchyOrder) {
+      const ordered: Process[] = []
+      walkProcessHierarchy(items as Process[], (row) => ordered.push(row))
+      items = ordered as ResourceMap[K][]
+    }
     const activeAlertProcessIds = new Set(
       (await this.db.all('alerts'))
         .filter(
@@ -1554,21 +1562,61 @@ class PersistentWorkspaceApi implements StubApi {
     })
     const sort =
       filters.sort ?? (['processes', 'wbs'].includes(resource) ? 'order' : 'id')
-    items.sort((a, b) => {
-      for (const specification of filters.sorts ?? [
-        { field: sort, direction: filters.direction ?? 'asc' },
-      ]) {
-        const left = field(a, specification.field),
-          right = field(b, specification.field)
-        const comparison =
-          typeof left === 'number' && typeof right === 'number'
-            ? left - right
-            : String(left ?? '').localeCompare(String(right ?? ''))
-        if (comparison)
-          return comparison * (specification.direction === 'desc' ? -1 : 1)
+    const specifications = filters.sorts ?? [
+      { field: sort, direction: filters.direction ?? 'asc' },
+    ]
+    // Resolve derived columns before pagination, including aggregated statuses.
+    const delays = new Map<string, number | null>()
+    if (
+      resource === 'alerts' &&
+      specifications.some((item) => item.field === 'delay')
+    ) {
+      const processes = (await this.db.all('processes')).filter(
+        (process) =>
+          this.visible('processes', process) &&
+          liveProjectCodes.has(process.projectId),
+      )
+      const rollup = await this.processRollup(processes)
+      const prefs = (await this.db.metadata.get('preferences'))!
+        .value as Preferences
+      const today = toDateOnly(new Date(), prefs.timeZone)
+      for (const process of processes)
+        delays.set(
+          process.id,
+          processDelayDays(
+            this.applyRollup(process, rollup.get(process.id)),
+            today,
+          ),
+        )
+    }
+    const sortValue = (item: ResourceMap[K], key: string) => {
+      if (resource === 'alerts') {
+        const alert = item as ResourceMap['alerts']
+        if (key === 'delay')
+          return alert.processId ? delays.get(alert.processId) : null
+        if (key === 'project') return liveProjectCodes.get(alert.projectId)
       }
-      return a.id.localeCompare(b.id)
-    })
+      if (resource === 'jobs') {
+        const job = item as Job
+        if (key === 'rowCount') return job.rowCount ?? job.rows.length
+        if (key === 'name') return job.name || job.fileName
+      }
+      return field(item, key)
+    }
+    if (!hierarchyOrder)
+      items.sort((a, b) => {
+        for (const specification of specifications) {
+          const left = sortValue(a, specification.field),
+            right = sortValue(b, specification.field)
+          const comparison =
+            typeof left === 'number' && typeof right === 'number'
+              ? left - right
+              : String(left ?? '').localeCompare(String(right ?? ''))
+          if (comparison)
+            return comparison * (specification.direction === 'desc' ? -1 : 1)
+        }
+        return a.id.localeCompare(b.id)
+      })
     const fingerprint = stableJson({
       resource,
       ...filters,
@@ -5712,6 +5760,8 @@ class PersistentWorkspaceApi implements StubApi {
         !['ja', 'en'].includes(input.locale) ||
         !['light', 'dark', 'system'].includes(input.theme) ||
         !['HH:mm', 'h:mm a'].includes(input.timeFormat) ||
+        (input.processSort !== undefined &&
+          !['hierarchy', 'startDate', 'endDate'].includes(input.processSort)) ||
         (input.ganttOpening !== undefined &&
           !['today', 'start', 'previous'].includes(input.ganttOpening)) ||
         !['yyyy-MM-dd', 'dd/MM/yyyy', 'MM/dd/yyyy'].includes(

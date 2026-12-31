@@ -23,6 +23,9 @@ import {
   Button,
   Card,
   DataTable,
+  sortTableRows,
+  type Column,
+  type TableSort,
   Dialog,
   ErrorState,
   Field,
@@ -89,14 +92,168 @@ export default function WbsPage() {
     Boolean(tasks.data) &&
     (!querySelection || Boolean(selected))
   const allRows = hierarchyRows(tasks.data ?? [])
-  const rows = allRows.filter((task) =>
+  const filtered = allRows.filter((task) =>
     `${task.code} ${task.name}`
       .toLocaleLowerCase()
       .includes(search.toLocaleLowerCase()),
   )
   const language = i18n.resolvedLanguage === 'en' ? 'en' : 'ja'
+  const [sort, setSort] = useState<TableSort>()
+  const taskName = (task: Wbs) => task.names[language] || task.name
+  const taskKind = (task: Wbs) => t(task.kind)
+  const manualProgress = (task: Wbs) =>
+    (task.progressPolicy ?? metadata.data?.defaults.progressPolicy) ===
+      'manual' &&
+    !(metadata.data?.mode === 'same' && task.processIds.length > 0)
+  const date = (value: string | null) =>
+    value ? display.formatDate(value) : t('unscheduled')
+  const userNames = new Map(
+    metadata.data?.assignees.map((user) => [user.id, user.name]),
+  )
+  const taskCodes = new Map(allRows.map((task) => [task.id, task.code]))
+  const assignees = (task: Wbs) =>
+    task.assigneeIds
+      .map((assigneeId) => userNames.get(assigneeId) ?? assigneeId)
+      .join(', ')
+  const predecessors = (task: Wbs) =>
+    (task.dependencies ?? [])
+      .map((dependencyId) => taskCodes.get(dependencyId) ?? dependencyId)
+      .join(', ')
+  const deliverables = (task: Wbs) => (task.deliverables ?? []).join(', ')
+  const columns: Column<(typeof allRows)[number]>[] = [
+    {
+      key: 'code',
+      sortable: true,
+      label: t('code'),
+      kind: 'code',
+      render: (task) => (
+        <span style={{ paddingInlineStart: sort ? 0 : task.depth * 16 }}>
+          {task.code}
+        </span>
+      ),
+    },
+    {
+      key: 'name',
+      sortable: true,
+      label: t('name'),
+      kind: 'name',
+      render: taskName,
+      sortValue: taskName,
+    },
+    {
+      key: 'kind',
+      sortable: true,
+      label: t('kind'),
+      kind: 'status',
+      render: taskKind,
+      sortValue: taskKind,
+    },
+    {
+      key: 'startDate',
+      sortable: true,
+      label: t('startDate'),
+      kind: 'date',
+      width: 112,
+      whiteSpace: 'nowrap',
+      render: (task) => date(task.startDate),
+    },
+    {
+      key: 'endDate',
+      sortable: true,
+      label: t('endDate'),
+      kind: 'date',
+      width: 112,
+      whiteSpace: 'nowrap',
+      render: (task) => date(task.endDate),
+    },
+    {
+      key: 'assigneeIds',
+      sortable: true,
+      label: t('assignees'),
+      render: assignees,
+      sortValue: assignees,
+    },
+    {
+      key: 'progress',
+      sortable: true,
+      label: t('progress'),
+      kind: 'number',
+      minWidth: language === 'en' ? 172 : 120,
+      render: (task) => (
+        <span className={styles.progress}>
+          {manualProgress(task) && (
+            <span className={styles.manual}>{t('manual')}</span>
+          )}
+          <span>
+            {task.progress === null
+              ? t('missing')
+              : formatProgressNumber(task.progress, display)}
+          </span>
+        </span>
+      ),
+    },
+    {
+      key: 'remainingEffort',
+      sortable: true,
+      label: t('remaining'),
+      kind: 'number',
+      render: (task) =>
+        task.remainingEffort == null
+          ? t('missing')
+          : display.formatNumber(task.remainingEffort),
+    },
+    {
+      key: 'dependencies',
+      sortable: true,
+      label: t('predecessors'),
+      render: predecessors,
+      sortValue: predecessors,
+    },
+    {
+      key: 'deliverables',
+      sortable: true,
+      label: t('deliverables'),
+      render: deliverables,
+      sortValue: deliverables,
+    },
+    {
+      key: 'warnings',
+      sortable: true,
+      label: t('warning'),
+      sortValue: (task) =>
+        task.warnings?.map((warning) => warning.names[language]).join(', '),
+      render: (task) => (
+        <ul>
+          {task.warnings?.map((warning, index) => (
+            <li key={`${warning.code}:${index}`}>
+              {warning.processId &&
+              processes.data?.some(
+                (process) => process.id === warning.processId,
+              ) ? (
+                <Link to={`/projects/${id}/processes/${warning.processId}`}>
+                  {warning.names[language]}
+                </Link>
+              ) : (
+                <StatusBadge status="warning" label={warning.names[language]} />
+              )}
+            </li>
+          ))}
+        </ul>
+      ),
+    },
+    {
+      key: 'status',
+      sortable: true,
+      label: t('status'),
+      sortValue: (task) => t(task.status),
+      render: (task) => (
+        <StatusBadge status={task.status} label={t(task.status)} />
+      ),
+    },
+  ]
+  const rows = sortTableRows(filtered, columns, sort)
   const timeline = timelineForWbs(
-    rows.map((task) => ({ ...task, name: task.names[language] || task.name })),
+    rows.map((task) => ({ ...task, name: taskName(task) })),
   )
   const today = toDateOnly(new Date(), display.timeZone)
   const [includeToday, setIncludeToday] = useState<string>()
@@ -136,12 +293,6 @@ export default function WbsPage() {
           }
         : null))
     : null
-  const manualProgress = (task: Wbs) =>
-    (task.progressPolicy ?? metadata.data?.defaults.progressPolicy) ===
-      'manual' &&
-    !(metadata.data?.mode === 'same' && task.processIds.length > 0)
-  const date = (value: string | null) =>
-    value ? display.formatDate(value) : t('unscheduled')
   return (
     <div className={styles.page}>
       <ListPageHeader
@@ -247,6 +398,11 @@ export default function WbsPage() {
             >
               {t('today')}
             </Button>
+            {sort && (
+              <Button onClick={() => setSort(undefined)}>
+                {t('restoreOrder')}
+              </Button>
+            )}
           </FilterBar>
         }
       />
@@ -276,137 +432,9 @@ export default function WbsPage() {
             selectedIds={selectedIds}
             onSelectionChange={(ids) => setSelectedIds(ids.map(String))}
             onRowClick={(task) => setSelectedIds([task.id])}
-            columns={[
-              {
-                key: 'code',
-                label: t('code'),
-                kind: 'code',
-                render: (task) => (
-                  <span style={{ paddingInlineStart: task.depth * 16 }}>
-                    {task.code}
-                  </span>
-                ),
-              },
-              {
-                key: 'name',
-                label: t('name'),
-                kind: 'name',
-                render: (task) => task.names[language] || task.name,
-              },
-              {
-                key: 'kind',
-                label: t('kind'),
-                kind: 'status',
-                render: (task) => t(task.kind),
-              },
-              {
-                key: 'startDate',
-                label: t('startDate'),
-                kind: 'date',
-                width: 112,
-                whiteSpace: 'nowrap',
-                render: (task) => date(task.startDate),
-              },
-              {
-                key: 'endDate',
-                label: t('endDate'),
-                kind: 'date',
-                width: 112,
-                whiteSpace: 'nowrap',
-                render: (task) => date(task.endDate),
-              },
-              {
-                key: 'assigneeIds',
-                label: t('assignees'),
-                render: (task) =>
-                  task.assigneeIds
-                    .map(
-                      (assigneeId) =>
-                        metadata.data?.assignees.find(
-                          (user) => user.id === assigneeId,
-                        )?.name ?? assigneeId,
-                    )
-                    .join(', '),
-              },
-              {
-                key: 'progress',
-                label: t('progress'),
-                kind: 'number',
-                minWidth: language === 'en' ? 172 : 120,
-                render: (task) => (
-                  <span className={styles.progress}>
-                    {manualProgress(task) && (
-                      <span className={styles.manual}>{t('manual')}</span>
-                    )}
-                    <span>
-                      {task.progress === null
-                        ? t('missing')
-                        : formatProgressNumber(task.progress, display)}
-                    </span>
-                  </span>
-                ),
-              },
-              {
-                key: 'remainingEffort',
-                label: t('remaining'),
-                kind: 'number',
-                render: (task) =>
-                  task.remainingEffort == null
-                    ? t('missing')
-                    : display.formatNumber(task.remainingEffort),
-              },
-              {
-                key: 'dependencies',
-                label: t('predecessors'),
-                render: (task) =>
-                  (task.dependencies ?? [])
-                    .map(
-                      (dependencyId) =>
-                        allRows.find((row) => row.id === dependencyId)?.code ??
-                        dependencyId,
-                    )
-                    .join(', '),
-              },
-              {
-                key: 'deliverables',
-                label: t('deliverables'),
-                render: (task) => (task.deliverables ?? []).join(', '),
-              },
-              {
-                key: 'warnings',
-                label: t('warning'),
-                render: (task) => (
-                  <ul>
-                    {task.warnings?.map((warning, index) => (
-                      <li key={`${warning.code}:${index}`}>
-                        {warning.processId &&
-                        processes.data?.some(
-                          (process) => process.id === warning.processId,
-                        ) ? (
-                          <Link
-                            to={`/projects/${id}/processes/${warning.processId}`}
-                          >
-                            {warning.names[language]}
-                          </Link>
-                        ) : (
-                          <StatusBadge
-                            status="warning"
-                            label={warning.names[language]}
-                          />
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-                ),
-              },
-              {
-                key: 'status',
-                label: t('status'),
-                render: (task) => (
-                  <StatusBadge status={task.status} label={t(task.status)} />
-                ),
-              },
-            ]}
+            columns={columns}
+            sort={sort}
+            onSortChange={setSort}
           />
         </Card>
       )}

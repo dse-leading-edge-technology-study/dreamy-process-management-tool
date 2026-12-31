@@ -836,6 +836,7 @@ export interface Preferences {
   progressRounding?: 'round' | 'truncate'
   density: 'compact' | 'standard'
   weekStartsOn: 0 | 1
+  processSort?: 'hierarchy' | 'startDate' | 'endDate'
   ganttOpening?: 'today' | 'start' | 'previous'
   columns: Record<string, string[]>
   summaryMetrics: string[]
@@ -859,6 +860,11 @@ export interface TimelineDisplaySettings {
   labelWidth: number
   columns: string[]
 }
+export interface ProcessHierarchy {
+  // One-based visible level count. No limit means expand all by default.
+  levels?: number
+  collapsedIds: string[]
+}
 export interface SavedView {
   id: string
   name: string
@@ -869,6 +875,7 @@ export interface SavedView {
   groupBy?: string
   aggregate?: 'none' | 'effort' | 'progress' | 'count'
   expandedIds?: string[]
+  hierarchy?: ProcessHierarchy
   columnWidths?: Record<string, number>
   sorts?: { field: string; direction: 'asc' | 'desc' }[]
   timeline?: TimelineDisplaySettings
@@ -960,6 +967,7 @@ export interface ImportInput {
 export interface ProcessExportLayout {
   columns: { key: string; label: string }[]
   expandedIds: string[]
+  hierarchy?: ProcessHierarchy
   groupBy: string
 }
 export interface ExportInput {
