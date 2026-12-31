@@ -189,11 +189,13 @@ test('indents child process names to the right of their parent', async ({
     name.first().evaluate((el) => el.getBoundingClientRect().left)
   await expect(parentName.first()).toBeVisible()
   expect(await left(childName)).toBeGreaterThan(await left(parentName))
-  await page
-    .getByRole('button', { name: /を展開$/ })
+  const toggle = rows.first().getByRole('button', { expanded: true })
+  await toggle.click()
+  await rows
     .first()
+    .getByRole('button', { name: /を展開$/ })
     .click()
-  await expect(page.getByRole('button', { name: /を折畳$/ })).toBeVisible()
+  await expect(toggle).toBeVisible()
   expect(await left(childName)).toBeGreaterThan(await left(parentName))
 })
 
@@ -409,4 +411,72 @@ test('keeps the Gantt scrollbar visible when panes are stacked', async ({
   await view.click()
   await page.getByRole('button', { name: '左右分割' }).click()
   await expectGanttAtPaneBottom(page)
+})
+
+test('Gantt shares row expansion and visible levels with the process list', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 768 })
+  await page.goto('/projects/project-4/gantt?from=2026-10-01&to=2026-11-10')
+  const gantt = page.getByRole('region', { name: 'ガント', exact: true })
+  const named = (name: string) =>
+    gantt.getByRole('button', { name, exact: true })
+  const root = named('基本設計')
+  const group = named('基本設計 第1群')
+  const leaf = named('基本設計 作業 1-1')
+  await expect(leaf).toBeVisible()
+  await expect(
+    gantt.locator('[data-parent=true][data-status]').first(),
+  ).toBeAttached()
+  const left = async (row: typeof root) => (await row.boundingBox())!.x
+  expect((await left(group)) - (await left(root))).toBeCloseTo(16, 0)
+  expect((await left(leaf)) - (await left(group))).toBeCloseTo(16, 0)
+  await named('基本設計 第1群を折畳').press('Enter')
+  await expect(named('基本設計 第1群を展開')).toHaveAttribute(
+    'aria-expanded',
+    'false',
+  )
+  await expect(leaf).toHaveCount(0)
+  await expect(named('基本設計 作業 2-1')).toBeVisible()
+  await page.getByText('表示', { exact: true }).click()
+  await page.getByRole('button', { name: '工程一覧のみ', exact: true }).click()
+  const list = page.getByRole('region', { name: '工程一覧のみ', exact: true })
+  await expect(
+    list.getByRole('button', { name: '基本設計 第1群を展開' }),
+  ).toBeVisible()
+  await expect(
+    list.getByRole('button', { name: '基本設計 作業 1-1', exact: true }),
+  ).toHaveCount(0)
+  await page.getByText('表示', { exact: true }).click()
+  await page.getByLabel('工程の表示階層').selectOption('2')
+  await page.getByRole('button', { name: 'ガントのみ', exact: true }).click()
+  await expect(group).toBeVisible()
+  await expect(named('基本設計 作業 2-1')).toHaveCount(0)
+  await named('基本設計 第1群を展開').click()
+  await expect(leaf).toBeVisible()
+})
+
+test('sorts beyond the first page from the keyboard and restores the tree', async ({
+  page,
+}) => {
+  await page.goto('/projects/project-4/processes')
+  const header = page.getByRole('columnheader', {
+    name: '工程番号',
+    exact: true,
+  })
+  const button = header.getByRole('button', { name: '工程番号', exact: true })
+  const first = page.locator('main tbody tr').first()
+  await button.press('Enter')
+  await expect(header).toHaveAttribute('aria-sort', 'ascending')
+  await expect(first).toContainText('PJ-2026-004-1')
+  await expect(button).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(first).toContainText('PJ-2026-004-6-5-5')
+  await expect(button).toBeFocused()
+  await page.getByRole('button', { name: '階層の順に戻す' }).click()
+  await expect(first).toContainText('PJ-2026-004-1')
+  await expect(first.locator('button[aria-expanded]')).toHaveAttribute(
+    'aria-expanded',
+    'true',
+  )
 })

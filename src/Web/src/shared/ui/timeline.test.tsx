@@ -67,6 +67,42 @@ describe('Timeline', () => {
       expect(bar).toHaveAttribute('title', expect.stringContaining('25%'))
     },
   )
+  it('keeps the hierarchy control separate from the name and respects its column minimum', () => {
+    const open = vi.fn()
+    const toggle = vi.fn()
+    const { container } = render(
+      <Timeline
+        start="2026-11-01"
+        end="2026-11-30"
+        labelColumns={[{ id: 'name', label: 'Name', minWidth: 184 }]}
+        onRowClick={open}
+        rows={[
+          {
+            id: '1',
+            label: 'Design',
+            labelValues: { name: 'Design' },
+            labelPrefix: <button onClick={toggle}>Collapse</button>,
+            parent: true,
+            start: '2026-11-03',
+            end: '2026-11-05',
+          },
+        ]}
+      />,
+    )
+    expect(screen.getByRole('separator')).toHaveAttribute(
+      'aria-valuemin',
+      '184',
+    )
+    expect(container.querySelector('[data-parent="true"]')).toHaveClass(
+      styles.bar,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse' }))
+    expect(toggle).toHaveBeenCalledOnce()
+    expect(open).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Design' }))
+    expect(open).toHaveBeenCalledOnce()
+  })
+
   it('resizes the label pane with the keyboard and pointer without changing dates', () => {
     const onLabelWidthChange = vi.fn()
     render(

@@ -45,6 +45,7 @@ function PreferencesForm({ preferences }: { preferences: Preferences }) {
     'progressFractionDigits',
     'progressRounding',
     'density',
+    'processSort',
     'ganttOpening',
     'weekStartsOn',
     'capacityProjectId',
@@ -118,6 +119,10 @@ function PreferencesForm({ preferences }: { preferences: Preferences }) {
             : latest.progressRounding,
         density:
           draft.density !== base.density ? draft.density : latest.density,
+        processSort:
+          draft.processSort !== base.processSort
+            ? draft.processSort
+            : latest.processSort,
         ganttOpening:
           draft.ganttOpening !== base.ganttOpening
             ? draft.ganttOpening
@@ -196,6 +201,26 @@ function PreferencesForm({ preferences }: { preferences: Preferences }) {
               value,
               label: t(value),
             }))}
+          />
+          <SelectField
+            native
+            label={t('processSort')}
+            name="processSort"
+            value={draft.processSort ?? 'hierarchy'}
+            onChange={(value) =>
+              change(
+                'processSort',
+                value === 'startDate' || value === 'endDate'
+                  ? value
+                  : undefined,
+              )
+            }
+            disabled={save.isPending}
+            options={[
+              { value: 'hierarchy', label: t('hierarchy') },
+              { value: 'startDate', label: t('startDate') },
+              { value: 'endDate', label: t('endDate') },
+            ]}
           />
           <SelectField
             native

@@ -25,6 +25,7 @@ import {
   Button,
   ComboBoxField,
   DataTable,
+  type TableSort,
   ErrorState,
   Field,
   FilterBar,
@@ -50,6 +51,7 @@ export default function AlertsPage() {
   const view = useRef<TableView<Alert>>(null)
   const [params, setParams] = useSearchParams()
   const [draft, setDraft] = useState(() => Object.fromEntries(params))
+  const [sort, setSort] = useState<TableSort>()
   const [cursors, setCursors] = useState<string[]>([])
   const [resetKey, setResetKey] = useState(0)
   const [advanced, setAdvanced] = useState(() =>
@@ -77,6 +79,12 @@ export default function AlertsPage() {
   const filters = alertFilters(params, cursors.at(-1), display.timeZone)
   const alerts = useCollection('alerts', {
     ...filters,
+    sort: sort?.key ?? filters.sort,
+    direction: sort
+      ? sort.direction === 'ascending'
+        ? 'asc'
+        : 'desc'
+      : filters.direction,
     status: status === 'all' ? undefined : status,
   })
   const checked =
@@ -491,7 +499,6 @@ export default function AlertsPage() {
           </Toolbar>
         )}
       </ListPageHeader>
-      {alerts.isPending && <p role="status">{t('loading')}</p>}
       {[definitions, alertTypes, processes, projects].map(
         (query, index) =>
           query.error && (
@@ -521,12 +528,19 @@ export default function AlertsPage() {
           }}
         />
       )}
-      {alerts.data && (
+      {!sort && alerts.isPending && <p role="status">{t('loading')}</p>}
+      {(alerts.data || (sort && alerts.isPending)) && (
         <DataTable
           viewRef={view}
           tableId="alerts"
           fill
-          rows={alerts.data.items}
+          sort={sort}
+          onSortChange={(next) => {
+            setCursors([])
+            setSort(next)
+          }}
+          loading={alerts.isPending}
+          rows={alerts.data?.items ?? []}
           rowKey={(alert) => alert.id}
           rowLabel={(alert) =>
             [
@@ -545,7 +559,7 @@ export default function AlertsPage() {
                   const previous = new Map(checked.map((row) => [row.id, row]))
                   setSelection({
                     scope,
-                    rows: alerts.data.items
+                    rows: (alerts.data?.items ?? [])
                       .filter((item) => chosen.has(item.id))
                       .map((item) => previous.get(item.id) ?? item),
                   })
@@ -568,6 +582,7 @@ export default function AlertsPage() {
             },
             {
               key: 'type',
+              sortable: true,
               label: t('type'),
               kind: 'status',
               render: (alert) => t(`types.${alert.type}`),
@@ -602,6 +617,7 @@ export default function AlertsPage() {
             },
             {
               key: 'project',
+              sortable: true,
               label: t('project'),
               kind: 'name',
               render: (alert) =>
@@ -646,6 +662,7 @@ export default function AlertsPage() {
             },
             {
               key: 'delay',
+              sortable: true,
               label: t('delayDays'),
               kind: 'number',
               render: (alert) => {

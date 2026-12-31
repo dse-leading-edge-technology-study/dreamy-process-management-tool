@@ -17,6 +17,45 @@ import { createStubApi } from '../../shared/api/stub'
 
 registerNamespace(messages.namespace, messages)
 describe('WbsPage', () => {
+  it('sorts tasks and the Gantt together, keeping selection when restoring the hierarchy', async () => {
+    const api = createStubApi({ databaseName: crypto.randomUUID() })
+    const client = new QueryClient()
+    try {
+      render(
+        <MemoryRouter initialEntries={['/projects/project-1/wbs']}>
+          <QueryClientProvider client={client}>
+            <ApiProvider api={api}>
+              <Routes>
+                <Route path="/projects/:id/wbs" element={<WbsPage />} />
+              </Routes>
+            </ApiProvider>
+          </QueryClientProvider>
+        </MemoryRouter>,
+      )
+      const task = await screen.findByRole(
+        'checkbox',
+        { name: '1 設計を選択' },
+        { timeout: 5000 },
+      )
+      const gantt = await screen.findByRole('region', { name: 'ガント' })
+      fireEvent.click(task)
+      const code = screen.getByRole('button', { name: 'WBS番号' })
+      fireEvent.click(code)
+      fireEvent.click(code)
+      const firstTask = () => screen.getAllByRole('row')[1]
+      const firstLabel = () => within(gantt).getAllByRole('checkbox')[0]
+      expect(firstTask()).toHaveTextContent('引渡し')
+      expect(firstLabel()).toHaveAccessibleName('引渡しを選択')
+      fireEvent.click(screen.getByRole('button', { name: '階層の順に戻す' }))
+      expect(firstTask()).toHaveTextContent('設計')
+      expect(firstLabel()).toHaveAccessibleName('設計を選択')
+      expect(task).toBeChecked()
+    } finally {
+      client.clear()
+      await api.dispose()
+    }
+  })
+
   it('does not open writable issue deep links for a guest with read-only task access', async () => {
     const api = {
       list: async (resource: string) => ({

@@ -64,6 +64,8 @@ export interface TimelineRow {
   label: string
   barLabel?: string
   labelIcon?: ReactNode
+  labelPrefix?: ReactNode
+  parent?: boolean
   labelValues?: Record<string, string>
   start: DateOnly | null
   end: DateOnly | null
@@ -125,7 +127,12 @@ export interface TimelineProps {
   labelWidth?: number
   labelResizeDisabled?: boolean
   onLabelWidthChange?: (width: number) => void
-  labelColumns?: readonly { id: string; label: string }[]
+  labelColumns?: readonly {
+    id: string
+    label: string
+    minWidth?: number
+    grow?: boolean
+  }[]
   // Unique key per screen for saving the label column widths the user changes.
   labelColumnsId?: string
   labelControls?: ReactNode
@@ -244,8 +251,6 @@ export function Timeline({
   const milestoneRowIds = new Set(
     milestones.map((milestone) => milestone.rowId),
   )
-  const clampWidth = (value: number) =>
-    Math.max(labelPaneMinWidth, Math.min(labelPaneMaxWidth, value))
   const labelColumnWidths = useColumnWidths(labelColumnsId)
   const [labelColumnDraft, setLabelColumnDraft] = useState<{
     id: string
@@ -347,6 +352,11 @@ export function Timeline({
   // Changed columns must fit in the widest pane, so the pane never cuts off
   // a column or its resize handle.
   const labelColumnsBudget = labelPaneMaxWidth - labelPaneOverhead
+  const columnMin = (id: string) =>
+    Math.max(
+      labelColumnMinWidth,
+      labelColumns?.find((column) => column.id === id)?.minWidth ?? 0,
+    )
   const labelColumnWidthMap = (() => {
     const result: Record<string, number> = {}
     if (!labelColumns) return result
@@ -357,20 +367,20 @@ export function Timeline({
           : labelColumnWidths.widths[column.id]
       if (saved !== undefined)
         result[column.id] = Math.max(
-          labelColumnMinWidth,
+          columnMin(column.id),
           Math.min(labelColumnMaxWidth, saved),
         )
     }
     let excess =
       labelColumns.reduce(
-        (total, column) => total + (result[column.id] ?? labelColumnMinWidth),
+        (total, column) => total + (result[column.id] ?? columnMin(column.id)),
         0,
       ) - labelColumnsBudget
     for (const column of [...labelColumns].reverse()) {
       if (excess <= 0) break
       const width = result[column.id]
       if (width === undefined) continue
-      const cut = Math.min(excess, width - labelColumnMinWidth)
+      const cut = Math.min(excess, width - columnMin(column.id))
       result[column.id] = width - cut
       excess -= cut
     }
@@ -380,7 +390,7 @@ export function Timeline({
     labelColumnWidthMap[id]
   const labelColumnMax = (id: string) =>
     Math.max(
-      labelColumnMinWidth,
+      columnMin(id),
       Math.min(
         labelColumnMaxWidth,
         labelColumnsBudget -
@@ -391,19 +401,21 @@ export function Timeline({
                 total +
                 (labelColumnWidth(column.id) ??
                   labelRendered[column.id] ??
-                  labelColumnMinWidth),
+                  columnMin(column.id)),
               0,
             ),
       ),
     )
   const labelColumnsCustomized = Boolean(
-    labelColumns?.some((column) => labelColumnWidth(column.id) !== undefined),
+    labelColumns?.some(
+      (column) => column.minWidth || labelColumnWidth(column.id) !== undefined,
+    ),
   )
   // Changed label columns keep their width; the pane grows to fit them.
   const labelColumnsWidth = labelColumns
     ? labelColumns.reduce(
         (total, column) =>
-          total + (labelColumnWidth(column.id) ?? labelColumnMinWidth),
+          total + (labelColumnWidth(column.id) ?? columnMin(column.id)),
         labelPaneOverhead,
       )
     : 0
@@ -412,13 +424,14 @@ export function Timeline({
   const defaultLabelWidth = viewportWidth
     ? Math.min(240, viewportWidth - labelPaneMinWidth)
     : 240
+  const minimumPaneWidth = Math.max(
+    labelPaneMinWidth,
+    labelColumnsCustomized ? labelColumnsWidth : 0,
+  )
+  const clampWidth = (value: number) =>
+    Math.max(minimumPaneWidth, Math.min(labelPaneMaxWidth, value))
   const paneWidth = showLabels
-    ? clampWidth(
-        Math.max(
-          resizingWidth ?? labelWidth ?? defaultLabelWidth,
-          labelColumnsCustomized ? labelColumnsWidth : 0,
-        ),
-      )
+    ? clampWidth(resizingWidth ?? labelWidth ?? defaultLabelWidth)
     : 0
   function changeLabelColumnWidth(id: string, width: number | undefined) {
     if (!labelColumns) return
@@ -786,7 +799,7 @@ export function Timeline({
                   .map((column) => {
                     const width = labelColumnWidth(column.id)
                     return width === undefined
-                      ? `minmax(${labelColumnsCustomized ? labelColumnMinWidth : 0}px, 1fr)`
+                      ? `minmax(${labelColumnsCustomized ? columnMin(column.id) : 0}px, ${column.grow ? '3fr' : '1fr'})`
                       : `${width}px`
                   })
                   .join(' ')
@@ -868,16 +881,16 @@ export function Timeline({
                             width={
                               labelColumnWidth(column.id) ??
                               labelRendered[column.id] ??
-                              labelColumnMinWidth
+                              columnMin(column.id)
                             }
-                            min={labelColumnMinWidth}
+                            min={columnMin(column.id)}
                             max={labelColumnMax(column.id)}
                             measure={() =>
                               labelHeaders.current
                                 .get(column.id)
                                 ?.getBoundingClientRect().width ||
                               labelColumnWidth(column.id) ||
-                              labelColumnMinWidth
+                              columnMin(column.id)
                             }
                             describedBy={labelColumnHint}
                             onPreview={(width) =>
@@ -935,7 +948,7 @@ export function Timeline({
                     role="separator"
                     aria-label={t('timelineLabelWidth')}
                     aria-orientation="vertical"
-                    aria-valuemin={160}
+                    aria-valuemin={minimumPaneWidth}
                     aria-valuemax={960}
                     aria-valuenow={paneWidth}
                     aria-disabled={labelResizeDisabled || undefined}
@@ -1247,12 +1260,14 @@ export function Timeline({
                               <span
                                 key={column.id}
                                 className={
-                                  column.id === 'name' && row.labelIcon
+                                  column.id === 'name' &&
+                                  (row.labelIcon || row.labelPrefix)
                                     ? styles.iconLabel
                                     : undefined
                                 }
                                 title={row.labelValues?.[column.id]}
                               >
+                                {column.id === 'name' && row.labelPrefix}
                                 {column.id === 'name' && row.labelIcon}
                                 {onRowClick && column.id === 'name' ? (
                                   <button
@@ -1266,8 +1281,9 @@ export function Timeline({
                               </span>
                             ))}
                           </div>
-                        ) : row.labelIcon ? (
+                        ) : row.labelIcon || row.labelPrefix ? (
                           <span className={styles.iconLabel} title={row.label}>
+                            {row.labelPrefix}
                             {row.labelIcon}
                             {actionLabel ?? row.label}
                           </span>
@@ -1351,6 +1367,7 @@ export function Timeline({
                       <div
                         className={styles.bar}
                         data-status={row.status}
+                        data-parent={row.parent || undefined}
                         data-gesture-active={Boolean(preview)}
                         style={{
                           left,

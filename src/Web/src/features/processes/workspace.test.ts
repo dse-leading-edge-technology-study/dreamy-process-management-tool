@@ -4,6 +4,7 @@ import {
   initialWorkspace,
   workspaceReducer,
   shiftDate,
+  hasHierarchy,
   getVisibleTree,
   getProcessDepths,
   validateDates,
@@ -80,6 +81,49 @@ describe('process workspace state', () => {
     expect(
       getVisibleTree(rows, ['parent', 'child']).map((row) => row.id),
     ).toEqual(['parent', 'child', 'grandchild'])
+  })
+
+  it('retains row overrides when changing modes, expanding a parent and loading another page', () => {
+    const rows = [
+      { id: 'a', parentId: null, projectId: 'p', order: 0 },
+      { id: 'b', parentId: 'a', projectId: 'p', order: 1 },
+      { id: 'c', parentId: 'b', projectId: 'p', order: 1 },
+      { id: 'd', parentId: null, projectId: 'p', order: 1 },
+      { id: 'e', parentId: 'd', projectId: 'p', order: 1 },
+    ]
+    let state = initialWorkspace('gantt', '', '')
+    const shown = (count = rows.length) =>
+      getVisibleTree(
+        rows.slice(0, count),
+        state.expandedIds,
+        state.hierarchy,
+      ).map((row) => row.id)
+    const toggle = (id: string, depth: number) => {
+      state = workspaceReducer(state, { type: 'toggleRow', id, depth })
+    }
+    toggle('a', 0)
+    expect(shown(3)).toEqual(['a'])
+    expect(shown()).toEqual(['a', 'd', 'e'])
+    toggle('a', 0)
+    expect(hasHierarchy(state)).toBe(false)
+    state = workspaceReducer(state, {
+      type: 'expand',
+      ids: [],
+      hierarchy: { levels: 2, collapsedIds: [] },
+    })
+    expect(shown()).toEqual(['a', 'b', 'd', 'e'])
+    toggle('b', 1)
+    toggle('a', 0)
+    state = workspaceReducer(state, { type: 'mode', mode: 'list' })
+    expect(shown()).toEqual(['a', 'd', 'e'])
+    toggle('a', 0)
+    expect(shown()).toEqual(['a', 'b', 'c', 'd', 'e'])
+    toggle('b', 1)
+    expect(shown()).toEqual(['a', 'b', 'd', 'e'])
+    state = workspaceReducer(state, { type: 'expand', ids: ['a'] })
+    toggle('a', 0)
+    expect(shown()).toEqual(['a', 'd'])
+    expect(hasHierarchy(state)).toBe(true)
   })
 
   it('uses date-only arithmetic across month and daylight saving boundaries', () => {

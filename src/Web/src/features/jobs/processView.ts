@@ -6,7 +6,7 @@ import type {
   WorkspaceApi,
 } from '../../shared/api'
 import { getOptionalColumns } from '../processes/columns'
-import { getVisibleTree } from '../processes/workspace'
+import { getVisibleTree, hasHierarchy } from '../processes/workspace'
 import {
   groupProcessRows,
   processColumnText,
@@ -23,8 +23,9 @@ export type ProcessViewRef = RefObject<{
 export class ViewChangedError extends Error {}
 
 export function orderedViewRows(rows: Process[], view: ProcessExportLayout) {
-  if (view.expandedIds.length) return getVisibleTree(rows, view.expandedIds)
-  const groups = groupProcessRows(rows, view.groupBy, view.expandedIds)
+  if (hasHierarchy(view))
+    return getVisibleTree(rows, view.expandedIds, view.hierarchy)
+  const groups = groupProcessRows(rows, view.groupBy)
   return groups ? [...groups.values()].flat() : rows
 }
 

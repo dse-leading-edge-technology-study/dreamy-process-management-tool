@@ -11,14 +11,19 @@
   );
 }
 
+.filters > div:has(> input.dateStartFilter),
 .filters > div:has(> input.dateEndFilter) {
   flex-basis: 240px;
   width: 240px;
 }
 
 @media (max-width: 1279px) {
-  .filters > .statusFilter,
-  .filters > div:has(> input.dateStartFilter) {
+  .filters > div:has(> input.dateStartFilter),
+  .filters > div:has(> input.dateEndFilter) {
+    flex-basis: 200px;
+    width: 200px;
+  }
+  .filters > .statusFilter {
     max-width: 140px;
   }
 }

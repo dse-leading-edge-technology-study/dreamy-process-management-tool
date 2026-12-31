@@ -78,6 +78,18 @@ it('preserves sort order within groups and honors collapsed subtrees before grou
   expect(
     orderedViewRows(source, { ...view, expandedIds: ['a'] }).map((r) => r.id),
   ).toEqual(['a', 'c', 'b'])
+  expect(
+    orderedViewRows(source, {
+      ...view,
+      hierarchy: { collapsedIds: ['a'] },
+    }).map((r) => r.id),
+  ).toEqual(['a', 'b', 'x'])
+  expect(
+    orderedViewRows(source, {
+      ...view,
+      hierarchy: { levels: 1, collapsedIds: [] },
+    }).map((r) => r.id),
+  ).toEqual(['a', 'b'])
   expect(orderedViewRows(source, { ...view, groupBy: '' })).toEqual(source)
 })
 

@@ -1,3 +1,4 @@
+import { hasHierarchy } from '../processes/workspace'
 import type { TFunction } from 'i18next'
 import type { Job, ListFilters } from '../../shared/api'
 
@@ -56,7 +57,7 @@ export function describeOutputConditions(
         : []
     add(
       'sorting',
-      context.view.expandedIds.length
+      hasHierarchy(context.view)
         ? t('hierarchy')
         : sorts
             .map(({ field, direction }) => {

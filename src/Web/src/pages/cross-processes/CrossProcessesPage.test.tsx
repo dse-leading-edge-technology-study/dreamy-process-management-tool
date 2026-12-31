@@ -254,3 +254,23 @@ it('shows reversed-period feedback associated with the end-date filter', async (
   expect(endDate).toHaveAttribute('aria-describedby', error.id)
   expect(endDate).toHaveClass(styles.dateEndFilter)
 })
+
+it('keeps the process list and Gantt in the same order after header sorting', async () => {
+  setup()
+  await screen.findByRole('option', { name: '作業' })
+  await userEvent.selectOptions(screen.getByLabelText('工程種別'), 'WORK')
+  const table = await screen.findByRole('region', { name: '工程一覧' })
+  const gantt = await screen.findByRole('region', { name: 'ガント' })
+  const header = within(table).getByRole('columnheader', { name: '案件番号' })
+  const toggle = within(header).getByRole('button')
+  await userEvent.click(toggle)
+  await userEvent.click(toggle)
+  expect(header).toHaveAttribute('aria-sort', 'descending')
+  expect(within(table).getAllByRole('link')[0].getAttribute('href')).toContain(
+    '/project-2/',
+  )
+  const project = await api.get('projects', 'project-2')
+  expect(within(gantt).getAllByRole('button')[0]).toHaveAccessibleName(
+    expect.stringContaining(project.names.ja),
+  )
+})

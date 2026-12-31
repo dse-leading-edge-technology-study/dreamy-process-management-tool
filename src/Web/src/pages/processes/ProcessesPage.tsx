@@ -75,6 +75,7 @@ import {
 import type {
   Column,
   ColumnWidths,
+  TableSort,
   TimelineScale,
   WeekLabelMode,
 } from '../../shared/ui'
@@ -89,6 +90,8 @@ import {
   workspaceReducer,
   getVisibleTree,
   getProcessDepths,
+  hasHierarchy,
+  expansionState,
   validateDates,
   readSearchFilters,
   writeSearchFilters,
@@ -257,6 +260,7 @@ export default function ProcessesPage() {
         : ['status', 'progress', 'startDate', 'endDate'],
     [tabletColumns],
   )
+  const preferredSort = preferences.data?.processSort
   const settings = useMemo<DisplaySettings>(
     () => ({
       columns: preferences.data?.columns.processes ?? defaultColumns,
@@ -264,12 +268,16 @@ export default function ProcessesPage() {
       timeline: preferences.data?.timeline,
       groupBy: '',
       aggregate: 'none',
-      sorts: [],
+      sorts:
+        preferredSort && preferredSort !== 'hierarchy'
+          ? [{ field: preferredSort, direction: 'asc' }]
+          : [],
       expandedIds: [],
       ...settingsOverride,
     }),
     [
       settingsOverride,
+      preferredSort,
       preferences.data?.columns,
       preferences.data?.timeline,
       defaultColumns,
@@ -367,10 +375,26 @@ export default function ProcessesPage() {
   const [baselineId, setBaselineId] = useState(restored?.baselineId ?? '')
   useLayoutEffect(() => {
     if (cross || !id || !tabs) return
-    const { mode, filters, startDate, endDate, scroll, expandedIds } = state
+    const {
+      mode,
+      filters,
+      startDate,
+      endDate,
+      scroll,
+      expandedIds,
+      hierarchy,
+    } = state
     tabs.byProject.set(id, {
       url,
-      workspace: { mode, filters, startDate, endDate, scroll, expandedIds },
+      workspace: {
+        mode,
+        filters,
+        startDate,
+        endDate,
+        scroll,
+        expandedIds,
+        hierarchy,
+      },
       settings: settingsOverride,
       scale,
       weekLabelMode,
@@ -421,7 +445,7 @@ export default function ProcessesPage() {
   const fallbackFocus = useRef<HTMLButtonElement>(null)
   const session = useSession()
   const timelineSettings = settings.timeline ?? {
-    labelWidth: 420,
+    labelWidth: 460,
     columns: defaultTimelineColumns,
   }
   // The process name column is required, even when a saved setting omits it.
@@ -521,6 +545,7 @@ export default function ProcessesPage() {
   const ganttVisible = state.mode !== 'list'
   const assignedGantt = ganttVisible && assigned
   const activeBaselineId = ganttVisible ? baselineId || undefined : undefined
+  const hierarchyActive = hasHierarchy(state)
   const filters: ListFilters = useMemo(
     () => ({
       ...state.filters,
@@ -541,15 +566,17 @@ export default function ProcessesPage() {
       assigneeId: assignedGantt
         ? session.data?.user?.id
         : state.filters.assigneeId,
-      sort: state.expandedIds.length ? undefined : state.filters.sort,
-      sorts: state.expandedIds.length ? undefined : settings.sorts,
+      sort: hierarchyActive ? undefined : settings.sorts[0]?.field,
+      direction: hierarchyActive ? undefined : settings.sorts[0]?.direction,
+      sorts:
+        hierarchyActive || !settings.sorts.length ? undefined : settings.sorts,
       limit: 60,
     }),
     [
       state.filters,
       state.startDate,
       state.endDate,
-      state.expandedIds.length,
+      hierarchyActive,
       settings.sorts,
       projectIds,
       cross,
@@ -573,22 +600,67 @@ export default function ProcessesPage() {
     () => collection.data?.pages.flatMap((page) => page.items) ?? [],
     [collection.data],
   )
-  const tree = useMemo(
-    () => getVisibleTree(rows, state.expandedIds),
-    [rows, state.expandedIds],
+  const visible = useMemo(
+    () =>
+      hierarchyActive
+        ? getVisibleTree(rows, state.expandedIds, state.hierarchy)
+        : rows,
+    [hierarchyActive, rows, state.expandedIds, state.hierarchy],
   )
-  const visible = state.expandedIds.length ? tree : rows
-  const depths = useMemo(() => getProcessDepths(rows), [rows])
+  const primarySort = filters.sorts?.[0]
+  // When rows are sorted independently, adjacent rows no longer form a tree.
+  const depths = useMemo(
+    () => (primarySort ? new Map<string, number>() : getProcessDepths(rows)),
+    [primarySort, rows],
+  )
   const maxDepth = useMemo(() => {
     let max = 0
     for (const depth of depths.values()) max = Math.max(max, depth)
     return max
   }, [depths])
-  const parentIds = new Set(
+  const loadedParents = new Set(
     rows
       .map((process) => process.parentId)
       .filter((parentId): parentId is string => parentId !== null),
   )
+  const parentIds = new Set(loadedParents)
+  const nameMinWidth =
+    columnMinWidth({ kind: 'name' }) + maxDepth * processIndentStep
+  const { isExpanded, expanded, collapsed } = expansionState(state)
+  const customLevels = expanded.size > 0 || collapsed.size > 0
+  function showLevels(levels?: number) {
+    dispatch({
+      type: 'expand',
+      ids: [],
+      hierarchy: levels ? { levels, collapsedIds: [] } : undefined,
+    })
+  }
+  function treeControl(row: Process) {
+    if (primarySort) return null
+    const depth = depths.get(row.id) ?? 0
+    const expanded = isExpanded(row.id, depth)
+    return (
+      <span
+        className={styles.treeToggle}
+        style={{ marginInlineStart: depth * processIndentStep }}
+      >
+        {loadedParents.has(row.id) && (
+          <Button
+            variant="ghost"
+            size="compact"
+            aria-expanded={expanded}
+            aria-label={t(expanded ? 'collapseRow' : 'expandRow', {
+              name: row.name,
+            })}
+            onClick={() => dispatch({ type: 'toggleRow', id: row.id, depth })}
+            onDoubleClick={(event) => event.stopPropagation()}
+          >
+            {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+          </Button>
+        )}
+      </span>
+    )
+  }
   const hierarchyBatches =
     state.mode === 'gantt'
       ? []
@@ -731,7 +803,11 @@ export default function ProcessesPage() {
   )
   function apply(filters: ListFilters, display: DisplaySettings) {
     dispatch({ type: 'apply', filters })
-    dispatch({ type: 'expand', ids: display.expandedIds })
+    dispatch({
+      type: 'expand',
+      ids: display.expandedIds,
+      hierarchy: display.hierarchy,
+    })
     setSettingsOverride(display)
     setSearch(writeSearchFilters(search, filters), { replace: true })
   }
@@ -750,7 +826,11 @@ export default function ProcessesPage() {
     if (mode) changeMode(mode, next)
     else setSearch(next, { replace: true })
     dispatch({ type: 'apply', filters: view.filters })
-    dispatch({ type: 'expand', ids: view.expandedIds ?? [] })
+    dispatch({
+      type: 'expand',
+      ids: view.expandedIds ?? [],
+      hierarchy: view.hierarchy,
+    })
     setSettingsOverride({
       columns: view.columns,
       groupBy: view.groupBy ?? '',
@@ -758,7 +838,17 @@ export default function ProcessesPage() {
       columnWidths: view.columnWidths ?? {},
       timeline: view.timeline ?? preferences.data?.timeline,
       expandedIds: view.expandedIds ?? [],
-      sorts: view.sorts ?? [],
+      sorts:
+        view.sorts ??
+        view.filters.sorts ??
+        (view.filters.sort
+          ? [
+              {
+                field: view.filters.sort,
+                direction: view.filters.direction ?? 'asc',
+              },
+            ]
+          : []),
     })
   }
   function changePeriod(startDate: string, endDate: string) {
@@ -888,9 +978,24 @@ export default function ProcessesPage() {
     resources: resources.data?.items,
     pendingIds,
   } as const
+  function changeSort(sort?: TableSort) {
+    setSettingsOverride((current) => ({
+      ...current,
+      sorts: sort
+        ? [
+            {
+              field: sort.key,
+              direction: sort.direction === 'ascending' ? 'asc' : 'desc',
+            },
+          ]
+        : [],
+      ...(!sort && { groupBy: '' }),
+    }))
+  }
   const columns: Column<Process>[] = [
     {
       key: 'code',
+      sortable: !hierarchyActive,
       label: t('code'),
       kind: 'code',
       width: 110,
@@ -906,50 +1011,21 @@ export default function ProcessesPage() {
     },
     {
       key: 'name',
+      sortable: !hierarchyActive,
       label: t('name'),
       kind: 'name',
       width: 180,
-      minWidth: columnMinWidth({ kind: 'name' }) + maxDepth * processIndentStep,
+      minWidth: nameMinWidth,
       grow: true,
       pinned: true,
       render: (row) => {
         const depth = depths.get(row.id) ?? 0
-        const hasChildren = rows.some((child) => child.parentId === row.id)
-        const expanded = state.expandedIds.includes(row.id)
         return (
           <div
             className={styles.treeName}
             style={{ '--tree-depth': depth } as CSSProperties}
           >
-            <span
-              aria-hidden="true"
-              className={styles.treeIndent}
-              style={{ flex: `0 0 ${depth * processIndentStep}px` }}
-            />
-            <span className={styles.treeToggle}>
-              {hasChildren && (
-                <Button
-                  variant="ghost"
-                  aria-label={t(expanded ? 'collapseRow' : 'expandRow', {
-                    name: row.name,
-                  })}
-                  onClick={() =>
-                    dispatch({
-                      type: 'expand',
-                      ids: expanded
-                        ? state.expandedIds.filter((id) => id !== row.id)
-                        : [...state.expandedIds, row.id],
-                    })
-                  }
-                >
-                  {expanded ? (
-                    <ChevronDown size={14} />
-                  ) : (
-                    <ChevronRight size={14} />
-                  )}
-                </Button>
-              )}
-            </span>
+            {treeControl(row)}
             <ProcessIcon process={row} catalog={icons.data} />
             <Button
               variant="ghost"
@@ -972,6 +1048,24 @@ export default function ProcessesPage() {
       .filter((key) => optional.some((column) => column.id === key))
       .map((key): Column<Process> => ({
         key,
+        sortable:
+          !hierarchyActive &&
+          ([
+            'status',
+            'progress',
+            'effort',
+            'startDate',
+            'endDate',
+            'dueDate',
+            'actualStartDate',
+            'actualEndDate',
+            'plannedApportionedEffort',
+            'barColor',
+          ].includes(key) ||
+            !!metadata.data?.attributes.some(
+              (attribute) =>
+                key === 'attributes.' + attribute.id && attribute.searchable,
+            )),
         label:
           optional.find((column) => column.id === key)?.names?.[locale] ||
           t(key),
@@ -1114,6 +1208,8 @@ export default function ProcessesPage() {
       id: row.id,
       label: `${row.code} ${row.name} · ${processProgressText(row, display)}${row.effort == null ? '' : ` · ${display.formatNumber(row.effort)} ${row.unit}`}${row.plannedApportionedEffort == null ? '' : ` · ${t('plannedApportionedEffort')}: ${display.formatNumber(row.plannedApportionedEffort)} ${row.unit}`}`,
       barLabel: row.name,
+      labelPrefix: treeControl(row),
+      parent: parentIds.has(row.id) || row.aggregated,
       labelIcon: <ProcessIcon process={row} catalog={icons.data} />,
       labelValues: {
         code: row.code,
@@ -1173,11 +1269,9 @@ export default function ProcessesPage() {
         ),
       ])
     : processTimelineRows
-  const groupedRows = groupProcessRows(
-    visible,
-    settings.groupBy,
-    state.expandedIds,
-  )
+  const groupedRows = hierarchyActive
+    ? undefined
+    : groupProcessRows(visible, settings.groupBy)
   const groupAggregate = (groupRows: Process[]) => {
     if (settings.aggregate === 'count')
       return ` · ${display.formatNumber(groupRows.length)}`
@@ -1203,9 +1297,20 @@ export default function ProcessesPage() {
   // Side by side (unless stacked on narrow screens), the list already shows each row, so the Gantt shows bars only and both panes share one row grid.
   const alignedPanes =
     state.mode === 'horizontal' && !cross && !groupedRows && !narrowPanes
+  // Leave the header mounted so keyboard focus survives a fresh sort query.
+  const keepSortHeader = primarySort && state.mode !== 'gantt' && !groupedRows
   const table = (tableRows: Process[]) => (
     <DataTable
       tableId="processes"
+      sort={
+        primarySort && {
+          key: primarySort.field,
+          direction:
+            primarySort.direction === 'asc' ? 'ascending' : 'descending',
+        }
+      }
+      onSortChange={changeSort}
+      loading={collection.isPending}
       fill={alignedPanes}
       columns={columns}
       rows={tableRows}
@@ -1471,6 +1576,7 @@ export default function ProcessesPage() {
                       : [],
                   ),
                   expandedIds: state.expandedIds,
+                  hierarchy: state.hierarchy,
                   groupBy: settings.groupBy,
                 }}
               />
@@ -1498,22 +1604,30 @@ export default function ProcessesPage() {
                   }}
                 />
                 <Toolbar>
-                  <Button
-                    onClick={() =>
-                      dispatch({
-                        type: 'expand',
-                        ids: state.expandedIds.length
-                          ? []
-                          : rows
-                              .filter((row) =>
-                                rows.some((child) => child.parentId === row.id),
-                              )
-                              .map((row) => row.id),
-                      })
+                  <Button onClick={() => showLevels()}>{t('expand')}</Button>
+                  <Button onClick={() => showLevels(1)}>{t('collapse')}</Button>
+                  <SelectField
+                    native
+                    label={t('visibleLevels')}
+                    value={
+                      customLevels
+                        ? 'custom'
+                        : String(state.hierarchy?.levels ?? '')
                     }
-                  >
-                    {t(state.expandedIds.length ? 'collapse' : 'expand')}
-                  </Button>
+                    options={[
+                      { value: '', label: t('allLevels') },
+                      ...Array.from({ length: 10 }, (_, i) => ({
+                        value: String(i + 1),
+                        label: t('throughLevel', { level: i + 1 }),
+                      })),
+                      ...(customLevels
+                        ? [{ value: 'custom', label: t('customLevels') }]
+                        : []),
+                    ]}
+                    onChange={(value) => {
+                      if (value !== 'custom') showLevels(Number(value))
+                    }}
+                  />
                   {!cross && primaryProject && (
                     <Button
                       onClick={() => {
@@ -1700,6 +1814,17 @@ export default function ProcessesPage() {
         }
         summary={
           <span className={styles.processSummary}>
+            {primarySort && (
+              <Button
+                size="sm"
+                onClick={() => {
+                  changeSort()
+                  fallbackFocus.current?.focus()
+                }}
+              >
+                {t('restoreHierarchy')}
+              </Button>
+            )}
             {!cross && primaryProject && (
               <PendingGeneration projectId={primaryProject} />
             )}
@@ -1754,9 +1879,7 @@ export default function ProcessesPage() {
           </Toolbar>
         )}
         {selection.failed && <p role="alert">{t('selectionFailed')}</p>}
-        {state.expandedIds.length > 0 && (
-          <span role="status">{t('hierarchySort')}</span>
-        )}
+        {hierarchyActive && <span role="status">{t('hierarchySort')}</span>}
         {!validateDates(state.startDate, state.endDate) && (
           <p role="alert">{t('invalidDate')}</p>
         )}
@@ -1786,9 +1909,9 @@ export default function ProcessesPage() {
           error={collection.error}
           onRetry={() => void collection.refetch()}
         />
-      ) : collection.isPending ? (
+      ) : collection.isPending && !keepSortHeader ? (
         <p role="status">{t('loading')}</p>
-      ) : !ganttVisible && rows.length === 0 ? (
+      ) : collection.isSuccess && !ganttVisible && rows.length === 0 ? (
         <EmptyState title={t('empty')} />
       ) : (
         <div
@@ -1940,12 +2063,21 @@ export default function ProcessesPage() {
                     saveTimelineSettings({ ...timelineSettings, labelWidth })
                   }
                   labelColumnsId="processes-gantt"
-                  labelColumns={['code', 'name', 'progress', 'assignees']
-                    .filter((column) => timelineColumns.includes(column))
-                    .map((column) => ({
-                      id: column,
-                      label: t(column),
-                    }))}
+                  labelColumns={[
+                    { id: 'code', label: t('code'), minWidth: 110 },
+                    {
+                      id: 'name',
+                      label: t('name'),
+                      grow: true,
+                      minWidth: nameMinWidth,
+                    },
+                    {
+                      id: 'progress',
+                      label: t('progress'),
+                      minWidth: columnMinWidth({ kind: 'number' }),
+                    },
+                    { id: 'assignees', label: t('assignees') },
+                  ].filter(({ id }) => timelineColumns.includes(id))}
                   labelControls={
                     <ColumnPicker
                       compact
@@ -2078,6 +2210,7 @@ export default function ProcessesPage() {
             ...settings,
             timeline: timelineSettings,
             expandedIds: state.expandedIds,
+            hierarchy: state.hierarchy,
           }}
           metadata={metadata.data}
           mode={state.mode}

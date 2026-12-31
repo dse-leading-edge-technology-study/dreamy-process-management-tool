@@ -13,6 +13,7 @@ import {
 import { createPortal } from 'react-dom'
 import { useTranslation } from '../i18n'
 import { Button } from './Button'
+import { sortTableRows, type TableSort } from './tableSort'
 import { revealInline } from './revealInline'
 import { ColumnResizer } from './ColumnResizer'
 import {
@@ -50,6 +51,10 @@ export interface TableView<T> {
   order: (items: readonly T[]) => readonly T[]
 }
 export interface DataTableProps<T> {
+  // With onSortChange, the caller supplies rows in the requested order.
+  sort?: TableSort
+  onSortChange?: (sort: TableSort) => void
+  loading?: boolean
   /** Expose the current order and columns to the owner without reading the DOM. */
   viewRef?: Ref<TableView<T>>
   columns: readonly Column<T>[]
@@ -165,6 +170,9 @@ function tooltipPlacement(target: HTMLElement): CSSProperties {
 
 export function DataTable<T>({
   viewRef,
+  sort: controlledSort,
+  onSortChange,
+  loading,
   columns,
   rows,
   rowKey,
@@ -481,29 +489,11 @@ export function DataTable<T>({
       document.fonts?.removeEventListener('loadingdone', schedule)
     }
   }, [])
-  const [sort, setSort] = useState<{
-    key: string
-    direction: 'ascending' | 'descending'
-  } | null>(null)
-  const column = columns.find((item) => item.key === sort?.key)
+  const [localSort, setLocalSort] = useState<TableSort>()
+  const sort = onSortChange ? controlledSort : localSort
+  const setSort = onSortChange ?? setLocalSort
   const orderRows = (items: readonly T[]) =>
-    sort && column
-      ? [...items].sort((a, b) => {
-          const av = column.sortValue
-            ? column.sortValue(a)
-            : (a as Record<string, unknown>)[column.key]
-          const bv = column.sortValue
-            ? column.sortValue(b)
-            : (b as Record<string, unknown>)[column.key]
-          const order =
-            typeof av === 'number' && typeof bv === 'number'
-              ? av - bv
-              : String(av ?? '').localeCompare(String(bv ?? ''), undefined, {
-                  numeric: true,
-                })
-          return sort.direction === 'ascending' ? order : -order
-        })
-      : items
+    onSortChange ? items : sortTableRows(items, columns, sort)
   const sorted = orderRows(rows)
   useImperativeHandle(viewRef, () => ({
     columns,
@@ -847,7 +837,7 @@ export function DataTable<T>({
         </table>
         {rows.length === 0 && (
           <div className={styles.tableEmpty} role="status">
-            {t('empty')}
+            {t(loading ? 'loading' : 'empty')}
           </div>
         )}
         {tooltip &&

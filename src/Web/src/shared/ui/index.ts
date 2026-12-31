@@ -15,6 +15,7 @@ export type {
 } from './Fields'
 export { Dialog, Drawer, ConfirmDialog } from './Dialog'
 export type { DialogProps, ConfirmDialogProps } from './Dialog'
+export { sortTableRows, type TableSort } from './tableSort'
 export { DataTable } from './DataTable'
 export {
   ColumnWidthsContext,

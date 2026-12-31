@@ -29,10 +29,15 @@ const view: MyView = {
   columns: 2,
 }
 
-function setup(projectIds: string[], saved: MyView = view) {
+function setup(
+  projectIds: string[],
+  saved: MyView = view,
+  processSort?: Preferences['processSort'],
+) {
   const data = seedData()
   const preferences = {
     ...defaultPreferences,
+    processSort,
     myViews: { items: [saved], activeId: saved.id },
   }
   const savePreferences = vi.fn(async (input: Preferences) => ({
@@ -59,6 +64,17 @@ function setup(projectIds: string[], saved: MyView = view) {
       user: { id: 'viewer', projectIds },
     }),
     getPreferences: async () => preferences,
+    getProcessIcons: async () => ({
+      settings: {
+        version: 1,
+        allowOverrides: false,
+        colorMode: 'type',
+        colors: {},
+      },
+      processTypes: [
+        { id: 'WORK', icon: 'circle', names: { ja: '作業', en: 'Work' } },
+      ],
+    }),
     savePreferences,
     getCapacity,
     list: async (resource: string) => ({
@@ -89,6 +105,95 @@ function setup(projectIds: string[], saved: MyView = view) {
   return { savePreferences, getCapacity }
 }
 describe('My views', () => {
+  it('validates a new name only after saving and never submits whitespace', async () => {
+    const user = userEvent.setup()
+    const { savePreferences } = setup(['project-1'])
+    await user.selectOptions(await screen.findByLabelText('ビュー'), 'tracking')
+    await user.click(screen.getByRole('button', { name: '名前を付けて保存' }))
+    const dialog = within(screen.getByRole('dialog'))
+    const name = dialog.getByRole('textbox', { name: 'ビュー名' })
+    const save = dialog.getByRole('button', { name: '保存' })
+    expect(name).not.toHaveAttribute('aria-invalid', 'true')
+    expect(dialog.queryByText('ビュー名を入力してください')).toBeNull()
+    await user.click(save)
+    expect(name).toHaveFocus()
+    expect(name).toHaveAccessibleDescription('ビュー名を入力してください')
+    await user.type(name, '  ')
+    await user.click(save)
+    expect(savePreferences).not.toHaveBeenCalled()
+    await user.type(name, '比較')
+    expect(name).toHaveAccessibleDescription('別のビュー名を入力してください')
+    await user.type(name, '用')
+    expect(name).not.toHaveAttribute('aria-invalid', 'true')
+    await user.click(save)
+    expect(savePreferences.mock.calls[0][0].myViews?.items.at(-1)?.name).toBe(
+      '比較用',
+    )
+  })
+  it('keeps the most overdue processes first even with a different date preference', async () => {
+    vi.setSystemTime(new Date('2026-12-19T00:00:00Z'))
+    try {
+      setup(
+        ['project-1', 'project-2'],
+        { ...view, panels: ['processes', 'warnings'] },
+        'startDate',
+      )
+      const processes = within(
+        await screen.findByRole('table', { name: '工程一覧' }),
+      )
+      const warnings = within(
+        await screen.findByRole('table', { name: '遅れ・要確認' }),
+      )
+      expect(processes.getAllByRole('row')[1]).toHaveTextContent(
+        'PJ-2026-001-1',
+      )
+      expect(processes.getAllByRole('row')[2]).toHaveTextContent(
+        'PJ-2026-002-1',
+      )
+      expect(warnings.getAllByRole('row')[1]).toHaveTextContent('PJ-2026-001-2')
+      expect(
+        warnings.getByRole('columnheader', { name: '完了日' }),
+      ).toHaveAttribute('aria-sort', 'ascending')
+      expect(processes.getAllByRole('img', { name: '作業' })).toHaveLength(4)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+  it('applies the end date preference before any header is pressed', async () => {
+    setup(['project-1'], { ...view, panels: ['processes'] }, 'endDate')
+    const table = within(await screen.findByRole('table', { name: '工程一覧' }))
+    expect(table.getAllByRole('row')[1]).toHaveTextContent('PJ-2026-001-2')
+    expect(table.getByRole('columnheader', { name: '完了日' })).toHaveAttribute(
+      'aria-sort',
+      'ascending',
+    )
+  })
+  it('sorts across all pages and returns to the first page on a new order', async () => {
+    setup(['project-4'], {
+      ...view,
+      panels: ['processes'],
+      startDate: '2026-10-05',
+      endDate: '2027-03-26',
+    })
+    const table = () => within(screen.getByRole('table', { name: '工程一覧' }))
+    await screen.findByRole('table', { name: '工程一覧' })
+    expect(table().getAllByRole('row')[3]).toHaveTextContent(
+      '基本設計 作業 1-1',
+    )
+    expect(table().getAllByRole('row')[4]).toHaveTextContent(
+      '基本設計 作業 1-2',
+    )
+    fireEvent.click(table().getByRole('button', { name: '工程番号' }))
+    fireEvent.click(screen.getByRole('button', { name: '次へ' }))
+    fireEvent.click(table().getByRole('button', { name: '工程番号' }))
+    expect(
+      table().getByRole('columnheader', { name: '工程番号' }),
+    ).toHaveAttribute('aria-sort', 'descending')
+    expect(table().getAllByRole('row')[1]).toHaveTextContent(
+      'PJ-2026-004-6-5-5',
+    )
+    expect(screen.queryByRole('button', { name: '前へ' })).toBeNull()
+  })
   it.each([
     { ids: ['project-1'], ratio: '150%', count: 1 },
     { ids: ['project-1', 'project-2'], ratio: '200%', count: 2 },

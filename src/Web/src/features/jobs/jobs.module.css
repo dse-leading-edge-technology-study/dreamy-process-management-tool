@@ -114,3 +114,11 @@
 .progress {
   width: 56px;
 }
+
+/* Keep timestamps clear of pinned actions when the sort indicator is visible. */
+@media (max-width: 1399px) {
+  .jobsHeader ~ div:has(> table) {
+    --density-table-fill-header-padding: var(--space-1);
+    --density-table-fill-cell-padding: var(--space-1);
+  }
+}
