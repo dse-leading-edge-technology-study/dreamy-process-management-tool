@@ -50,10 +50,34 @@ describe('HTTP API boundary', () => {
       }),
     )
     const controller = new AbortController()
-    await api.list('processes', { projectId: 'p' }, controller.signal)
+    await api.searchWorkspace({ keyword: 'PJ-2026-004' }, controller.signal)
+    expect(fetch).toHaveBeenLastCalledWith(
+      '/api/v1/workspace-search',
+      expect.objectContaining({
+        method: 'POST',
+        signal: controller.signal,
+        body: JSON.stringify({ keyword: 'PJ-2026-004' }),
+      }),
+    )
+    await api.list('projects', { includeRisk: true })
+    expect(fetch).toHaveBeenLastCalledWith(
+      '/api/v1/projects?includeRisk=true',
+      expect.objectContaining({ method: 'GET' }),
+    )
+    const filters = {
+      projectId: 'p',
+      conditions: [
+        { field: 'isDelayed', operator: 'eq', value: true } as const,
+      ],
+    }
+    await api.list('processes', filters, controller.signal)
     expect(fetch).toHaveBeenLastCalledWith(
       '/api/v1/projects/p/process-search',
-      expect.objectContaining({ method: 'POST', signal: controller.signal }),
+      expect.objectContaining({
+        method: 'POST',
+        signal: controller.signal,
+        body: JSON.stringify(filters),
+      }),
     )
   })
   it('preserves form ProblemDetails and marks transport write outcomes unknown', async () => {

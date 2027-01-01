@@ -44,13 +44,21 @@ export default function ProcessDetailPage() {
   const location = useLocation()
   const draft = useMemo(() => readDraft(location.state), [location.state])
   const navigate = useNavigate()
-  const { t } = useTranslation('processDetail')
+  const { t, i18n } = useTranslation('processDetail')
   const creating = processId === 'new'
   const detail = useProcessDetail(id ?? '', creating ? undefined : processId)
+  const locale = i18n.resolvedLanguage === 'en' ? 'en' : 'ja'
+  const name =
+    detail.isSuccess && !creating
+      ? detail.data.names[locale] || detail.data.name
+      : undefined
   const close = () => navigate(`/projects/${id}/processes`)
   return (
     <>
-      <PageHeader title={t(creating ? 'create' : 'title')} />
+      <PageHeader
+        title={t(creating ? 'create' : 'title')}
+        browserTitle={name ? `${t('title')} - ${name}` : undefined}
+      />
       {creating ? (
         <CreateProcess projectId={id ?? ''} wbsId={search.get('wbsId')} />
       ) : detail.isPending ? (
@@ -63,6 +71,7 @@ export default function ProcessDetailPage() {
       ) : (
         detail.data && (
           <ProcessDetail
+            key={detail.data.id}
             process={detail.data}
             onClose={close}
             startEditing={search.get('edit') === '1'}

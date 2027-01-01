@@ -15,7 +15,21 @@ export interface NamedEntity extends Entity {
   names: LocalizedName
   description: string
 }
+export interface ProjectRisk {
+  delayedCount: number
+  maxDelayDays: number
+  openAlertCount: number
+  nextMilestone: {
+    source: 'wbs' | 'processes'
+    id: string
+    names: LocalizedName
+    date: DateOnly
+  } | null
+  atRisk: boolean
+}
 export interface Project extends NamedEntity {
+  /** Read-only snapshot for the project list when includeRisk is requested. */
+  risk?: ProjectRisk
   /** Display-only. The stored progress is retained for manual entry. */
   progressDisplay?: {
     value: number | null
@@ -774,6 +788,7 @@ export interface SearchCondition {
   value: AttributeValue
 }
 export interface ListFilters {
+  includeRisk?: boolean
   keyVersionsOnly?: boolean
   projectId?: string
   projectIds?: string[]
@@ -1069,12 +1084,13 @@ export interface ProjectSummary {
   calculatedAt: string
 }
 export interface ProjectMetadata {
+  showCompletedProjects?: boolean
   projectProgress?: 'processes' | 'manual'
   fields: FieldDefinition[]
   // Published custom attributes whose target is the project.
   attributes?: FieldDefinition[]
   statuses: { code: Project['status']; names: LocalizedName }[]
-  assignees: { id: string; name: string }[]
+  assignees: { id: string; name: string; names?: LocalizedName }[]
   calendars: { id: string; names: LocalizedName }[]
   defaults: Partial<CreateInput<'projects'>>
   canCreate: boolean
@@ -1120,7 +1136,34 @@ export interface CapacityResult {
     weekStartsOn?: 0 | 1
   }
 }
+export interface SearchTarget {
+  resource: 'projects' | 'processes' | 'jobs' | 'resources'
+  id: string
+}
+export interface WorkspaceSearchInput {
+  keyword: string
+  recent?: SearchTarget[]
+  limit?: number
+}
+export interface WorkspaceSearchItem extends SearchTarget {
+  names: LocalizedName
+  code: string
+  project?: Pick<Project, 'id' | 'code' | 'names'>
+  match?: {
+    field: 'customer' | 'orderNumber' | 'productionNumber'
+    value: string
+  }
+}
+export interface WorkspaceSearchGroup {
+  kind: SearchTarget['resource'] | 'recent'
+  total: number
+  items: WorkspaceSearchItem[]
+}
 export interface WorkspaceApi {
+  searchWorkspace(
+    input: WorkspaceSearchInput,
+    signal?: AbortSignal,
+  ): Promise<WorkspaceSearchGroup[]>
   list<K extends ResourceName>(
     resource: K,
     filters?: ListFilters,

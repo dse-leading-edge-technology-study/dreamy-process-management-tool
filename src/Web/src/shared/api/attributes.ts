@@ -29,6 +29,7 @@ const projectFields: Record<keyof Project, true> = {
   memberIds: true,
   progress: true,
   progressDisplay: true,
+  risk: true,
   calendarId: true,
   tags: true,
   attributes: true,

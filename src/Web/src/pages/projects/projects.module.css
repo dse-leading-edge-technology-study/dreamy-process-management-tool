@@ -25,3 +25,26 @@
 .editor :is(input, select, textarea) {
   scroll-margin-block-end: 3em;
 }
+
+.countLink {
+  display: inline-block;
+  min-width: var(--control-compact);
+  line-height: var(--control-compact);
+  font-weight: 600;
+}
+
+.warning {
+  color: var(--warning);
+  vertical-align: middle;
+}
+
+.filters > div:first-child:has(> input[type='search']) {
+  flex-basis: 200px;
+  width: 200px;
+  min-width: 160px;
+}
+
+.filters > div:nth-child(2):has(> select) {
+  flex-basis: 140px;
+  width: 140px;
+}

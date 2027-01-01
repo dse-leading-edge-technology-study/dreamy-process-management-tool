@@ -42,8 +42,10 @@ import {
 import {
   AppHeaderTitleContext,
   ProjectHeaderActionsContext,
+  ProjectNameContext,
 } from '../shared/ui/projectHeaderContext'
 import { AccountMenu } from './AccountMenu'
+import { WorkspaceSearch } from './WorkspaceSearch'
 import styles from './layout.module.css'
 import {
   ProcessTabContext,
@@ -74,17 +76,17 @@ const projectNavigation = [
 ]
 function ProjectNavigation({
   projectId,
-  projectName,
+  project,
+  name,
   actionsRef,
 }: {
   projectId: string
-  projectName?: string
+  project: ReturnType<typeof useEntity<'projects'>>
+  name?: string
   actionsRef?: (element: HTMLDivElement | null) => void
 }) {
-  const { t, i18n } = useTranslation('common')
+  const { t } = useTranslation('common')
   const location = useLocation()
-  const project = useEntity('projects', projectId)
-  const locale = i18n.resolvedLanguage === 'en' ? 'en' : 'ja'
   const base = `/projects/${encodeURIComponent(projectId)}`
   const suffix = location.pathname.startsWith(`${base}/`)
     ? location.pathname.slice(base.length)
@@ -106,9 +108,6 @@ function ProjectNavigation({
             ? 'jobs'
             : (projectNavigation.find(([path]) => path === suffix)?.[1] ??
               'overview')
-  const name = project.isError
-    ? undefined
-    : (projectName ?? (project.data?.names[locale] || project.data?.names.ja))
   const showTabs = location.pathname !== '/jobs'
   const errorId = useId()
   const listLink = useRef<HTMLAnchorElement>(null)
@@ -144,7 +143,7 @@ function ProjectNavigation({
     observer.observe(strip)
     observer.observe(active)
     return () => observer.disconnect()
-  }, [location.pathname, locale])
+  }, [location.pathname, t])
   return (
     <div
       className={`${styles.projectNav} ${actionsRef ? styles.compactProjectNav : ''} ${showTabs ? '' : styles.breadcrumbOnly}`}
@@ -274,6 +273,12 @@ export function AppLayout({
     (location.pathname === '/jobs'
       ? new URLSearchParams(location.search).get('projectId')
       : null)
+  const project = useEntity('projects', projectId ?? undefined)
+  const locale = i18n.resolvedLanguage === 'en' ? 'en' : 'ja'
+  const name =
+    !projectId || project.isError
+      ? undefined
+      : (projectName ?? (project.data?.names[locale] || project.data?.names.ja))
   const processView: ProcessViewRef = useRef(null)
   useLayoutEffect(() => {
     const previous = processView.current
@@ -360,6 +365,12 @@ export function AppLayout({
           <span>Process Workspace</span>
         </div>
         <div className={styles.pageTitle} ref={setTitleSlot} />
+        {session.data?.user && (
+          <WorkspaceSearch
+            key={session.data.user.id}
+            user={session.data.user}
+          />
+        )}
         <AccountMenu
           user={session.data?.user}
           label={accountLabel ?? t('account')}
@@ -425,7 +436,8 @@ export function AppLayout({
         {projectId && (
           <ProjectNavigation
             projectId={projectId}
-            projectName={projectName}
+            project={project}
+            name={name}
             actionsRef={compactProjectHeader ? setProjectActions : undefined}
           />
         )}
@@ -436,10 +448,12 @@ export function AppLayout({
             <ProjectHeaderActionsContext.Provider
               value={compactProjectHeader ? projectActions : null}
             >
-              <Outlet
-                context={processView}
-                key={params.id ?? params.projectId ?? 'workspace'}
-              />
+              <ProjectNameContext.Provider value={name}>
+                <Outlet
+                  context={processView}
+                  key={params.id ?? params.projectId ?? 'workspace'}
+                />
+              </ProjectNameContext.Provider>
             </ProjectHeaderActionsContext.Provider>
           </AppHeaderTitleContext.Provider>
         </main>

@@ -24,7 +24,9 @@ test('進捗を一覧・基本情報・概要でそろえ、未完了の遅れ�
   await expect(field).toBeDisabled()
   await expect(field).toHaveValue(progress)
   await page.keyboard.press('Escape')
-  await west.getByRole('link').click()
+  await west
+    .getByRole('link', { name: '西工場 搬送設備増設', exact: true })
+    .click()
   await expect(
     page
       .getByText('進捗', { exact: true })

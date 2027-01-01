@@ -54,7 +54,7 @@ describe('standard field collisions', () => {
   it.each([
     [
       'project',
-      'id name names description version updatedAt deletedAt code status customer startDate endDate ownerId memberIds progress calendarId tags attributes department orderNumbers productionNumbers',
+      'id name names description version updatedAt deletedAt code status customer startDate endDate ownerId memberIds progress progressDisplay risk calendarId tags attributes department orderNumbers productionNumbers',
     ],
     [
       'process',

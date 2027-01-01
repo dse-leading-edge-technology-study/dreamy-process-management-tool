@@ -475,6 +475,37 @@ export function masterDefinitions(
       bool('suppressResolved', '解消済み抑止', 'Suppress resolved', true),
     ]),
     definition('presentation', '表示設定', 'Presentation', [
+      {
+        ...number(
+          'riskDelayDays',
+          `${terms.ja.project}を要確認とする遅れ日数`,
+          `Days late to flag ${lowerFirst(terms.en.projects)}`,
+          1,
+        ),
+        required: true,
+        minimum: 1,
+        precision: 0,
+        includeInSavedSchema: true,
+      },
+      {
+        ...bool(
+          'riskOpenAlerts',
+          `未確認の警告がある${terms.ja.project}を要確認とする`,
+          `Flag ${lowerFirst(terms.en.projects)} with open alerts`,
+          true,
+        ),
+        required: true,
+        includeInSavedSchema: true,
+      },
+      {
+        ...bool(
+          'showCompletedProjects',
+          `完了した${terms.ja.project}を初めから表示する`,
+          `Show completed ${lowerFirst(terms.en.projects)} by default`,
+        ),
+        required: true,
+        includeInSavedSchema: true,
+      },
       text('state', '状態', 'State'),
       text('nextState', '遷移先', 'Next state'),
       text('icon', 'アイコン', 'Icon'),

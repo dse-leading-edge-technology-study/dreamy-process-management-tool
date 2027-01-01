@@ -1,5 +1,8 @@
 import { createContext, useContext } from 'react'
 
+// Share the breadcrumb's localized, authorized name with the browser tab.
+export const ProjectNameContext = createContext<string | undefined>(undefined)
+
 export const ProjectHeaderActionsContext = createContext<HTMLElement | null>(
   null,
 )

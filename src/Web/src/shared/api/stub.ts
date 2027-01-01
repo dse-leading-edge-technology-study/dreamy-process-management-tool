@@ -1,4 +1,5 @@
 import { deletionImpact, setProjectProcessesDeleted } from './deletionImpact'
+import { searchWorkspace } from './workspaceSearch'
 import type {
   AttachmentInput,
   AttributeValue,
@@ -39,6 +40,7 @@ import type {
   User,
   WbsMetadata,
   WorkspaceApi,
+  WorkspaceSearchInput,
   BasicRole,
   MasterKind,
   MasterCapabilities,
@@ -101,7 +103,8 @@ import { alertStatuses } from './alertStatuses'
 import { evaluateArithmetic } from './expression'
 import { toDateOnly } from '../lib/dateOnly'
 import { currentSummaryAlerts } from '../lib/summaryAlerts'
-import { processDelayDays } from '../lib/processDelay'
+import { currentDelayDays, processDelayDays } from '../lib/processDelay'
+import { projectListSettings, projectRisks } from './projectRisk'
 import { validateEntityShape } from './validation'
 import {
   allocateEffort,
@@ -191,6 +194,7 @@ function editedFields(previous: Entity, current: Entity) {
     'defaultBarColor',
     'remainingEffort',
     'progressDisplay',
+    'risk',
   ])
   const fields: string[] = []
   for (const key of new Set([
@@ -693,12 +697,20 @@ class PersistentWorkspaceApi implements StubApi {
         : {}),
     }
   }
-  private async presentProjects(projects: Project[]) {
+  private async localToday() {
+    const prefs = (await this.db.metadata.get('preferences'))!
+      .value as Preferences
+    return toDateOnly(new Date(), prefs.timeZone)
+  }
+  private async presentProjects(
+    projects: Project[],
+    riskSources?: { alerts: ResourceMap['alerts'][]; masters: Master[] },
+  ) {
     const settings = await this.progressSettings()
     const ids = new Set(projects.map((project) => project.id))
     const byProject = new Map<string, Process[]>()
     const rows =
-      settings.projectProgress === 'manual'
+      settings.projectProgress === 'manual' && !riskSources
         ? []
         : (await this.db.all('processes')).filter(
             (row) =>
@@ -712,8 +724,21 @@ class PersistentWorkspaceApi implements StubApi {
       else byProject.set(row.projectId, [row])
     }
     const rollup = await this.processRollup(rows, settings.aggregation)
+    const risks =
+      riskSources &&
+      projectRisks(
+        ids,
+        rows.map((row) => this.applyRollup(row, rollup.get(row.id))),
+        riskSources.alerts,
+        (await this.db.all('wbs')).filter(
+          (row) => ids.has(row.projectId) && this.visible('wbs', row),
+        ),
+        await this.localToday(),
+        projectListSettings(riskSources.masters),
+      )
     return projects.map((project) => ({
       ...project,
+      ...(risks && { risk: risks.get(project.id) }),
       progressDisplay: this.projectProgress(
         project,
         byProject.get(project.id) ?? [],
@@ -893,7 +918,8 @@ class PersistentWorkspaceApi implements StubApi {
       !this.user().roles.includes('guest') &&
       (this.user().roles.includes('employee') ||
         this.user().roles.includes('admin'))
-    const calendars = (await this.db.all('masters'))
+    const masters = await this.db.all('masters')
+    const calendars = masters
       .filter(
         (master) =>
           master.kind === 'calendar' &&
@@ -910,10 +936,7 @@ class PersistentWorkspaceApi implements StubApi {
     ]
     const terms = await this.terminology()
     const { projectProgress } = await this.progressSettings()
-    const attributes = publishedAttributes(
-      await this.db.all('masters'),
-      'project',
-    )
+    const attributes = publishedAttributes(masters, 'project')
       .filter((definition) => definition.active !== false)
       .map((definition) => ({
         ...definition,
@@ -953,13 +976,19 @@ class PersistentWorkspaceApi implements StubApi {
       ['orderNumbers', '受注番号', 'Order numbers', 'text', false],
       ['productionNumbers', '生産番号', 'Production numbers', 'text', false],
     ]
+    const assignees = Array.from(this.visiblePeople(), ([id, name]) => ({
+      id,
+      name,
+      names: this.runtimeResources.get(id)?.names,
+    }))
     return {
       projectProgress,
+      showCompletedProjects: projectListSettings(masters).showCompletedProjects,
       canCreate: canEdit,
       canEdit,
       calendars,
       statuses,
-      assignees: [{ id: this.user().id, name: this.user().name }],
+      assignees,
       defaults: {
         status: 'inquiry',
         progress: 0,
@@ -1000,12 +1029,10 @@ class PersistentWorkspaceApi implements StubApi {
           ? { options: statuses }
           : id === 'ownerId'
             ? {
-                options: [
-                  {
-                    code: this.user().id,
-                    names: { ja: this.user().name, en: this.user().name },
-                  },
-                ],
+                options: assignees.map(({ id, name, names }) => ({
+                  code: id,
+                  names: names ?? { ja: name, en: name },
+                })),
               }
             : id === 'calendarId'
               ? {
@@ -1183,7 +1210,7 @@ class PersistentWorkspaceApi implements StubApi {
       ),
     )
   }
-  private approvalPeople() {
+  private visiblePeople() {
     return new Map([
       [this.user().id, this.user().name] as const,
       ...Array.from(this.runtimeResources.values())
@@ -1201,7 +1228,7 @@ class PersistentWorkspaceApi implements StubApi {
     const user = this.user()
     if (user.roles.includes('guest') || !user.roles.includes('approver'))
       throw problem(403, 'approver-required')
-    const people = this.approvalPeople()
+    const people = this.visiblePeople()
     const rules = this.approvalRules.flatMap((row) => {
       const own = ownApprovalRule(row, user, people)
       return own ? [own] : []
@@ -1224,7 +1251,7 @@ class PersistentWorkspaceApi implements StubApi {
     return this.write(async () => {
       await this.refreshAccess()
       const row = this.approvalRules.find((row) => row.id === input.policyId)
-      const people = this.approvalPeople()
+      const people = this.visiblePeople()
       const rule = row && ownApprovalRule(row, this.user(), people)
       if (!row || !rule || rule.locked)
         throw problem(403, 'approval-delegation-forbidden')
@@ -1253,7 +1280,7 @@ class PersistentWorkspaceApi implements StubApi {
       change.kind,
       this.user(),
       this.approvalRules,
-      this.approvalPeople(),
+      this.visiblePeople(),
       defaultPreferences.timeZone,
     )
   }
@@ -1359,6 +1386,17 @@ class PersistentWorkspaceApi implements StubApi {
       throw failure
     }
   }
+  async searchWorkspace(input: WorkspaceSearchInput, signal?: AbortSignal) {
+    await this.gate(signal)
+    if (this.scenario.empty) return []
+    return searchWorkspace(
+      this.db,
+      input,
+      this.resourceMasters,
+      (resource, row) => !row.deletedAt && this.visible(resource, row),
+      signal,
+    )
+  }
   async list<K extends ResourceName>(
     resource: K,
     filters: ListFilters = {},
@@ -1388,9 +1426,20 @@ class PersistentWorkspaceApi implements StubApi {
         this.applyRollup(row, rollup.get(row.id)),
       ) as ResourceMap[K][]
     }
+    const masters = await this.db.all('masters')
+    const filterByWarning =
+      resource === 'processes' &&
+      filters.conditions?.some(({ field }) => field === 'hasWarning')
+    const alerts =
+      filterByWarning || (resource === 'projects' && filters.includeRisk)
+        ? (await this.db.all('alerts')).filter((alert) =>
+            this.visible('alerts', alert),
+          )
+        : []
     if (resource === 'projects' && items.length) {
       items = (await this.presentProjects(
         items as Project[],
+        filters.includeRisk ? { alerts, masters } : undefined,
       )) as ResourceMap[K][]
     }
     const liveProjectCodes = new Map(
@@ -1409,16 +1458,15 @@ class PersistentWorkspaceApi implements StubApi {
       walkProcessHierarchy(items as Process[], (row) => ordered.push(row))
       items = ordered as ResourceMap[K][]
     }
-    const activeAlertProcessIds = new Set(
-      (await this.db.all('alerts'))
-        .filter(
-          (alert) =>
-            alert.status !== 'resolved' && this.visible('alerts', alert),
+    const activeAlertProcessIds = filterByWarning
+      ? new Set(
+          alerts
+            .filter((alert) => alert.status !== 'resolved')
+            .map((alert) => alert.processId),
         )
-        .map((alert) => alert.processId),
-    )
+      : undefined
     const searchableAttributes = publishedAttributes(
-      await this.db.all('masters'),
+      masters,
       resource === 'projects' ? 'project' : 'process',
     )
       .filter((definition) => definition.searchable)
@@ -1432,6 +1480,11 @@ class PersistentWorkspaceApi implements StubApi {
       baseline.projectId !== filters.projectId
     )
       throw problem(404, 'not-found')
+    const delayDate =
+      resource === 'processes' &&
+      filters.conditions?.some((condition) => condition.field === 'isDelayed')
+        ? await this.localToday()
+        : undefined
     items = items.filter((entity) => {
       if (
         filters.processId &&
@@ -1516,19 +1569,21 @@ class PersistentWorkspaceApi implements StubApi {
           (row) => row.id === entity.id,
         )
         const value =
-          condition.field === 'hasWarning' && resource === 'processes'
-            ? activeAlertProcessIds.has(entity.id)
-            : baselineRow && condition.field === 'baselineStartDelta'
-              ? daysBetween(
-                  baselineRow.startDate,
-                  String(field(entity, 'startDate')),
-                )
-              : baselineRow && condition.field === 'baselineEndDelta'
+          condition.field === 'isDelayed' && delayDate
+            ? currentDelayDays(entity as Process, delayDate) !== null
+            : condition.field === 'hasWarning' && activeAlertProcessIds
+              ? activeAlertProcessIds.has(entity.id)
+              : baselineRow && condition.field === 'baselineStartDelta'
                 ? daysBetween(
-                    baselineRow.endDate,
-                    String(field(entity, 'endDate')),
+                    baselineRow.startDate,
+                    String(field(entity, 'startDate')),
                   )
-                : field(entity, condition.field)
+                : baselineRow && condition.field === 'baselineEndDelta'
+                  ? daysBetween(
+                      baselineRow.endDate,
+                      String(field(entity, 'endDate')),
+                    )
+                  : field(entity, condition.field)
         if (condition.operator === 'eq') return value === condition.value
         if (condition.operator === 'empty')
           return value === null || value === undefined || value === ''
@@ -1577,9 +1632,7 @@ class PersistentWorkspaceApi implements StubApi {
           liveProjectCodes.has(process.projectId),
       )
       const rollup = await this.processRollup(processes)
-      const prefs = (await this.db.metadata.get('preferences'))!
-        .value as Preferences
-      const today = toDateOnly(new Date(), prefs.timeZone)
+      const today = await this.localToday()
       for (const process of processes)
         delays.set(
           process.id,
@@ -1690,7 +1743,10 @@ class PersistentWorkspaceApi implements StubApi {
     proposedProcesses?: Process[],
     batch?: { processes: Process[]; masters: Master[] },
   ) {
-    if (resource === 'projects') delete (entity as Project).progressDisplay
+    if (resource === 'projects') {
+      delete (entity as Project).progressDisplay
+      delete (entity as Project).risk
+    }
     validateEntityShape(resource, entity)
     const processLookup = async (id: string): Promise<Process> => {
       if (!proposedProcesses) return this.require('processes', id)
@@ -1754,8 +1810,24 @@ class PersistentWorkspaceApi implements StubApi {
         }
       }
       const values = master.draft?.values ?? master.draftValues ?? master.values
+      if (master.kind === 'presentation') {
+        const days = values.riskDelayDays
+        if (
+          days !== undefined &&
+          (typeof days !== 'number' || !Number.isSafeInteger(days) || days < 1)
+        )
+          throw problem(422, 'validation-failed', {
+            riskDelayDays: ['invalid-value'],
+          })
+        for (const key of ['riskOpenAlerts', 'showCompletedProjects']) {
+          if (key in values && typeof values[key] !== 'boolean')
+            throw problem(422, 'validation-failed', {
+              [key]: ['invalid-value'],
+            })
+        }
+      }
       if (master.kind === 'approval')
-        validateApproval(values, this.approvalPeople())
+        validateApproval(values, this.visiblePeople())
       if (master.kind === 'calendar' && values.resourceId) {
         const resource = this.runtimeResources.get(String(values.resourceId))
         if (
@@ -2104,9 +2176,7 @@ class PersistentWorkspaceApi implements StubApi {
     )
     if (!active.length || (await this.delayResolution()) !== 'auto-resolve')
       return
-    const prefs = (await this.db.metadata.get('preferences'))!
-      .value as Preferences
-    const today = toDateOnly(new Date(), prefs.timeZone)
+    const today = await this.localToday()
     const rollup = await this.processRollup(processes)
     const byId = new Map(
       processes.map((row) => [
@@ -2116,12 +2186,7 @@ class PersistentWorkspaceApi implements StubApi {
     )
     for (const alert of active) {
       const process = byId.get(alert.processId!)
-      if (
-        process &&
-        process.status !== 'completed' &&
-        processDelayDays(process, today) !== null
-      )
-        continue
+      if (process && currentDelayDays(process, today) !== null) continue
       await this.db.put(
         'alerts',
         touch({ ...alert, status: 'resolved' as const, resolvedAt: now() }),
@@ -6306,9 +6371,7 @@ class PersistentWorkspaceApi implements StubApi {
           id: 'delayed',
           names: { ja: '遅延工程', en: 'Delayed processes' },
           value: processes.filter(
-            (row) =>
-              row.status !== 'completed' &&
-              processDelayDays(row, today) !== null,
+            (row) => currentDelayDays(row, today) !== null,
           ).length,
           unit: null,
         },

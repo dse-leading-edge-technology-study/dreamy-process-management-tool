@@ -117,6 +117,7 @@ export function SearchDrawer({
         type: field.type,
       })),
     { id: 'hasWarning', label: t('warning'), type: 'boolean' },
+    { id: 'isDelayed', label: t('isDelayed'), type: 'boolean' },
     ...(baselineSearchable
       ? [
           {
@@ -140,7 +141,7 @@ export function SearchDrawer({
       })),
   ]
   const sortFields = [
-    ...searchFields,
+    ...searchFields.filter(({ id }) => id !== 'isDelayed'),
     ...[
       'dueDate',
       'actualStartDate',

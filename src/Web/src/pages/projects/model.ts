@@ -23,11 +23,15 @@ export function filterProjects(
   status: string,
   attributeConditions: Readonly<Record<string, string>> = {},
   attributes: readonly FieldDefinition[] = [],
+  ownerId?: string,
 ): Project[] {
   const query = normalize(search)
   return projects.filter(
     (project) =>
-      (!status || project.status === status) &&
+      (status === 'unfinished'
+        ? project.status !== 'completed'
+        : !status || status === 'all' || project.status === status) &&
+      (ownerId === undefined || project.ownerId === ownerId) &&
       [project.code, project.name, project.names.ja, project.names.en].some(
         (value) => value.normalize('NFKC').toLocaleLowerCase().includes(query),
       ) &&

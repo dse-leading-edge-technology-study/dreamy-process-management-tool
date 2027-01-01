@@ -50,6 +50,131 @@ async function publishValues(
   })
 }
 
+describe('project list risk', () => {
+  afterEach(() => vi.useRealTimers())
+  it('uses the same visible, rolled-up rows as the summary and filtered lists across pages', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2027-03-31T15:00:00Z'))
+    const api = client()
+    api.setScenario({ roles: ['guest'], projectIds: ['project-4'] })
+    const projects = await api.list('projects', { includeRisk: true })
+    expect(projects.total).toBe(1)
+    const { id: projectId, risk } = projects.items[0]
+    const filters = {
+      projectId,
+      conditions: [
+        { field: 'isDelayed', operator: 'eq', value: true } as const,
+      ],
+      limit: 60,
+    }
+    const first = await api.list('processes', filters)
+    expect(first.nextCursor).toBeTruthy()
+    const next = await api.list('processes', {
+      ...filters,
+      cursor: first.nextCursor!,
+    })
+    expect(
+      [...first.items, ...next.items].every(
+        (row) => row.status !== 'completed',
+      ),
+    ).toBe(true)
+    const summary = await api.getProjectSummary(projectId)
+    expect(risk?.delayedCount).toBe(first.total)
+    expect(risk?.delayedCount).toBe(
+      summary.metrics.find((m) => m.id === 'delayed')?.value,
+    )
+    expect(risk?.openAlertCount).toBe(
+      (await api.list('alerts', { projectId, status: 'open' })).total,
+    )
+    expect(risk?.nextMilestone).toBeNull()
+    expect((await api.get('projects', projectId)).risk).toBeUndefined()
+  })
+
+  it('uses the local date, recognizes the next milestone, and applies published risk thresholds independently of counts', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-11-09T15:00:00Z')) // Nov 10 in Tokyo
+    const api = client()
+    const read = async () =>
+      (
+        await api.list('projects', {
+          projectId: 'project-1',
+          includeRisk: true,
+        })
+      ).items[0].risk
+    expect(await read()).toMatchObject({
+      atRisk: true,
+      delayedCount: 1,
+      maxDelayDays: 1,
+      openAlertCount: 1,
+      nextMilestone: {
+        source: 'wbs',
+        id: 'wbs-1-5',
+        date: '2026-11-21',
+        names: { ja: '引渡し' },
+      },
+    })
+    expect((await api.getProjectMetadata()).showCompletedProjects).toBe(false)
+    await publishValues(api, 'master-progress-policy', {
+      projectProgress: 'manual',
+    })
+    await publishValues(api, 'master-presentation', {
+      riskDelayDays: 2,
+      riskOpenAlerts: false,
+      showCompletedProjects: true,
+    })
+    expect((await api.getProjectMetadata()).showCompletedProjects).toBe(true)
+    expect(await read()).toMatchObject({
+      atRisk: false,
+      delayedCount: 1,
+      maxDelayDays: 1,
+      openAlertCount: 1,
+    })
+    vi.setSystemTime(new Date('2026-11-10T15:00:00Z'))
+    expect(await read()).toMatchObject({ atRisk: true, maxDelayDays: 2 })
+  })
+
+  it('shows the WBS completion date when milestone dates follow linked processes', async () => {
+    const api = client()
+    const milestone = await api.get('wbs', 'wbs-1-5')
+    await api.update('wbs', milestone.id, {
+      version: milestone.version,
+      processIds: ['process-1-3', 'process-1-2'],
+    })
+    await publishValues(api, 'master-progress-policy', { wbsProgress: 'same' })
+    const projected = await api.get('wbs', milestone.id)
+    expect(projected.endDate).toBe('2026-11-13')
+    const { items } = await api.list('projects', {
+      projectId: milestone.projectId,
+      includeRisk: true,
+    })
+    expect(items[0].risk?.nextMilestone).toMatchObject({
+      source: 'wbs',
+      id: milestone.id,
+      date: projected.endDate,
+    })
+  })
+
+  it('rejects invalid alert switches and non-positive or fractional thresholds', async () => {
+    const api = client()
+    const master = await api.get('masters', 'master-presentation')
+    for (const [key, value] of [
+      ['riskOpenAlerts', 'false'],
+      ['showCompletedProjects', 1],
+      ['riskDelayDays', 0],
+      ['riskDelayDays', 1.5],
+    ] as const) {
+      await expect(
+        api.update('masters', master.id, {
+          version: master.version,
+          values: { ...master.values, [key]: value },
+        }),
+      ).rejects.toMatchObject({
+        problem: { status: 422, errors: { [key]: ['invalid-value'] } },
+      })
+    }
+  })
+})
+
 describe('configured WBS and generation behavior', () => {
   it('returns localized alert-family labels from server configuration metadata', async () => {
     const definition = (await client().getMasterDefinitions()).find(

@@ -19,6 +19,7 @@ export const ja = {
   },
   hierarchy: {
     title: '資源の階層設定',
+    unavailable: '選んだ資源を表示できません。',
     resources: '資源',
     calendar: 'カレンダー設定',
     add: '資源を追加',
@@ -430,6 +431,7 @@ export const en = {
   },
   hierarchy: {
     title: 'Resource hierarchy settings',
+    unavailable: 'The selected resource is unavailable.',
     resources: 'Resources',
     calendar: 'Calendar settings',
     add: 'Add resource',

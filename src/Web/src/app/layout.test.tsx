@@ -379,7 +379,7 @@ describe('workspace shell', () => {
         <MemoryRouter initialEntries={['/projects/p/wbs']}>
           <Routes>
             <Route path="/projects/:id" element={<AppLayout />}>
-              <Route path="wbs" element={<h1>WBS</h1>} />
+              <Route path="wbs" element={<PageHeader title="WBS" />} />
             </Route>
           </Routes>
         </MemoryRouter>
@@ -387,8 +387,11 @@ describe('workspace shell', () => {
     )
   }
   it('hides stale project identity on a failed refresh and exposes retry', async () => {
+    const view = render(projectShell())
+    expect(document.title).toBe('WBS - 東工場 | Process Workspace')
     projectState.failed = true
-    render(projectShell())
+    view.rerender(projectShell())
+    expect(document.title).toBe('WBS | Process Workspace')
     expect(screen.queryByText('東工場')).not.toBeInTheDocument()
     expect(screen.getAllByText('案件名を取得できませんでした')).toHaveLength(1)
     const retry = screen.getByRole('button', { name: '再試行' })

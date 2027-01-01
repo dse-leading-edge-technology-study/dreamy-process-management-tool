@@ -570,6 +570,13 @@ textarea.input {
   border-radius: var(--radius);
   background: var(--surface);
 }
+/* Sticky controls are already visible. Reserving their own width on focus
+   makes the browser scroll unrelated cells out of view. */
+.tableScroll:has(
+  > table:not([data-scroll-actions]) [data-kind='actions'] :focus
+) {
+  --action-focus-inset: 0px;
+}
 .dialogBody > .tableScroll:not(.tableFill) {
   flex: none;
   max-height: none;
