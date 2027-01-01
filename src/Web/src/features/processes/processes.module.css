@@ -223,6 +223,14 @@
 .pane table td input {
   vertical-align: middle;
 }
+.horizontal .pane td[data-kind='code'],
+.horizontal .pane td[data-kind='code'] button,
+.horizontal .pane [data-kind='actions'] {
+  padding-inline: var(--space-1);
+}
+.horizontal .rowActions {
+  justify-content: center;
+}
 .form {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

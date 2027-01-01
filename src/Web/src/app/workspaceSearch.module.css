@@ -1,0 +1,60 @@
+button.trigger {
+  flex: none;
+  justify-content: flex-start;
+  background: var(--surface-subtle);
+  color: var(--muted);
+  font-size: var(--font-md);
+  min-width: 13rem;
+}
+
+@media (max-width: 900px) {
+  button.trigger {
+    min-width: var(--control-standard);
+    justify-content: center;
+    padding-inline: var(--space-1);
+  }
+  .trigger span {
+    display: none;
+  }
+}
+
+.results {
+  overflow: auto;
+  padding: var(--space-1);
+}
+.results h3 {
+  display: flex;
+  gap: var(--space-2);
+  align-items: baseline;
+  padding: var(--space-2);
+  font-size: var(--font-md);
+  background: var(--surface-subtle);
+  overflow-wrap: anywhere;
+}
+.results h3 span,
+.results small {
+  color: var(--muted);
+  font-size: var(--font-sm);
+  font-weight: normal;
+}
+.results a {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  overflow-wrap: anywhere;
+  color: var(--primary);
+  text-decoration: none;
+  border-radius: var(--radius);
+}
+.results a:hover,
+.results a:focus-visible {
+  background: var(--hover);
+}
+.results small {
+  display: block;
+}
+.results a:focus-visible {
+  outline-offset: -2px;
+}

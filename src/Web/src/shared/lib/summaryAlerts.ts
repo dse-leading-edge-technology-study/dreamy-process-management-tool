@@ -1,6 +1,6 @@
 import type { Alert, Process, ProjectSummary } from '../api/types'
 import type { DateOnly } from './dateOnly'
-import { processDelayDays } from './processDelay'
+import { currentDelayDays } from './processDelay'
 
 // The summary represents the current schedule. Keep operator actions and
 // notification history intact in the alert centre, even after a date moves.
@@ -12,12 +12,7 @@ export function currentSummaryAlerts(
 ): Alert[] {
   const overdue = new Map(
     processes
-      .filter(
-        (row) =>
-          !row.deletedAt &&
-          row.status !== 'completed' &&
-          processDelayDays(row, today) !== null,
-      )
+      .filter((row) => !row.deletedAt && currentDelayDays(row, today) !== null)
       .map((row) => [row.id, row]),
   )
   const seen = new Set<string>()

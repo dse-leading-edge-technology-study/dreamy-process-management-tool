@@ -1,39 +1,55 @@
 import { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Pencil, TriangleAlert } from 'lucide-react'
 import { formatProgressNumber } from '../../features/processes/progressText'
+import { writeSearchFilters } from '../../features/processes/workspace'
 import {
   useApi,
   useCollection,
   usePreferences,
   usePreferenceSaveQueue,
+  useSession,
   type Project,
 } from '../../shared/api'
 import { useTranslation } from '../../shared/i18n'
-import { useDisplayPreferences } from '../../shared/hooks'
+import { useDisplayPreferences, useMediaQuery } from '../../shared/hooks'
 import {
   attributeSortValue,
   formatAttributeValue,
 } from '../../features/attributes/format'
 import {
   Button,
+  CheckboxField,
   DataTable,
   EmptyState,
   ErrorState,
   Field,
   FilterBar,
+  IconButton,
   ListPageHeader,
   SelectField,
   StatusBadge,
   ColumnPicker,
   type Column,
-  type ColumnKind,
 } from '../../shared/ui'
 import { filterProjects, retainAuthorizedSelection } from './model'
 import { namespace } from './messages'
 import { RecoveryMenu } from '../../features/recovery/RecoveryMenu'
 import ProjectEditor from './ProjectEditor'
 import styles from './projects.module.css'
+
+const delayedFilters = writeSearchFilters(
+  new URLSearchParams({ mode: 'list' }),
+  {
+    conditions: [{ field: 'isDelayed', operator: 'eq', value: true }],
+  },
+)
+
+type OptionalColumn = Column<Project> & {
+  label: string
+  hiddenByDefault?: boolean
+}
 
 export default function ProjectsPage() {
   const { t, i18n } = useTranslation(namespace)
@@ -49,7 +65,11 @@ export default function ProjectsPage() {
       ? `${base}/${target}`
       : base
   }
-  const projects = useCollection('projects', { limit: 10000 })
+  const projects = useCollection('projects', {
+    limit: 10000,
+    includeRisk: true,
+  })
+  const session = useSession()
   const metadata = useQuery({
     queryKey: ['workspace', 'project-metadata'],
     queryFn: () => api.getProjectMetadata(),
@@ -60,7 +80,11 @@ export default function ProjectsPage() {
   // Choices shown at once while they wait for earlier saves.
   const [shownOverride, setShownOverride] = useState<string[]>()
   const search = searchParams.get('q') ?? ''
-  const status = searchParams.get('status') ?? ''
+  const defaultStatus = metadata.data?.showCompletedProjects
+    ? 'all'
+    : 'unfinished'
+  const status = searchParams.get('status') || defaultStatus
+  const ownedByMe = searchParams.get('owner') === 'me'
   const attributePrefix = 'attribute.'
   const attributeConditions = Object.fromEntries(
     Array.from(searchParams.entries())
@@ -76,7 +100,12 @@ export default function ProjectsPage() {
   function clearFilters() {
     const params = new URLSearchParams(searchParams)
     for (const key of searchParams.keys()) {
-      if (key === 'q' || key === 'status' || key.startsWith(attributePrefix))
+      if (
+        key === 'q' ||
+        key === 'status' ||
+        key === 'owner' ||
+        key.startsWith(attributePrefix)
+      )
         params.delete(key)
     }
     setSearchParams(params, { replace: true })
@@ -117,33 +146,8 @@ export default function ProjectsPage() {
     status,
     attributeConditions,
     filterableAttributes,
+    ownedByMe ? (session.data?.user?.id ?? '') : undefined,
   )
-  const attributeKey = (id: string) => `attributes.${id}`
-  const optional = [
-    'customer',
-    'status',
-    'startDate',
-    'endDate',
-    'progress',
-    ...attributes.map((attribute) => attributeKey(attribute.id)),
-  ]
-  const columnLabels: Record<string, string> = {
-    customer: t('customer'),
-    status: t('status'),
-    startDate: t('start'),
-    endDate: t('end'),
-    progress: t('progress'),
-    ...Object.fromEntries(
-      attributes.map((attribute) => [
-        attributeKey(attribute.id),
-        attribute.names[locale] || attribute.names.ja,
-      ]),
-    ),
-  }
-  const attributeOf = (key: string) =>
-    key.startsWith('attributes.')
-      ? attributes.find((attribute) => attributeKey(attribute.id) === key)
-      : undefined
   const attributeFormat = {
     locale,
     formatNumber: (value: number) => display.formatNumber(value),
@@ -151,18 +155,16 @@ export default function ProjectsPage() {
     booleanLabel: (value: boolean) =>
       t(value ? 'booleanTrue' : 'booleanFalse', { ns: 'processes' }),
   } as const
-  const shown = shownOverride ?? preferences.data?.columns.projects ?? optional
   function saveColumns(projects: string[]) {
     setShownOverride(projects)
     columnQueue.run({
       build: (saved) => {
         const others = { ...saved.columns }
         delete others.projects
-        // Showing every column clears the saved setting, so attribute columns
-        // added later are shown as for other users.
+        // Resetting follows screen width and newly published attributes again.
         const isDefault =
-          projects.length === optional.length &&
-          optional.every((key) => projects.includes(key))
+          projects.length === defaultColumns.length &&
+          defaultColumns.every((key) => projects.includes(key))
         return {
           ...saved,
           columns: isDefault ? others : { ...others, projects },
@@ -181,20 +183,6 @@ export default function ProjectsPage() {
           current === projects ? undefined : current,
         ),
     })
-  }
-  const columnKind = (key: string): ColumnKind => {
-    const attribute = attributeOf(key)
-    if (attribute)
-      return attribute.type === 'number'
-        ? 'number'
-        : attribute.type === 'date'
-          ? 'date'
-          : 'code'
-    if (key === 'status') return 'status'
-    if (key === 'progress') return 'number'
-    if (key === 'startDate' || key === 'endDate') return 'date'
-    if (key === 'customer') return 'name'
-    return 'code'
   }
   const progressValue = (row: Project) =>
     row.progressDisplay ? row.progressDisplay.value : row.progress
@@ -221,12 +209,211 @@ export default function ProjectsPage() {
       </>
     )
   }
+  const narrow = useMediaQuery('(max-width: 1399px)')
+  const compact = useMediaQuery('(max-width: 1799px)')
+  const owners = new Map(
+    metadata.data?.assignees.map((person) => [
+      person.id,
+      person.names?.[locale] || person.name,
+    ]),
+  )
+  function riskCount(row: Project, field: 'delayedCount' | 'openAlertCount') {
+    const count = row.risk?.[field]
+    if (count === undefined) return '—'
+    const value = display.formatNumber(count)
+    if (!count) return value
+    const id = encodeURIComponent(row.id)
+    const delayed = field === 'delayedCount'
+    const label = t(delayed ? 'showDelayed' : 'showAlerts', {
+      count,
+      value,
+      name: row.names[locale] || row.names.ja,
+    })
+    return (
+      <Link
+        className={styles.countLink}
+        to={
+          delayed
+            ? `/projects/${id}/processes?${delayedFilters}`
+            : `/alerts?projectId=${id}&status=open`
+        }
+        aria-label={label}
+        title={label}
+      >
+        {value}
+      </Link>
+    )
+  }
+  const optional: OptionalColumn[] = [
+    {
+      key: 'risk',
+      label: t('risk'),
+      kind: 'status',
+      // DataTable compares digit groups numerically. Within each risk level
+      // rank by longest delay, then affected processes and open alerts.
+      sortValue: ({ risk }) =>
+        risk &&
+        [
+          Number(risk.atRisk),
+          risk.maxDelayDays,
+          risk.delayedCount,
+          risk.openAlertCount,
+        ].join('/'),
+      render: ({ risk }) => {
+        if (!risk?.atRisk) return '—'
+        return narrow ? (
+          <TriangleAlert
+            className={styles.warning}
+            size={16}
+            role="img"
+            aria-label={t('atRisk')}
+          >
+            <title>{t('atRisk')}</title>
+          </TriangleAlert>
+        ) : (
+          <StatusBadge status="warning" label={t('atRisk')} />
+        )
+      },
+    },
+    {
+      key: 'delayedCount',
+      label: t('delayed'),
+      kind: 'number',
+      sortValue: ({ risk }) => risk?.delayedCount,
+      render: (row) => riskCount(row, 'delayedCount'),
+    },
+    {
+      key: 'maxDelayDays',
+      label: t('maxDelay'),
+      kind: 'number',
+      sortValue: ({ risk }) => risk?.maxDelayDays,
+      render: ({ risk }) =>
+        risk
+          ? t('days', {
+              count: risk.maxDelayDays,
+              value: display.formatNumber(risk.maxDelayDays),
+            })
+          : '—',
+    },
+    {
+      key: 'openAlertCount',
+      label: t('openAlerts'),
+      kind: 'number',
+      sortValue: ({ risk }) => risk?.openAlertCount,
+      render: (row) => riskCount(row, 'openAlertCount'),
+    },
+    {
+      key: 'nextMilestone',
+      label: t('nextMilestone'),
+      kind: 'name',
+      width: 160,
+      grow: true,
+      sortValue: ({ risk }) => risk?.nextMilestone?.date,
+      render: ({ risk, id }) => {
+        const milestone = risk?.nextMilestone
+        if (!milestone) return '—'
+        const base = `/projects/${encodeURIComponent(id)}`
+        const targetId = encodeURIComponent(milestone.id)
+        return (
+          <Link
+            to={
+              milestone.source === 'wbs'
+                ? `${base}/wbs?selected=${targetId}`
+                : `${base}/processes/${targetId}`
+            }
+          >
+            {display.formatDate(milestone.date)}{' '}
+            {milestone.names[locale] || milestone.names.ja}
+          </Link>
+        )
+      },
+    },
+    {
+      key: 'owner',
+      label: t('owner'),
+      kind: 'name',
+      width: 136,
+      grow: true,
+      hiddenByDefault: narrow,
+      sortValue: ({ ownerId }) => owners.get(ownerId),
+      render: ({ ownerId }) => owners.get(ownerId) || '—',
+    },
+    {
+      key: 'department',
+      label: t('department'),
+      kind: 'name',
+      width: 120,
+      grow: true,
+      hiddenByDefault: compact,
+      render: ({ department }) => department || '—',
+    },
+    {
+      key: 'customer',
+      label: t('customer'),
+      kind: 'name',
+      width: 120,
+      grow: true,
+    },
+    {
+      key: 'status',
+      label: t('status'),
+      kind: 'status',
+      hiddenByDefault: compact,
+      render: ({ status }) => (
+        <StatusBadge status={status} label={t(`statuses.${status}`)} />
+      ),
+    },
+    ...(['startDate', 'endDate'] as const).map((key): OptionalColumn => ({
+      key,
+      label: t(key === 'startDate' ? 'start' : 'end'),
+      kind: 'date',
+      hiddenByDefault: compact,
+      render: (row) => (row[key] ? display.formatDate(row[key]) : '—'),
+    })),
+    {
+      key: 'progress',
+      label: t('progress'),
+      kind: 'number',
+      hiddenByDefault: narrow,
+      sortValue: progressValue,
+      render: progressCell,
+      width: metadata.data?.projectProgress === 'manual' ? 128 : undefined,
+    },
+    ...attributes.map((attribute): OptionalColumn => ({
+      key: `attributes.${attribute.id}`,
+      label: attribute.names[locale] || attribute.names.ja,
+      kind:
+        attribute.type === 'number'
+          ? 'number'
+          : attribute.type === 'date'
+            ? 'date'
+            : 'code',
+      sortValue: (project) =>
+        attributeSortValue(
+          project.attributes?.[attribute.id],
+          attribute,
+          locale,
+        ),
+      render: (project) =>
+        formatAttributeValue(
+          project.attributes?.[attribute.id],
+          attribute,
+          attributeFormat,
+        ),
+    })),
+  ]
+  const defaultColumns = optional
+    .filter((column) => !column.hiddenByDefault)
+    .map((column) => column.key)
+  const shown =
+    shownOverride ?? preferences.data?.columns.projects ?? defaultColumns
+  const shownColumns = optional.filter(({ key }) => shown.includes(key))
   const columns: Column<Project>[] = [
     {
       key: 'name',
       label: t('name'),
       kind: 'name',
-      width: 160,
+      width: narrow ? 140 : 160,
       grow: true,
       sortable: true,
       sortValue: (project) => project.names[locale],
@@ -256,77 +443,19 @@ export default function ProjectsPage() {
       sortable: true,
       pinned: true,
     },
-    ...optional
-      .filter((key) => shown.includes(key))
-      .map((key): Column<Project> => {
-        const attribute = attributeOf(key)
-        if (attribute)
-          return {
-            key,
-            label: columnLabels[key],
-            kind: columnKind(key),
-            sortable: true,
-            sortValue: (project) =>
-              attributeSortValue(
-                project.attributes?.[attribute.id],
-                attribute,
-                locale,
-              ),
-            render: (project) =>
-              formatAttributeValue(
-                project.attributes?.[attribute.id],
-                attribute,
-                attributeFormat,
-              ),
-          }
-        if (key === 'progress')
-          return {
-            key,
-            label: columnLabels[key],
-            kind: columnKind(key),
-            sortable: true,
-            sortValue: progressValue,
-            render: progressCell,
-            ...(metadata.data?.projectProgress === 'manual'
-              ? { width: 128 }
-              : {}),
-          }
-        return {
-          key,
-          label: columnLabels[key],
-          kind: columnKind(key),
-          // Customer names shorten like project names on narrow screens.
-          ...(key === 'customer' ? { width: 120, grow: true } : undefined),
-          sortable: true,
-          render: (project) =>
-            key === 'status' ? (
-              <StatusBadge
-                status={project.status}
-                label={t(`statuses.${project.status}`)}
-              />
-            ) : key === 'startDate' || key === 'endDate' ? (
-              project[key] ? (
-                display.formatDate(project[key])
-              ) : (
-                '—'
-              )
-            ) : (
-              project.customer
-            ),
-        }
-      }),
+    ...shownColumns.map((column) => ({ ...column, sortable: true })),
     {
       key: 'actions',
-      label: t('basics'),
+      label: t('edit'),
       kind: 'actions',
       render: (project: Project) => (
-        <Button
+        <IconButton
           size="sm"
           disabled={!metadata.data?.canEdit || opening}
           disabledReason={t(
             `common:disabledReasons.${opening ? 'pending' : metadata.data ? 'permission' : 'loading'}`,
           )}
-          aria-label={t('editProject', {
+          label={t('editProject', {
             name: project.names[locale] || project.names.ja,
           })}
           onClick={async ({ currentTarget: opener }) => {
@@ -343,8 +472,8 @@ export default function ProjectsPage() {
             }
           }}
         >
-          {t('editBasics')}
-        </Button>
+          <Pencil aria-hidden="true" size={14} />
+        </IconButton>
       ),
     },
   ]
@@ -418,13 +547,13 @@ export default function ProjectsPage() {
               options={[
                 { id: 'name', label: t('name'), required: true },
                 { id: 'code', label: t('code'), required: true },
-                ...optional.map((key) => ({
+                ...optional.map(({ key, label }) => ({
                   id: key,
-                  label: columnLabels[key],
+                  label,
                 })),
               ]}
-              value={optional.filter((key) => shown.includes(key))}
-              defaultValue={optional}
+              value={shownColumns.map((column) => column.key)}
+              defaultValue={defaultColumns}
               disabled={!preferences.data}
               saving={columnQueue.saving}
               disabledReason={
@@ -471,9 +600,11 @@ export default function ProjectsPage() {
         }
         filters={
           <FilterBar
+            className={styles.filters}
             active={Boolean(
               search ||
-              status ||
+              status !== defaultStatus ||
+              ownedByMe ||
               Object.values(attributeConditions).some(Boolean),
             )}
             onClear={clearFilters}
@@ -489,13 +620,21 @@ export default function ProjectsPage() {
               native
               label={t('status')}
               value={status}
-              onChange={(value) => setFilter('status', value)}
+              onChange={(value) =>
+                setFilter('status', value === defaultStatus ? '' : value)
+              }
               options={[
-                { value: '', label: t('all') },
+                { value: 'all', label: t('all') },
+                { value: 'unfinished', label: t('unfinished') },
                 ...['inquiry', 'ordered', 'active', 'completed'].map(
                   (value) => ({ value, label: t(`statuses.${value}`) }),
                 ),
               ]}
+            />
+            <CheckboxField
+              label={t('ownedByMe')}
+              checked={ownedByMe}
+              onChange={(checked) => setFilter('owner', checked ? 'me' : '')}
             />
             {filterableAttributes.map((attribute) => {
               const label = attribute.names[locale] || attribute.names.ja
@@ -564,7 +703,11 @@ export default function ProjectsPage() {
       {metadata.isError && (
         <ErrorState onRetry={() => void metadata.refetch()} />
       )}
-      {projects.isPending ? (
+      {ownedByMe && session.isError ? (
+        <ErrorState onRetry={() => void session.refetch()} />
+      ) : projects.isPending ||
+        metadata.isPending ||
+        (ownedByMe && session.isPending) ? (
         <EmptyState title={t('loading')} />
       ) : projects.isError ? (
         <ErrorState onRetry={() => void projects.refetch()} />

@@ -327,7 +327,7 @@ function ProjectForm({
               { value: '', label: t('choose') },
               ...metadata.assignees.map((person) => ({
                 value: person.id,
-                label: person.name,
+                label: person.names?.[locale] || person.name,
               })),
             ]}
             required={definition('ownerId')?.required}

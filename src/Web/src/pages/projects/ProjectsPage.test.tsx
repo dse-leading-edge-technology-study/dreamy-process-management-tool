@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ApiProvider } from '../../shared/api'
+import { ApiProvider, type Project } from '../../shared/api'
 import { createStubApi } from '../../shared/api/stub'
 import ProjectsPage from './ProjectsPage'
 import { i18n, registerNamespace } from '../../shared/i18n'
@@ -59,6 +59,126 @@ function setup(
   return { api, list, query, unmount: view.unmount, reopen }
 }
 describe('project list controls', () => {
+  it('orders flagged projects by delay and opens counts with the same project and condition', async () => {
+    const api = createStubApi({ databaseName: crypto.randomUUID() })
+    const page = await api.list('projects')
+    const items = page.items.slice(0, 3).map((project, index): Project => ({
+      ...project,
+      risk: {
+        delayedCount: [1, 2, 0][index],
+        maxDelayDays: [2, 10, 0][index],
+        openAlertCount: index === 2 ? 0 : 3,
+        atRisk: index !== 2,
+        nextMilestone: {
+          source: index === 1 ? 'wbs' : 'processes',
+          id: 'milestone',
+          names: { ja: '納入', en: 'Delivery' },
+          date: '2027-01-03',
+        },
+      },
+    }))
+    vi.spyOn(api, 'list').mockResolvedValue({ ...page, items })
+    setup('/projects', api)
+    const sort = await screen.findByRole('button', { name: 'リスク' })
+    await userEvent.click(sort)
+    await userEvent.click(sort)
+    const rows = screen.getAllByRole('row').slice(1)
+    expect(rows[0]).toHaveTextContent(items[1].names.ja)
+    expect(rows[0]).toHaveTextContent('要確認')
+    expect(rows[0]).toHaveTextContent('10 日')
+    expect(rows[0]).toHaveTextContent('2027-01-03 納入')
+    expect(rows[2]).not.toHaveTextContent('要確認')
+    await act(() => i18n.changeLanguage('en'))
+    expect(rows[0]).toHaveTextContent('2027-01-03 Delivery')
+    expect(
+      screen.getAllByRole('link', { name: /Delivery/ })[0],
+    ).toHaveAttribute('href', `/projects/${items[1].id}/wbs?selected=milestone`)
+    expect(
+      screen.getAllByRole('link', { name: /Delivery/ })[1],
+    ).toHaveAttribute('href', `/projects/${items[0].id}/processes/milestone`)
+    expect(
+      screen.queryByRole('link', { name: /Show 0 / }),
+    ).not.toBeInTheDocument()
+    expect(rows[0]).toHaveTextContent('At risk')
+    const delayed = screen.getByRole('link', { name: /2 delayed processes/ })
+    const destination = new URL(
+      delayed.getAttribute('href')!,
+      'https://test.invalid',
+    )
+    expect(destination.pathname).toBe(`/projects/${items[1].id}/processes`)
+    expect(destination.searchParams.get('mode')).toBe('list')
+    expect(JSON.parse(destination.searchParams.get('conditions')!)).toEqual([
+      { field: 'isDelayed', operator: 'eq', value: true },
+    ])
+    await userEvent.click(
+      screen.getAllByRole('link', { name: /3 open alerts/ })[0],
+    )
+    expect(
+      await screen.findByText(`/alerts?projectId=${items[1].id}&status=open`),
+    ).toBeVisible()
+  })
+  it('uses the owner ID and completion default while preserving explicit status and navigation', async () => {
+    const api = createStubApi({ databaseName: crypto.randomUUID() })
+    const page = await api.list('projects')
+    const [mine, other, completed] = page.items
+    vi.spyOn(api, 'list').mockResolvedValue({
+      ...page,
+      items: [
+        mine,
+        { ...other, ownerId: 'other' },
+        { ...completed, status: 'completed' },
+      ],
+    })
+    const metadata = await api.getProjectMetadata()
+    vi.spyOn(api, 'getProjectMetadata').mockResolvedValue({
+      ...metadata,
+      assignees: [
+        ...metadata.assignees,
+        { id: 'other', name: 'Yuki', names: { ja: 'ゆき', en: 'Yuki' } },
+      ],
+    })
+    setup('/projects?target=wbs&owner=me&status=all', api)
+    expect(
+      await screen.findByRole('link', { name: completed.names.ja }),
+    ).toBeVisible()
+    expect(screen.queryByText(other.names.ja)).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '条件を解除' }))
+    expect(
+      screen.getByRole('checkbox', { name: '自分が責任者' }),
+    ).not.toBeChecked()
+    expect(screen.getByRole('link', { name: other.names.ja })).toHaveAttribute(
+      'href',
+      `/projects/${other.id}/wbs`,
+    )
+    expect(screen.getByText('ゆき')).toBeVisible()
+    expect(screen.queryByText(completed.names.ja)).not.toBeInTheDocument()
+    await userEvent.selectOptions(
+      screen.getByRole('combobox', { name: '状態' }),
+      'completed',
+    )
+    expect(screen.getByText(completed.names.ja)).toBeVisible()
+    expect(screen.queryByText(mine.names.ja)).not.toBeInTheDocument()
+  })
+  it('shows completed projects on first load when configured', async () => {
+    const api = createStubApi({ databaseName: crypto.randomUUID() })
+    const metadata = await api.getProjectMetadata()
+    vi.spyOn(api, 'getProjectMetadata').mockResolvedValue({
+      ...metadata,
+      showCompletedProjects: true,
+    })
+    const page = await api.list('projects')
+    const completed = { ...page.items[0], status: 'completed' as const }
+    vi.spyOn(api, 'list').mockResolvedValue({ ...page, items: [completed] })
+    setup('/projects', api)
+    expect(
+      await screen.findByRole('link', { name: completed.names.ja }),
+    ).toBeVisible()
+    await userEvent.selectOptions(
+      screen.getByRole('combobox', { name: '状態' }),
+      'unfinished',
+    )
+    expect(screen.getByText('該当なし')).toBeVisible()
+  })
   it('opens the process-type cross-project view without selecting a project', async () => {
     setup()
     await userEvent.click(
@@ -244,8 +364,9 @@ describe('project list controls', () => {
     )
     await userEvent.clear(screen.getByLabelText('概要'))
     await userEvent.type(screen.getByLabelText('概要'), '更新した概要')
-    await userEvent.clear(screen.getByLabelText('担当部門'))
-    await userEvent.type(screen.getByLabelText('担当部門'), '計画部門')
+    const department = screen.getByRole('textbox', { name: '担当部門' })
+    await userEvent.clear(department)
+    await userEvent.type(department, '計画部門')
     await userEvent.clear(screen.getByLabelText('関連受注番号'))
     await userEvent.type(screen.getByLabelText('関連受注番号'), '0001\n0002')
     await userEvent.clear(screen.getByLabelText('関連生産番号'))

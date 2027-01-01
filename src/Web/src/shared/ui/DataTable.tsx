@@ -509,7 +509,7 @@ export function DataTable<T>({
         ref={container}
         style={{
           scrollPaddingLeft: pinnedLeft,
-          scrollPaddingRight: pinnedRight,
+          scrollPaddingRight: `var(--action-focus-inset, ${pinnedRight}px)`,
         }}
         className={`${styles.tableScroll} ${fill ? styles.tableFill : ''}`}
         onFocusCapture={({ currentTarget, target }) => {

@@ -347,7 +347,7 @@
   }
 }
 @media (max-width: 520px) {
-  .header:has(.pageTitle:not(:empty)) .brand > span:last-child {
+  .brand > span:last-child {
     display: none;
   }
   .header {

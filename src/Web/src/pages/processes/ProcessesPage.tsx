@@ -626,6 +626,9 @@ export default function ProcessesPage() {
   const parentIds = new Set(loadedParents)
   const nameMinWidth =
     columnMinWidth({ kind: 'name' }) + maxDepth * processIndentStep
+  const sideBySide = state.mode === 'horizontal' && !narrowPanes
+  // Give the width saved by the row menu to the name after the tree icons.
+  const listNameMinWidth = sideBySide ? nameMinWidth + 72 : nameMinWidth
   const { isExpanded, expanded, collapsed } = expansionState(state)
   const customLevels = expanded.size > 0 || collapsed.size > 0
   function showLevels(levels?: number) {
@@ -1015,7 +1018,7 @@ export default function ProcessesPage() {
       label: t('name'),
       kind: 'name',
       width: 180,
-      minWidth: nameMinWidth,
+      minWidth: listNameMinWidth,
       grow: true,
       pinned: true,
       render: (row) => {
@@ -1113,37 +1116,38 @@ export default function ProcessesPage() {
         },
       })),
     {
-      key: 'actions',
-      label: t('detail'),
+      key: sideBySide ? 'menu' : 'actions',
+      label: t(sideBySide ? 'actions' : 'detail'),
       kind: 'actions',
-      render: (row) => (
-        <div className={styles.rowActions}>
+      render: (row) => {
+        const detail = (
           <Button size="sm" onClick={() => openModalDetail(row.id)}>
             {t('detail')}
           </Button>
-          {canEdit &&
-            row.permissions?.canEdit &&
-            (tabletColumns ? (
+        )
+        const edit = canEdit && row.permissions?.canEdit && (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => setInline({ id: row.id })}
+          >
+            {t('inline')}
+          </Button>
+        )
+        return (
+          <div className={styles.rowActions}>
+            {!sideBySide && detail}
+            {sideBySide || (tabletColumns && edit) ? (
               <MoreMenu label={t('rowActions', { name: row.name })}>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setInline({ id: row.id })}
-                >
-                  {t('inline')}
-                </Button>
+                {sideBySide && detail}
+                {edit}
               </MoreMenu>
             ) : (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => setInline({ id: row.id })}
-              >
-                {t('inline')}
-              </Button>
-            ))}
-        </div>
-      ),
+              edit
+            )}
+          </div>
+        )
+      },
     },
   ]
   const { navigation, showToday, needsMoreRows } = useTimelineNavigation({
@@ -1295,8 +1299,7 @@ export default function ProcessesPage() {
     return ''
   }
   // Side by side (unless stacked on narrow screens), the list already shows each row, so the Gantt shows bars only and both panes share one row grid.
-  const alignedPanes =
-    state.mode === 'horizontal' && !cross && !groupedRows && !narrowPanes
+  const alignedPanes = sideBySide && !cross && !groupedRows
   // Leave the header mounted so keyboard focus survives a fresh sort query.
   const keepSortHeader = primarySort && state.mode !== 'gantt' && !groupedRows
   const table = (tableRows: Process[]) => (
@@ -1405,6 +1408,12 @@ export default function ProcessesPage() {
   // Sorting and the baseline version are display settings, not filters.
   const baselineConditions =
     state.filters.conditions?.filter(isBaselineCondition) ?? []
+  const delayedOnly =
+    (filters.conjunction !== 'or' || filters.conditions?.length === 1) &&
+    filters.conditions?.some(
+      ({ field, operator, value }) =>
+        field === 'isDelayed' && operator === 'eq' && value === true,
+    )
   const filtersActive =
     assignedGantt ||
     Boolean(
@@ -1433,18 +1442,33 @@ export default function ProcessesPage() {
     else for (const key of ['conditions', 'join']) next.delete(key)
     setSearch(next, { replace: true })
   }
+  const crossNames =
+    cross && projects.isSuccess
+      ? permittedProjects
+          .map((project) => project.names[locale] || project.names.ja)
+          .join(' / ')
+      : undefined
+  const browserTitle =
+    detailId && detail.isSuccess && detail.data.id === detailId
+      ? `${t('detail')} - ${detail.data.names[locale] || detail.data.name}`
+      : state.mode === 'gantt'
+        ? t('common:gantt')
+        : state.mode === 'list'
+          ? t('common:processes')
+          : t('title')
   return (
     <div
       className={`${styles.workspace} ${cross ? '' : styles.projectWorkspace}`}
     >
       <ListPageHeader
         title={t('title')}
+        browserTitle={
+          crossNames ? `${browserTitle} - ${crossNames}` : browserTitle
+        }
         subtitle={
           display.density === 'standard'
             ? cross
-              ? permittedProjects
-                  .map((project) => project.names[locale] || project.names.ja)
-                  .join(' / ')
+              ? crossNames
               : project.data &&
                 (project.data.names[locale] || project.data.name)
             : undefined
@@ -1814,6 +1838,7 @@ export default function ProcessesPage() {
         }
         summary={
           <span className={styles.processSummary}>
+            {delayedOnly && <span>{t('isDelayed')}</span>}
             {primarySort && (
               <Button
                 size="sm"
@@ -2401,30 +2426,29 @@ export default function ProcessesPage() {
           )}
         </aside>
       )}
-      {detailId &&
-        !directDetail &&
-        (detail.isPending ? (
-          <Dialog open title={t('detail')} onClose={closeDetail}>
+      {detailId && !directDetail && (
+        // Keep the dialog mounted while loading so closing restores the row menu.
+        <Dialog open title={t('detail')} onClose={closeDetail}>
+          {detail.isPending ? (
             <p role="status">{t('loading')}</p>
-          </Dialog>
-        ) : detail.error ? (
-          <Dialog open title={t('detail')} onClose={closeDetail}>
+          ) : detail.error ? (
             <ApiFeedback
               error={detail.error}
               onRetry={() => void detail.refetch()}
             />
-          </Dialog>
-        ) : (
-          detail.data && (
-            <ProcessDetail
-              modal
-              readOnly={cross}
-              process={detail.data}
-              onClose={closeDetail}
-              onChanged={() => void detail.refetch()}
-            />
-          )
-        ))}
+          ) : (
+            detail.data && (
+              <ProcessDetail
+                modal
+                readOnly={cross}
+                process={detail.data}
+                onClose={closeDetail}
+                onChanged={() => void detail.refetch()}
+              />
+            )
+          )}
+        </Dialog>
+      )}
       {showDeleted && !cross && primaryProject && (
         <DeletedProcesses
           key={primaryProject}

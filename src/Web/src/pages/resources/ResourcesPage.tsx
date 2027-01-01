@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   ApiError,
@@ -59,7 +59,14 @@ export default function ResourcesPage() {
   const [parent, setParent] = useState<Master | null>(null)
   const [settings, setSettings] = useState(false)
   const [scope, setScope] = useState('')
-  const [selectedId, setSelectedId] = useState('')
+  const [params, setParams] = useSearchParams()
+  const selectedId = params.get('resourceId')
+  const setSelectedId = (id: string) => {
+    const next = new URLSearchParams(params)
+    if (id) next.set('resourceId', id)
+    else next.delete('resourceId')
+    setParams(next, { replace: true })
+  }
   const locale = i18n.resolvedLanguage === 'en' ? 'en' : 'ja'
   const label = (names: LocalizedName) => names[locale] || names.ja
   const definition = definitions.data?.find((item) => item.kind === 'resource')
@@ -87,10 +94,14 @@ export default function ResourcesPage() {
       label: label(project.names),
     })),
   ]
+  const target = collection.data.find(
+    (row) => row.id === selectedId && !row.deletedAt,
+  )
+  const selectedScope = target ? (target.resourceProjectId ?? '') : scope
   const location =
     hierarchy.tree === 'separate' &&
-    locations.some((item) => item.value === scope)
-      ? scope
+    locations.some((item) => item.value === selectedScope)
+      ? selectedScope
       : ''
   const resources = collection.data.filter(
     (item) =>
@@ -101,8 +112,9 @@ export default function ResourcesPage() {
   const active = resources.filter((item) => !item.deletedAt)
   const deleted = resources.filter((item) => item.deletedAt)
   const tree = buildResourceTree(active)
-  const selected =
-    active.find((item) => item.id === selectedId) ?? tree[0]?.resource
+  const selected = selectedId
+    ? active.find((item) => item.id === selectedId)
+    : tree[0]?.resource
   const canCreate = definition.capabilities?.canCreate ?? false
   const canEdit = definition.capabilities?.canEdit ?? false
   const permission = t('common:disabledReasons.permission')
@@ -259,6 +271,9 @@ export default function ResourcesPage() {
             </section>
           )}
         </div>
+        {selectedId && !selected && (
+          <ErrorState title={t('hierarchy.unavailable')} onRetry={refresh} />
+        )}
         {selected && (
           <Card
             className={styles.resourceDetail}
@@ -355,7 +370,15 @@ export default function ResourcesPage() {
           onConfirm={() =>
             remove.mutate(
               { id: removing.id, version: removing.version },
-              { onSuccess: () => setRemoving(null) },
+              {
+                onSuccess: () => {
+                  if (selectedId === removing.id) {
+                    setScope(location)
+                    setSelectedId('')
+                  }
+                  setRemoving(null)
+                },
+              },
             )
           }
         >

@@ -125,6 +125,8 @@ export function createHttpApi(options: HttpOptions = {}): WorkspaceApi {
             ? '/me/activities'
             : `/${resource}`
   return {
+    searchWorkspace: (input, signal) =>
+      request('/workspace-search', 'POST', input, signal),
     list: async <K extends ResourceName>(
       resource: K,
       filters: ListFilters = {},

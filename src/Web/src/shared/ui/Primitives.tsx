@@ -30,26 +30,30 @@ export function Toolbar({
 }
 export interface PageHeaderProps {
   title: string
+  browserTitle?: string
   subtitle?: ReactNode
   actions?: ReactNode
   children?: ReactNode
 }
 export function PageHeader({
   title,
+  browserTitle,
   subtitle,
   actions,
   children,
 }: PageHeaderProps) {
   const projectActions = useContext(ProjectHeaderActionsContext)
   const inline = useInlinePageTitle()
-  if (!inline && !projectActions && !actions && !children)
-    return <PageTitle title={title} subtitle={subtitle} />
+  const heading = (
+    <PageTitle title={title} browserTitle={browserTitle} subtitle={subtitle} />
+  )
+  if (!inline && !projectActions && !actions && !children) return heading
   return (
     <header
       className={`${styles.pageHeader} ${projectActions ? styles.projectPageHeader : ''}`}
     >
       <div className={styles.pageTitle}>
-        <PageTitle title={title} subtitle={subtitle} />
+        {heading}
         {actions &&
           (projectActions ? (
             createPortal(

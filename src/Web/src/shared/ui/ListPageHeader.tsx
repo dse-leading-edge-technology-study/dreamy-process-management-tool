@@ -1,5 +1,6 @@
 import {
   useContext,
+  useLayoutEffect,
   useRef,
   type FormEventHandler,
   type HTMLAttributes,
@@ -12,19 +13,33 @@ import { Button, IconButton } from './Button'
 import {
   AppHeaderTitleContext,
   ProjectHeaderActionsContext,
+  ProjectNameContext,
   useInlinePageTitle,
 } from './projectHeaderContext'
 import styles from './ui.module.css'
 
 export function PageTitle({
   title,
+  browserTitle = title,
   subtitle,
 }: {
   title: string
+  browserTitle?: string
   subtitle?: ReactNode
 }) {
   const projectActions = useContext(ProjectHeaderActionsContext)
   const appTitle = useContext(AppHeaderTitleContext)
+  const projectName = useContext(ProjectNameContext)
+  useLayoutEffect(() => {
+    const previous = document.title
+    const label = projectName
+      ? `${browserTitle} - ${projectName}`
+      : browserTitle
+    document.title = `${label} | Process Workspace`
+    return () => {
+      document.title = previous
+    }
+  }, [browserTitle, projectName])
   if (projectActions) return <h1 className={styles.visuallyHidden}>{title}</h1>
   if (appTitle)
     return createPortal(
@@ -82,6 +97,7 @@ export function FilterBar({
 
 export interface ListPageHeaderProps {
   title: string
+  browserTitle?: string
   subtitle?: ReactNode
   /** Search conditions, usually a FilterBar. */
   filters?: ReactNode
@@ -99,6 +115,7 @@ export interface ListPageHeaderProps {
 }
 export function ListPageHeader({
   title,
+  browserTitle,
   subtitle,
   filters,
   actions,
@@ -131,17 +148,20 @@ export function ListPageHeader({
       {inlinePrimary}
     </div>
   )
+  const heading = (
+    <PageTitle title={title} browserTitle={browserTitle} subtitle={subtitle} />
+  )
   const rows = inline ? (
     <>
       <div className={styles.listHeaderRow}>
-        <PageTitle title={title} subtitle={subtitle} />
+        {heading}
         {actionGroup}
       </div>
       {filters && <div className={styles.listHeaderRow}>{filters}</div>}
     </>
   ) : (
     <>
-      <PageTitle title={title} subtitle={subtitle} />
+      {heading}
       {(filters || actionGroup) && (
         <div className={styles.listHeaderRow}>
           {filters}

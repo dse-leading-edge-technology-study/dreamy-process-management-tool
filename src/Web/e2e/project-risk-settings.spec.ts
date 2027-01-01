@@ -1,0 +1,52 @@
+import { expect, test } from '@playwright/test'
+
+test('only approved presentation settings change which projects are flagged', async ({
+  page,
+}) => {
+  test.slow()
+  await page.setViewportSize({ width: 1440, height: 749 })
+  await page.clock.setFixedTime(new Date('2026-11-18T02:00:00Z'))
+  await page.goto('/admin?kind=presentation')
+  await page.getByRole('button', { name: '表示設定', exact: true }).click()
+  const editor = page.getByRole('dialog', { name: '編集', exact: true })
+  const days = editor.getByLabel('案件を要確認とする遅れ日数')
+  await expect(days).toHaveValue('1')
+  await days.fill('10')
+  await editor
+    .getByLabel('未確認の警告がある案件を要確認とする')
+    .selectOption('false')
+  await editor.getByLabel('完了した案件を初めから表示する').selectOption('true')
+  await editor.getByRole('button', { name: '下書き保存' }).click()
+  await expect(editor.getByText('下書きを保存しました')).toBeVisible()
+  await editor.getByRole('button', { name: '試算', exact: true }).click()
+  const trial = page.getByRole('dialog', { name: '試算' })
+  await trial.getByRole('button', { name: '試算を実行' }).click()
+  await expect(trial.getByText('エラーなし')).toBeVisible()
+  await trial.locator('footer').getByRole('button', { name: '閉じる' }).click()
+  await editor.getByRole('button', { name: '利用開始を申請' }).click()
+  const request = page.getByRole('dialog', { name: '利用開始を申請' })
+  const reason = '10日以上の遅れを確認'
+  await request.getByLabel('申請理由').fill(reason)
+  await request.getByRole('button', { name: '申請を送信' }).click()
+  await expect(request).toBeHidden()
+
+  const row = page.getByRole('row').filter({ hasText: 'PJ-2026-001' })
+  const status = page.getByRole('combobox', { name: '状態' })
+  await page.goto('/projects')
+  await expect(row).toContainText('要確認')
+  await expect(status).toHaveValue('unfinished')
+  await page.goto('/approvals')
+  await page.getByRole('button', { name: reason }).click()
+  const proposal = page.getByRole('dialog', { name: reason })
+  await proposal.getByLabel('判定理由').fill('表示条件を確認')
+  await proposal.getByRole('button', { name: '承認', exact: true }).click()
+  await page
+    .getByRole('dialog', { name: '承認しますか？' })
+    .getByRole('button', { name: '承認', exact: true })
+    .click()
+  await expect(proposal.getByText('承認済', { exact: true })).toBeVisible()
+  await page.goto('/projects')
+  await expect(row).toContainText('9 日')
+  await expect(row).not.toContainText('要確認')
+  await expect(status).toHaveValue('all')
+})

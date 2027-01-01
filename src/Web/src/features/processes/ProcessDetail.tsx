@@ -542,13 +542,7 @@ export function ProcessDetail({
       )}
     </>
   )
-  return modal ? (
-    <Dialog open title={t('title')} onClose={onClose}>
-      {content}
-    </Dialog>
-  ) : (
-    <div className={styles.workspace}>{content}</div>
-  )
+  return modal ? content : <div className={styles.workspace}>{content}</div>
 }
 function DuplicateDialog({
   process,
